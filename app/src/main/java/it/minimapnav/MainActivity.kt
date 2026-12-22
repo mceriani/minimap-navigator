@@ -37,8 +37,10 @@ import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -253,21 +255,26 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         applyStyle()
     }
 
-    private fun loadOptions(): Set<MapStyle.Option> {
-        val saved = prefs.getString("options", null) ?: return MapStyle.Option.DEFAULT
-        return saved.split(",").mapNotNull { n -> MapStyle.Option.values().firstOrNull { it.name == n } }.toSet()
+    private fun loadOptions(): Set<MapStyle.Option> =
+        MapStyle.Option.load(prefs.getString("options", null), prefs.getString("options_known", null))
+
+    private fun saveOptions() {
+        prefs.edit().putString("options", MapStyle.Option.names(options))
+            .putString("options_known", MapStyle.Option.names(MapStyle.Option.values().toList()))
+            .remove("options_pending").commit()
     }
 
     /** Momento (elapsedRealtime) dell'ultimo cambio di opzioni non ancora confermato, 0 se nessuno. */
     private var optionsPendingSince = 0L
 
     private fun toggleOption(o: MapStyle.Option) {
-        options = if (o in options) options - o else options + o
+        options = MapStyle.Option.toggle(options, o)
         hud.options = options
         // Prima segno il cambio "in sospeso" (scritto subito su disco), lo confermo dopo 8 secondi di mappa viva.
-        prefs.edit().putString("options_pending", options.joinToString(",") { it.name }).commit()
+        prefs.edit().putString("options_pending", MapStyle.Option.names(options)).commit()
         optionsPendingSince = SystemClock.elapsedRealtime()
         Log.i(TAG, "opzione cambiata: ${o.name} -> ${o in options}")
+        if (o == MapStyle.Option.FOCUS && o in options && route.size < 2) hud.showBanner("Si vedrà quando c'è un percorso", 4000)
         applyStyle()
     }
 
@@ -290,6 +297,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             .withImage(MapStyle.ICON_SHIELD_GREEN, Icons.shield(Icons.SHIELD_GREEN))
             .withImage(MapStyle.ICON_SHIELD_BLUE, Icons.shield(Icons.SHIELD_BLUE))
         m.setStyle(builder) {
+            focusStyle = null
             pushRoute()
             arrowsNext = 0L
             arrowsZoom = 0.0
@@ -391,7 +399,31 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Percorso da colorare sulla mappa (per ora quello della simulazione). */
     private var route: List<LL> = emptyList()
 
+    /** Mappa a cui è già stato applicato il velo di "Percorso in risalto", e se era acceso. */
+    private var focusStyle: Style? = null
+    private var focusOn = false
+
+    /** "Percorso in risalto": scurisce tutto tranne il percorso, ma solo se un percorso c'è. */
+    private fun pushFocus() {
+        val st = map?.style ?: return
+        val on = MapStyle.Option.FOCUS in options && route.size >= 2
+        // Il percorso si aggiorna di continuo mentre si viaggia: il velo si tocca solo quando cambia qualcosa.
+        if (focusStyle === st && focusOn == on) return
+        focusStyle = st
+        focusOn = on
+        val veil = if (on) MapStyle.veil(hud.style) else 0f
+        hud.veil = veil
+        st.getLayerAs<BackgroundLayer>(MapStyle.VEIL_LAYER)?.setProperties(PropertyFactory.backgroundOpacity(veil))
+        for (id in listOf("poi-fuel", "poi-parking", "cartelli", "scritte-vie")) {
+            st.getLayerAs<SymbolLayer>(id)?.setProperties(
+                PropertyFactory.iconOpacity(if (on) MapStyle.FOCUS_ICONS else 1f),
+                PropertyFactory.textOpacity(if (on) MapStyle.FOCUS_TEXT else 1f))
+        }
+        Log.i(TAG, "percorso in risalto: " + if (on) "acceso" else "spento")
+    }
+
     private fun pushRoute() {
+        pushFocus()
         val src = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ROUTE_SOURCE) ?: return
         if (route.size < 2) {
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
@@ -453,7 +485,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Uscire dall'app di proposito non è un crash: confermo subito le opzioni appena cambiate.
         if (optionsPendingSince != 0L) {
             optionsPendingSince = 0L
-            prefs.edit().putString("options", options.joinToString(",") { it.name }).remove("options_pending").commit()
+            saveOptions()
         }
         mapView.onPause()
         Choreographer.getInstance().removeFrameCallback(this)
@@ -751,8 +783,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (optionsPendingSince == 0L || map?.style?.isFullyLoaded != true) return
         if (SystemClock.elapsedRealtime() - optionsPendingSince < 8000) return
         optionsPendingSince = 0L
-        prefs.edit().putString("options", options.joinToString(",") { it.name }).remove("options_pending").commit()
-        Log.i(TAG, "opzioni confermate: " + options.joinToString(",") { it.name })
+        saveOptions()
+        Log.i(TAG, "opzioni confermate: " + MapStyle.Option.names(options))
     }
 
     /** Ogni 5 secondi scrive nel registro quanti elementi di ogni aggiunta si vedono (per le prove). */

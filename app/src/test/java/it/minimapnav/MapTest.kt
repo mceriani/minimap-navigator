@@ -48,7 +48,7 @@ class MapTest {
     fun stylesAreValidJson() {
         val all = MapStyle.Option.values().toSet()
         val tiltOnly = MapStyle.Option.DEFAULT + MapStyle.Option.TILT
-        for (s in RadarStyle.ALL) for (d in MapStyle.Detail.values()) for (opts in listOf(MapStyle.Option.DEFAULT, emptySet(), all, tiltOnly)) {
+        for (s in RadarStyle.ALL) for (d in MapStyle.Detail.values()) for (opts in listOf(MapStyle.Option.DEFAULT, emptySet(), all, all - MapStyle.Option.TILT, tiltOnly)) {
             val o = JSONObject(MapStyle.build(s, d, opts))
             assertEquals(8, o.getInt("version"))
             val layers = o.getJSONArray("layers")
@@ -56,12 +56,22 @@ class MapTest {
             assertTrue(ids.containsAll(listOf("sfondo", "vie", "principali", "autostrade", "percorso", MapStyle.NAME_LAYER)))
             assertEquals(MapStyle.Option.NAMES in opts, ids.contains("scritte-vie"))
             val tilt = MapStyle.Option.TILT in opts
-            assertEquals(d != MapStyle.Detail.MIN && !tilt, ids.contains("edifici"))
+            val buildings = MapStyle.Option.BUILDINGS in opts
+            assertEquals(buildings && d != MapStyle.Detail.MIN && !tilt, ids.contains("edifici"))
+            // L'ombra dei palazzi alti sta sotto i palazzi.
+            assertEquals(ids.contains("edifici") && MapStyle.Option.HEIGHTS in opts, ids.contains("ombre"))
+            if (ids.contains("ombre")) assertTrue(ids.indexOf("ombre") < ids.indexOf("edifici"))
+            // Il velo di "Percorso in risalto" copre strade, palazzi e frecce ma non il percorso, e parte trasparente.
+            assertEquals(MapStyle.Option.FOCUS in opts, ids.contains(MapStyle.VEIL_LAYER))
+            if (MapStyle.Option.FOCUS in opts) {
+                assertEquals(ids.indexOf("percorso-bordo"), ids.indexOf(MapStyle.VEIL_LAYER) + 1)
+                assertEquals(0, layers.getJSONObject(ids.indexOf(MapStyle.VEIL_LAYER)).getJSONObject("paint").getInt("background-opacity"))
+            }
             // Vista inclinata: niente bordi scuri delle strade, percorso con sfumatura.
             assertEquals(!tilt, ids.contains("vie-bordo"))
             if (tilt) assertTrue(layers.getJSONObject(ids.indexOf("percorso")).getJSONObject("paint").has("line-gradient"))
-            // Vista inclinata: blocchi in rilievo sempre, a qualunque dettaglio; mai nella vista dall'alto.
-            assertEquals(tilt, ids.contains("edifici-3d"))
+            // Vista inclinata: blocchi in rilievo a qualunque dettaglio, se i palazzi sono accesi; mai nella vista dall'alto.
+            assertEquals(tilt && buildings, ids.contains("edifici-3d"))
             if (ids.contains("edifici-3d")) assertTrue(ids.indexOf("edifici-3d") > ids.indexOf("autostrade"))
             assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
             assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
@@ -72,6 +82,37 @@ class MapTest {
             // Il percorso resta sotto icone e scritte, ma sopra le strade.
             assertTrue(ids.indexOf("percorso") > ids.indexOf("autostrade"))
             assertEquals(ids.size, ids.toSet().size)
+        }
+    }
+
+    @Test
+    fun optionsSavedByOlderVersionsKeepNewOnesAtTheirDefault() {
+        val o = MapStyle.Option.values().associateBy { it.name }
+        fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
+        assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
+        // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
+        assertEquals(set("BUILDINGS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("BUILDINGS"), MapStyle.Option.load("", null))
+        // Salvate da questa versione: se li ho spenti restano spenti.
+        val known = MapStyle.Option.names(MapStyle.Option.values().toList())
+        assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
+        assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.load("", known))
+        // L'altezza accende anche i palazzi, e senza palazzi si spegne.
+        assertEquals(set("BUILDINGS", "HEIGHTS"), MapStyle.Option.toggle(emptySet(), o.getValue("HEIGHTS")))
+        assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.toggle(set("BUILDINGS", "HEIGHTS"), o.getValue("BUILDINGS")))
+        assertEquals(set("BUILDINGS"), MapStyle.Option.toggle(set("BUILDINGS", "HEIGHTS"), o.getValue("HEIGHTS")))
+    }
+
+    @Test
+    fun tallerBuildingsStandOutMoreAndNeverLookLikeRoads() {
+        for (s in RadarStyle.ALL) {
+            val steps = MapStyle.HEIGHT_STEPS.map { MapStyle.light(MapStyle.buildingColor(s, it)) }
+            val away = if (MapStyle.light(s.building) > MapStyle.light(s.land)) 1 else -1
+            for ((a, b) in steps.zipWithNext()) assertTrue("${s.name}: $steps", (b - a) * away > 0.002f)
+            // Il palazzo più alto resta ben distinto dalle vie.
+            val gap = kotlin.math.abs(MapStyle.light(s.street) - steps.last())
+            assertTrue("${s.name}: $gap", gap > 0.03f)
+            println("${s.name}: velo ${MapStyle.veil(s)}, palazzi $steps, vie ${MapStyle.light(s.street)}")
         }
     }
 
@@ -189,6 +230,7 @@ class MapTest {
         }
         println("Campi: $fields")
         assertTrue(fields["transportation"]!!.containsAll(listOf("class", "oneway", "brunnel", "ramp")))
+        assertTrue(fields["building"]!!.contains("render_height"))
         assertTrue(fields["transportation_name"]!!.containsAll(listOf("name", "ref", "class")))
         assertTrue(fields["building"]!!.containsAll(listOf("render_height", "render_min_height")))
         assertTrue(fields["poi"]!!.contains("class"))

@@ -29,6 +29,9 @@ object MapStyle {
 
     /** Aggiunte alla mappa che si accendono e spengono dal pannello "Opzioni mappa". */
     enum class Option(val label: String, val defaultOn: Boolean) {
+        FOCUS("Percorso in risalto", false),
+        BUILDINGS("Palazzi", true),
+        HEIGHTS("Altezza dei palazzi (dall'alto)", false),
         ONEWAY("Frecce sensi unici (dall'alto)", true),
         BRIDGES("Gallerie e ponti", true),
         SHIELDS("Numeri delle strade (A4, SS36)", false),
@@ -39,6 +42,30 @@ object MapStyle {
 
         companion object {
             val DEFAULT: Set<Option> = values().filter { it.defaultOn }.toSet()
+
+            /** Le opzioni che esistevano nella 0.3, che non salvava ancora l'elenco di quelle conosciute. */
+            private const val KNOWN_IN_03 = "ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES,TILT"
+
+            fun names(options: Collection<Option>) = options.joinToString(",") { it.name }
+
+            /**
+             * Opzioni salvate sul telefono. [known] sono quelle che esistevano quando sono state salvate: le più nuove
+             * partono dal loro valore normale, altrimenti dopo un aggiornamento sembrerebbero spente da chi usa l'app.
+             */
+            fun load(saved: String?, known: String?): Set<Option> {
+                if (saved == null) return DEFAULT
+                val on = saved.split(",")
+                val old = (known ?: KNOWN_IN_03).split(",")
+                return values().filter { if (it.name in old) it.name in on else it.defaultOn }.toSet()
+            }
+
+            /** Tocco su un interruttore. L'altezza senza palazzi non si vedrebbe: i due si accendono e spengono insieme. */
+            fun toggle(options: Set<Option>, o: Option): Set<Option> = when {
+                o == BUILDINGS && o in options -> options - BUILDINGS - HEIGHTS
+                o == HEIGHTS && o !in options -> options + BUILDINGS + HEIGHTS
+                o in options -> options - o
+                else -> options + o
+            }
         }
     }
 
@@ -65,8 +92,11 @@ object MapStyle {
         if (detail != Detail.MIN) {
             layers.put(fill("verde", "landcover", s.park, inClass(listOf("grass", "wood", "farmland"))))
             layers.put(fill("parchi", "park", s.park, null))
-            if (!tilted) {
-                layers.put(fill("edifici", "building", s.building, null).put("minzoom", 14))
+            if (!tilted && Option.BUILDINGS in options) {
+                if (Option.HEIGHTS in options) layers.put(shadows(s))
+                val b = fill("edifici", "building", s.building, null).put("minzoom", 14)
+                if (Option.HEIGHTS in options) b.getJSONObject("paint").put("fill-color", heightColors(s))
+                layers.put(b)
             }
         }
 
@@ -127,7 +157,7 @@ object MapStyle {
         // Vista inclinata: edifici come blocchi in rilievo tutti alla stessa altezza, come nella minimappa
         // di GTA 6 (tetto chiaro, lati più scuri). Sopra le strade, così coprono quelle che passano dietro;
         // il percorso resta disegnato sopra a tutto.
-        if (tilted) {
+        if (tilted && Option.BUILDINGS in options) {
             // Da zoom 13: la parte lontana usa riquadri meno dettagliati, e da 14 in su lascerebbe una
             // fascia senza edifici verso l'orizzonte.
             layers.put(JSONObject().put("id", "edifici-3d").put("type", "fill-extrusion").put("source", SOURCE)
@@ -138,6 +168,13 @@ object MapStyle {
                     .put("fill-extrusion-base", 0)
                     .put("fill-extrusion-vertical-gradient", true)
                     .put("fill-extrusion-opacity", 1.0)))
+        }
+
+        // "Percorso in risalto": un velo scuro su tutto quello che è già disegnato, subito sotto il percorso. Qui è trasparente:
+        // lo scurisce l'app solo quando c'è un percorso da seguire (vedi MainActivity.pushFocus).
+        if (Option.FOCUS in options) {
+            layers.put(JSONObject().put("id", VEIL_LAYER).put("type", "background")
+                .put("paint", JSONObject().put("background-color", hex(VEIL_COLOR)).put("background-opacity", 0)))
         }
 
         if (tilted) {
@@ -235,6 +272,62 @@ object MapStyle {
             .put("layers", layers)
         if (needsGlyphs(options)) style.put("glyphs", FONTS_URL)
         return style.toString()
+    }
+
+    const val VEIL_LAYER = "velo"
+    const val VEIL_COLOR = 0xFF05070A.toInt()
+
+    /** Quanto è scuro il velo di "Percorso in risalto": un po' di più negli stili chiari, dove si nota meno. */
+    fun veil(s: RadarStyle): Float = 0.30f + 0.14f * light(s.land)
+
+    /** Icone e scritte stanno sopra il percorso, quindi sopra il velo: si attenuano da sole. Le scritte meno, per leggerle. */
+    const val FOCUS_ICONS = 0.55f
+    const val FOCUS_TEXT = 0.75f
+
+    /** Quanto è chiaro un colore, da 0 (nero) a 1 (bianco). */
+    fun light(c: Int): Float = ((c shr 16 and 255) * 0.3f + (c shr 8 and 255) * 0.59f + (c and 255) * 0.11f) / 255f
+
+    /**
+     * Colore di un palazzo alto [h] metri: più è alto, più si stacca dal terreno. Negli stili scuri si schiarisce verso il
+     * colore delle vie senza mai raggiungerlo, in quelli chiari si scurisce.
+     */
+    fun buildingColor(s: RadarStyle, h: Int): Int {
+        val lighter = light(s.building) > light(s.land)
+        return when (h) {
+            LOW -> blend(s.building, s.land, 0.4f)
+            MID -> s.building
+            TALL -> if (lighter) blend(s.building, s.street, 0.15f) else blend(s.building, 0, 0.07f)
+            HIGH -> if (lighter) blend(s.building, s.street, 0.35f) else blend(s.building, 0, 0.15f)
+            else -> if (lighter) blend(s.building, s.street, 0.55f) else blend(s.building, 0, 0.26f)
+        }
+    }
+
+    private const val LOW = 3
+    private const val MID = 12
+    private const val TALL = 25
+    private const val HIGH = 50
+    private const val TOWER = 100
+    /** Le altezze in metri a cui cambia il colore, le stesse della pagina di prova. */
+    val HEIGHT_STEPS = listOf(LOW, MID, TALL, HIGH, TOWER)
+
+    private fun heightColors(s: RadarStyle): JSONArray {
+        val e = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("get", "render_height"))))
+        for (h in HEIGHT_STEPS) e.put(h).put(hex(buildingColor(s, h)))
+        return e
+    }
+
+    /** Ombra dei palazzi da 9 metri in su: la stessa sagoma, più scura del terreno e spostata di 5 metri. */
+    private fun shadows(s: RadarStyle): JSONObject {
+        val o = fill("ombre", "building", blend(s.land, 0, 0.35f), JSONArray(listOf(">=", JSONArray(listOf("get", "render_height")), 9)))
+            .put("minzoom", 14)
+        val shift = JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 2)), JSONArray(listOf("zoom"))))
+        for (z in listOf(14, 16, 18, 20)) {
+            val dp = 5.0 / (40_075_016.686 * Math.cos(Math.toRadians(45.0)) / 512.0) * Math.pow(2.0, z.toDouble())
+            shift.put(z).put(JSONArray(listOf("literal", JSONArray(listOf(dp * 0.7, dp)))))
+        }
+        o.getJSONObject("paint").put("fill-opacity", 0.55).put("fill-antialias", false)
+            .put("fill-translate", shift).put("fill-translate-anchor", "viewport")
+        return o
     }
 
     /** Le frecce contrastano con la strada: scure sulle strade chiare, chiare su quelle scure. Mai bianche: il bianco è dell'auto. */

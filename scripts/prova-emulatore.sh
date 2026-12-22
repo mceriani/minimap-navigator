@@ -243,7 +243,7 @@ indietro_e_tema() {
     return 1
   fi
 }
-T="--ei detail 1 --es options ONEWAY,BRIDGES,TILT --ez demo true"
+T="--ei detail 1 --es options BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true"
 A="--ei style 0 --ei detail 1 --ez demo true"
 ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
 # Giro breve: una schermata per ogni cosa che può rompersi, quasi tutte dall'alto.
@@ -275,10 +275,15 @@ done
 WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_retry 4d-tonda-poi "--ez round true $A" || ok=1
 # Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
 WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 175 $A" || ok=1
-# Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due.
+# Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due. Il viaggio demo dipende
+# dalle strade già arrivate: se prende un'altra via la foto non prova niente, quindi si controlla la svolta e si riprova una volta.
 for v in "4e-tonda-poi-250 1417" "4f-tonda-poi-120 1287"; do
   set -- $v
-  WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a" PAUSA=20 shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2" || ok=1
+  due_svolte() {
+    WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|svolta: RIGHT in Via Lodovico Zambeletti" PAUSA=20 \
+      shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2"
+  }
+  due_svolte "$@" || due_svolte "$@" || ok=1
 done
 APERTA=1 shot_retry 5-menu "--ez round false --ez menu true $A" && licenze && indietro_e_tema || ok=1
 # Le prove del permesso stanno qui e non all'inizio: appena acceso, l'emulatore è così carico che la prima mappa può
@@ -290,14 +295,27 @@ approssimativa || ok=1
 WAIT=700 PAUSA=1 WAIT_FOR="simulazione arrivata" REQUIRE="simulazione allungata|simulazione arrivata" shot_retry 10-viaggio-completo "--ez round false --ef trip 2700 $A" || ok=1
 if [ -n "${COMPLETA:-}" ]; then
   # Giro completo, prima di pubblicare: tutte le opzioni e gli altri stili.
-  shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 2 --es options ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES --ez demo true" || ok=1
+  shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 2 --es options BUILDINGS,ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES --ez demo true" || ok=1
   shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
   shot_retry 5g-inclinata-tonda "--ez round true --ei style 8 $T" || ok=1
   shot_retry 5c-inclinata-festival "--ez round false --ei style 6 $T" || ok=1
   shot_retry 5d-inclinata-asfalto "--ez round false --ei style 0 $T" || ok=1
   shot_retry 5e-inclinata-pastello "--ez round false --ei style 3 $T" || ok=1
   REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
-  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 2 --es options ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1
+  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 2 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1
   WAIT=40 WAIT_FOR="opzioni confermate" REQUIRE="opzione cambiata: NAMES|opzioni confermate" shot_retry 9-cambio-opzione "--ez round false --ei style 1 --ei detail 1 --es toggle_later NAMES --ez demo true" || ok=1
+  # Palazzi spenti, altezza dei palazzi e percorso in risalto, tutti nello stesso punto di 1c per poterli confrontare.
+  # Nome, stile, tonda, opzioni.
+  for v in "8a-palazzi-spenti 0 false ONEWAY,BRIDGES" "8b-altezze 0 false BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" \
+    "8c-altezze-giorno 2 false BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" "8d-altezze-tonda 0 true BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" \
+    "8e-risalto 0 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" "8f-risalto-giorno 2 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" \
+    "8g-risalto-notturna 5 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" "8h-risalto-tonda 0 true FOCUS,BUILDINGS,ONEWAY,BRIDGES" \
+    "8i-risalto-altezze 0 true FOCUS,BUILDINGS,HEIGHTS,ONEWAY,BRIDGES"; do
+    set -- $v
+    risalto=; case "$4" in *FOCUS*) risalto="|percorso in risalto: acceso";; esac
+    WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a$risalto" PAUSA=20 shot_retry "$1" \
+      "--ez round $3 --ei style $2 --ei detail 1 --es options $4 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
+  done
+  REQUIRE="percorso in risalto: acceso" shot_retry 8l-risalto-inclinata "--ez round false --ei style 7 --ei detail 1 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true" || ok=1
 fi
 exit $ok

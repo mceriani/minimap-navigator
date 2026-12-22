@@ -122,6 +122,8 @@ class HudView(context: Context) : View(context) {
 
     /** Opzioni accese, per le spunte del pannello. */
     var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
+    /** Quanto è scurita la mappa da "Percorso in risalto", 0 se per niente: la foschia della vista inclinata la segue. */
+    var veil = 0f
     /** true mentre è aperto il pannello "Opzioni mappa". */
     var panelOpen = false
     private val optionRows = LinkedHashMap<MapStyle.Option, RectF>()
@@ -711,7 +713,9 @@ class HudView(context: Context) : View(context) {
             val on = o in options
             text.textSize = 16 * dp
             text.typeface = Typeface.DEFAULT
-            canvas.drawText(fit(o.label, pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
+            // Con il dettaglio minimo i palazzi non si disegnano: lo dico qui, altrimenti l'interruttore sembrerebbe rotto.
+            val off = o == MapStyle.Option.BUILDINGS && detailLabel == MapStyle.Detail.MIN.label && MapStyle.Option.TILT !in options
+            canvas.drawText(fit(o.label + if (off) " (spenti da \"Minimo\")" else "", pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
             // Interruttore: verde e pallino a destra se acceso, grigio e pallino a sinistra se spento.
             val sw = 48 * dp
             val sh = 26 * dp
@@ -740,7 +744,7 @@ class HudView(context: Context) : View(context) {
     }
 
     private fun haze(canvas: Canvas, top: Float, bottom: Float, w: Float) {
-        val far = style.land
+        val far = MapStyle.blend(style.land, MapStyle.VEIL_COLOR, veil)
         val c0 = Color.argb(255, Color.red(far), Color.green(far), Color.blue(far))
         val c1 = Color.argb(0, Color.red(far), Color.green(far), Color.blue(far))
         fill.shader = LinearGradient(0f, top, 0f, bottom, intArrayOf(c0, c0, c1), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)

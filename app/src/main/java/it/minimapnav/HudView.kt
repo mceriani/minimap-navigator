@@ -122,6 +122,8 @@ class HudView(context: Context) : View(context) {
 
     /** Opzioni accese, per le spunte del pannello. */
     var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
+    /** true se sulla mappa c'è un percorso da seguire. */
+    var hasRoute = false
     /** Quanto è scurita la mappa da "Percorso in risalto", 0 se per niente: la foschia della vista inclinata la segue. */
     var veil = 0f
     /** true mentre è aperto il pannello "Opzioni mappa". */
@@ -713,9 +715,15 @@ class HudView(context: Context) : View(context) {
             val on = o in options
             text.textSize = 16 * dp
             text.typeface = Typeface.DEFAULT
-            // Con il dettaglio minimo i palazzi non si disegnano: lo dico qui, altrimenti l'interruttore sembrerebbe rotto.
-            val off = o == MapStyle.Option.BUILDINGS && detailLabel == MapStyle.Detail.MIN.label && MapStyle.Option.TILT !in options
-            canvas.drawText(fit(o.label + if (off) " (spenti da \"Minimo\")" else "", pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
+            // Quando un interruttore acceso per ora non cambia niente sulla mappa lo dico qui, altrimenti sembrerebbe rotto.
+            val note = when {
+                o !in options -> ""
+                o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
+                o == MapStyle.Option.BUILDINGS && detailLabel == MapStyle.Detail.MIN.label && MapStyle.Option.TILT !in options ->
+                    " (spenti da \"Minimo\")"
+                else -> ""
+            }
+            canvas.drawText(fit(o.label + note, pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
             // Interruttore: verde e pallino a destra se acceso, grigio e pallino a sinistra se spento.
             val sw = 48 * dp
             val sh = 26 * dp

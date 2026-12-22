@@ -116,6 +116,21 @@ class MapTest {
         }
     }
 
+    @Test
+    fun buildingsOfUnknownHeightKeepTheirNormalColor() {
+        for (s in RadarStyle.ALL) {
+            val layers = JSONObject(MapStyle.build(s, MapStyle.Detail.MED, setOf(MapStyle.Option.BUILDINGS, MapStyle.Option.HEIGHTS)))
+                .getJSONArray("layers")
+            val color = (0 until layers.length()).map { layers.getJSONObject(it) }.first { it.getString("id") == "edifici" }
+                .getJSONObject("paint").getJSONArray("fill-color")
+            assertEquals("case", color.getString(0))
+            // Altezza assente, oppure i 5 metri che nei dati vogliono dire "non si sa".
+            assertEquals("""["any",["!",["has","render_height"]],["==",["get","render_height"],5]]""", color.getJSONArray(1).toString())
+            assertEquals(MapStyle.hex(s.building), color.getString(2))
+            assertEquals("interpolate", color.getJSONArray(3).getString(0))
+        }
+    }
+
     private fun get(url: String): Pair<Int, ByteArray> {
         val c = URL(url).openConnection() as HttpURLConnection
         c.setRequestProperty("User-Agent", "MinimapNavigator/0.1 (Android hobby navigation app; CI test)")

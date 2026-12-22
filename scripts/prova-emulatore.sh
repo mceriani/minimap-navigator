@@ -23,6 +23,12 @@ registro() {
   adb logcat -d | grep -E "minimapnav|WATCHDOG|^[0-9-]+ +[0-9:.]+ +[0-9]+ +[0-9]+ [VDIWEF] (MinimapNav|Mbgl[^ :]*|Choreographer|AndroidRuntime|ActivityManager|InputDispatcher|WindowManager|libc|DEBUG) *:" > "$1" || true
 }
 
+# Il viaggio demo parte dalla strada più vicina: camminando può essere una o un'altra, a seconda di quando arriva la mappa.
+# Con PARTENZA=fissa la posizione è già quella finale, e il viaggio è sempre quello con le due svolte vicine in Via Zambeletti.
+gps_fermo() {
+  for i in 0 1 2 3; do adb emu geo fix 9.2094 45.4779; sleep 1; done
+}
+
 gps_walk() {
   # Posizione finta: Corso Buenos Aires a Milano, poi qualche passo verso nord-est lungo il corso.
   for i in 0 1 2 3 4 5 6 7; do
@@ -36,9 +42,10 @@ gps_walk() {
 shot() {
   # $1 = nome, $2 = extra per la vista e lo stile
   adb shell am force-stop $APP
+  [ -z "${PARTENZA:-}" ] || gps_fermo
   adb logcat -c
   adb shell am start -n $APP/.MainActivity $2 --ez diag true
-  gps_walk
+  if [ -n "${PARTENZA:-}" ]; then gps_fermo; else gps_walk; fi
   # Aspetto fino a 45 secondi che compaiano le strade, poi lascio andare la simulazione per un po'.
   for t in $(seq 1 45); do
     adb logcat -d | grep -q "strade visibili" && break
@@ -88,7 +95,8 @@ shot() {
     return 1
   fi
   grep "strade visibili" "schermate/$1-logcat.txt" | tail -1
-  if ! grep -q "simulazione avviata" "schermate/$1-logcat.txt"; then
+  # SENZA_VIAGGIO=1: la schermata si guarda senza un percorso.
+  if [ -z "${SENZA_VIAGGIO:-}" ] && ! grep -q "simulazione avviata" "schermate/$1-logcat.txt"; then
     grep "simulazione non avviata" "schermate/$1-logcat.txt" | tail -3
     echo "ERRORE: la simulazione di viaggio non è partita ($1)"
     return 1
@@ -245,6 +253,7 @@ indietro_e_tema() {
 }
 T="--ei detail 1 --es options BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true"
 A="--ei style 0 --ei detail 1 --ez demo true"
+ZAMBELETTI="svolta: RIGHT in Via Lodovico Zambeletti"
 ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
 # Giro breve: una schermata per ogni cosa che può rompersi, quasi tutte dall'alto.
 # Auto ferma a 40 m dalla prima svolta: ferma, la linea non deve spuntare dietro la freccia. La pausa lunga dà
@@ -257,7 +266,7 @@ WAIT=200 WAIT_FOR="seconda svolta" REQUIRE="seconda svolta" PAUSA=12 shot_retry 
 # Frecce dei sensi unici, auto ferma 130 m dopo la partenza: dove una strada corta deve avere una freccia sola, e su strade
 # chiare e scure. La pausa, ad auto ferma, lascia il tempo di calcolare e disegnare le ultime frecce.
 for v in "1c-frecce 0" "1d-frecce-giorno 2" "1e-frecce-notturna 5"; do
-  WAIT=200 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|frecce: [1-9]" PAUSA=30 shot_retry "${v% *}" "--ez round false --ei style ${v#* } --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
+  PARTENZA=fissa WAIT=200 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|frecce: [1-9]|$ZAMBELETTI" PAUSA=30 shot_retry "${v% *}" "--ez round false --ei style ${v#* } --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
 done
 # Se il viaggio demo non parte nemmeno qui, le altre schermate non servono: mi fermo e risparmio mezz'ora di emulatore.
 grep -q "simulazione avviata" schermate/1*-logcat.txt || [ -n "${SOLO:-}" ] || { echo "ERRORE: il viaggio demo non parte, mi fermo"; exit 1; }
@@ -269,21 +278,17 @@ WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3b-arrivo-
 F="--ez round true --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467"
 for v in "4-tonda 0 false 0 0" "4b-tonda-nero 0 true 1204000 45600" "4c-tonda-giorno 2 false 0 0"; do
   set -- $v
-  WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a" PAUSA=30 shot_retry "$1" "$F --ei style $2 --ez nero $3 --ef resta_m $4 --ef resta_s $5" || ok=1
+  PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=30 shot_retry "$1" "$F --ei style $2 --ez nero $3 --ef resta_m $4 --ef resta_s $5" || ok=1
 done
 # In movimento, a circa 200 m dalla prima: la mappa si è già adattata e le svolte sono in vista.
 WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_retry 4d-tonda-poi "--ez round true $A" || ok=1
 # Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
 WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 175 $A" || ok=1
-# Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due. Il viaggio demo dipende
-# dalle strade già arrivate: se prende un'altra via la foto non prova niente, quindi si controlla la svolta e si riprova una volta.
+# Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due.
 for v in "4e-tonda-poi-250 1417" "4f-tonda-poi-120 1287"; do
   set -- $v
-  due_svolte() {
-    WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|svolta: RIGHT in Via Lodovico Zambeletti" PAUSA=20 \
-      shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2"
-  }
-  due_svolte "$@" || due_svolte "$@" || ok=1
+  PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=20 \
+    shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2" || ok=1
 done
 APERTA=1 shot_retry 5-menu "--ez round false --ez menu true $A" && licenze && indietro_e_tema || ok=1
 # Le prove del permesso stanno qui e non all'inizio: appena acceso, l'emulatore è così carico che la prima mappa può
@@ -309,13 +314,15 @@ if [ -n "${COMPLETA:-}" ]; then
   for v in "8a-palazzi-spenti 0 false ONEWAY,BRIDGES" "8b-altezze 0 false BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" \
     "8c-altezze-giorno 2 false BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" "8d-altezze-tonda 0 true BUILDINGS,HEIGHTS,ONEWAY,BRIDGES" \
     "8e-risalto 0 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" "8f-risalto-giorno 2 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" \
-    "8g-risalto-notturna 5 false FOCUS,BUILDINGS,ONEWAY,BRIDGES" "8h-risalto-tonda 0 true FOCUS,BUILDINGS,ONEWAY,BRIDGES" \
-    "8i-risalto-altezze 0 true FOCUS,BUILDINGS,HEIGHTS,ONEWAY,BRIDGES"; do
+    "8g-risalto-tonda 0 true FOCUS,BUILDINGS,ONEWAY,BRIDGES" "8h-risalto-tonda-giorno 2 true FOCUS,BUILDINGS,ONEWAY,BRIDGES" \
+    "8i-risalto-icone 0 false FOCUS,BUILDINGS,ONEWAY,BRIDGES,FUEL,PARKING"; do
     set -- $v
     risalto=; case "$4" in *FOCUS*) risalto="|percorso in risalto: acceso";; esac
-    WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a$risalto" PAUSA=20 shot_retry "$1" \
+    PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI$risalto" PAUSA=20 shot_retry "$1" \
       "--ez round $3 --ei style $2 --ei detail 1 --es options $4 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
   done
+  # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
   REQUIRE="percorso in risalto: acceso" shot_retry 8l-risalto-inclinata "--ez round false --ei style 7 --ei detail 1 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true" || ok=1
 fi
 exit $ok

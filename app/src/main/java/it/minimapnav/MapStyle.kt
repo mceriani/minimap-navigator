@@ -310,10 +310,17 @@ object MapStyle {
     /** Le altezze in metri a cui cambia il colore, le stesse della pagina di prova. */
     val HEIGHT_STEPS = listOf(LOW, MID, TALL, HIGH, TOWER)
 
+    /** Chi prepara i dati scrive 5 metri quando di un palazzo non si sa l'altezza: non vuol dire che sia basso. */
+    const val UNKNOWN_HEIGHT = 5
+
+    /** I palazzi di altezza sconosciuta restano del colore normale. */
     private fun heightColors(s: RadarStyle): JSONArray {
-        val e = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("get", "render_height"))))
-        for (h in HEIGHT_STEPS) e.put(h).put(hex(buildingColor(s, h)))
-        return e
+        val h = JSONArray(listOf("get", "render_height"))
+        val byHeight = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), h))
+        for (m in HEIGHT_STEPS) byHeight.put(m).put(hex(buildingColor(s, m)))
+        val unknown = JSONArray(listOf("any", JSONArray(listOf("!", JSONArray(listOf("has", "render_height")))),
+            JSONArray(listOf("==", h, UNKNOWN_HEIGHT))))
+        return JSONArray(listOf("case", unknown, hex(s.building), byHeight))
     }
 
     /** Ombra dei palazzi da 9 metri in su: la stessa sagoma, più scura del terreno e spostata di 5 metri. */

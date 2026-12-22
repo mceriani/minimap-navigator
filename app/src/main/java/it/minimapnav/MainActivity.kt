@@ -274,7 +274,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         prefs.edit().putString("options_pending", MapStyle.Option.names(options)).commit()
         optionsPendingSince = SystemClock.elapsedRealtime()
         Log.i(TAG, "opzione cambiata: ${o.name} -> ${o in options}")
-        if (o == MapStyle.Option.FOCUS && o in options && route.size < 2) hud.showBanner("Si vedrà quando c'è un percorso", 4000)
         applyStyle()
     }
 
@@ -406,7 +405,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** "Percorso in risalto": scurisce tutto tranne il percorso, ma solo se un percorso c'è. */
     private fun pushFocus() {
         val st = map?.style ?: return
-        val on = MapStyle.Option.FOCUS in options && route.size >= 2
+        hud.hasRoute = route.size >= 2
+        val on = MapStyle.Option.FOCUS in options && hud.hasRoute
         // Il percorso si aggiorna di continuo mentre si viaggia: il velo si tocca solo quando cambia qualcosa.
         if (focusStyle === st && focusOn == on) return
         focusStyle = st

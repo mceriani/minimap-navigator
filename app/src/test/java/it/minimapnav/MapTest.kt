@@ -58,9 +58,14 @@ class MapTest {
             val tilt = MapStyle.Option.TILT in opts
             val buildings = MapStyle.Option.BUILDINGS in opts
             assertEquals(buildings && d != MapStyle.Detail.MIN && !tilt, ids.contains("edifici"))
-            // L'ombra dei palazzi alti sta sotto i palazzi.
-            assertEquals(ids.contains("edifici") && MapStyle.Option.HEIGHTS in opts, ids.contains("ombre"))
-            if (ids.contains("ombre")) assertTrue(ids.indexOf("ombre") < ids.indexOf("edifici"))
+            // Le ombre dei palazzi stanno sotto i palazzi.
+            val shadows = ids.filter { it.startsWith("ombre") }
+            assertEquals(ids.contains("edifici") && MapStyle.Option.HEIGHTS in opts, shadows.isNotEmpty())
+            for (o2 in shadows) assertTrue(ids.indexOf(o2) < ids.indexOf("edifici"))
+            // I semafori: quelli fuori dal percorso sotto il velo, quelli sul percorso sopra a tutto tranne le scritte dell'app.
+            assertEquals(MapStyle.Option.LIGHTS in opts, ids.contains("semafori") && ids.contains("semafori-percorso"))
+            if (MapStyle.Option.LIGHTS in opts && MapStyle.Option.FOCUS in opts) assertTrue(ids.indexOf("semafori") < ids.indexOf(MapStyle.VEIL_LAYER))
+            assertEquals("tieni-libero-app", ids.last())
             // Il velo di "Percorso in risalto" copre strade, palazzi e frecce ma non il percorso, e parte trasparente.
             assertEquals(MapStyle.Option.FOCUS in opts, ids.contains(MapStyle.VEIL_LAYER))
             if (MapStyle.Option.FOCUS in opts) {
@@ -91,12 +96,15 @@ class MapTest {
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("BUILDINGS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("BUILDINGS"), MapStyle.Option.load("", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
         assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.load("", known))
+        // La vista inclinata bocciata non si può scegliere, e chi l'aveva accesa si ritrova la mappa dall'alto.
+        assertTrue(MapStyle.Option.TILT !in MapStyle.Option.MENU)
+        assertTrue(MapStyle.Option.TILT !in MapStyle.Option.load("TILT,NAMES", null))
         // L'altezza accende anche i palazzi, e senza palazzi si spegne.
         assertEquals(set("BUILDINGS", "HEIGHTS"), MapStyle.Option.toggle(emptySet(), o.getValue("HEIGHTS")))
         assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.toggle(set("BUILDINGS", "HEIGHTS"), o.getValue("BUILDINGS")))

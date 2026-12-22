@@ -1,7 +1,7 @@
 Minimap Navigator usa questi lavori di altri.
 
 DATI DELLA MAPPA
-- Strade, edifici e nomi: © OpenStreetMap e collaboratori, licenza ODbL 1.0
+- Strade, edifici, nomi e semafori: © OpenStreetMap e collaboratori, licenza ODbL 1.0
   https://www.openstreetmap.org/copyright
 - Schema delle mappe: © OpenMapTiles, licenza CC-BY 4.0 (schema) e BSD-3-Clause (codice)
   https://openmaptiles.org

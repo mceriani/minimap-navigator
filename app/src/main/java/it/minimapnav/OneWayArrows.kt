@@ -29,6 +29,10 @@ object OneWayArrows {
     private const val MIN_GAP_M = 25.0
     /** Due sensi unici opposti più vicini di così sono le due metà della stessa strada. */
     private const val TWIN_ROAD_M = 16.0
+    /** Metà della freccia sul terreno, allo zoom in cui è più grande; quanto stare lontani da un incrocio e da un'altra strada. */
+    private const val HALF_ARROW_M = 6.0
+    private const val FROM_CROSSING_M = 10.0
+    private const val TOUCH_M = 9.0
     private const val M_PER_DEG = 111_320.0
     /** Lunghezza della freccia sullo schermo, e spazio che le serve attorno perché la mappa resti leggibile. */
     private const val ARROW_DP = 14.0
@@ -61,6 +65,8 @@ object OneWayArrows {
                 classes.add(r.cls)
             }
         val grid = Grid(pieces)
+        val lines = roads.map { it.points }
+        val nearby = Grid(lines)
         // I pezzi che continuano un altro pezzo non sono l'inizio di un isolato: li raggiungo dal precedente.
         val starts = pieces.indices.filter { i ->
             pieces[i].first() in crossings || next(pieces[i].first(), startDir(pieces[i]), i, pieces, grid, before = true) == null
@@ -78,7 +84,8 @@ object OneWayArrows {
             if (length < MIN_BLOCK_M) continue
             val n = (length / EVERY_M).roundToInt().coerceAtLeast(1)
             for (k in 0 until n) {
-                val (p, dir) = DemoRoute.at(block, length * (k + 0.5) / n)
+                val at = goodSpot(block, length * (k + 0.5) / n, length / n, lines, nearby) ?: continue
+                val (p, dir) = DemoRoute.at(block, at)
                 if (!besideOpposite(p, dir, pieces, grid)) found.add(OneWayArrow(p, dir, length / n, classes[s]))
             }
         }
@@ -87,6 +94,42 @@ object OneWayArrows {
         for (a in found.sortedByDescending { it.blockM })
             if (out.none { Geo.distance(it.at.lat, it.at.lon, a.at.lat, a.at.lon) < MIN_GAP_M }) out.add(a)
         return out
+    }
+
+    /**
+     * Il punto più vicino a [middle] (metri lungo l'isolato) dove la freccia si vede al centro della strada: su un tratto
+     * dritto, e senza un'altra strada così vicina che le due, disegnate, si toccano. null se non ce n'è uno.
+     */
+    private fun goodSpot(block: List<LL>, middle: Double, slotM: Double, lines: List<List<LL>>, grid: Grid): Double? {
+        val reach = slotM / 2 - FROM_CROSSING_M
+        var off = 0.0
+        while (off <= reach) {
+            for (at in if (off == 0.0) listOf(middle) else listOf(middle + off, middle - off))
+                if (isStraight(block, at) && !touchesAnother(block, at, lines, grid)) return at
+            off += 4.0
+        }
+        return null
+    }
+
+    private fun isStraight(block: List<LL>, at: Double): Boolean {
+        val (p, dir) = DemoRoute.at(block, at)
+        return listOf(-HALF_ARROW_M, HALF_ARROW_M).all { d ->
+            val end = Geo.move(p.lat, p.lon, dir, d).let { LL(it.first, it.second) }
+            block.zipWithNext().any { (a, b) -> DemoRoute.project(end, a, b).second < 0.6 }
+        }
+    }
+
+    private fun touchesAnother(block: List<LL>, at: Double, lines: List<List<LL>>, grid: Grid): Boolean {
+        val p = DemoRoute.at(block, at).first
+        return grid.near(p).any { index ->
+            lines[index].zipWithNext().any { (a, b) ->
+                val (t, d) = DemoRoute.project(p, a, b)
+                // La strada stessa, e quelle che partono da lei, hanno il punto più vicino sull'isolato.
+                d < TOUCH_M && d > 0.7 && LL(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t).let { q ->
+                    block.zipWithNext().none { (u, v) -> DemoRoute.project(q, u, v).second < 0.7 }
+                }
+            }
+        }
     }
 
     /**

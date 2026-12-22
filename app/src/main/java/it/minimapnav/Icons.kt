@@ -58,6 +58,20 @@ object Icons {
         c.drawText("P", 12f, 17.8f, p)
     }
 
+    /** Semaforo (16 x 35 dp): cassa scura con il bordo chiaro e le tre luci. */
+    fun light(): Bitmap {
+        val (b, c) = canvas(16, 35)
+        c.scale(35 / 26f, 35 / 26f)
+        c.drawRoundRect(RectF(0f, 0f, 12f, 26f), 4f, 4f, paint(Color.rgb(244, 245, 247)))
+        c.drawRoundRect(RectF(1.2f, 1.2f, 10.8f, 24.8f), 3f, 3f, paint(Color.rgb(21, 24, 28)))
+        for ((i, color) in listOf(Color.rgb(255, 77, 66), Color.rgb(255, 194, 51), Color.rgb(61, 220, 106)).withIndex())
+            c.drawCircle(6f, 6f + i * 7, 2.8f, paint(color))
+        return b
+    }
+
+    /** Quadrato trasparente: occupa il posto lungo il percorso, così le scritte stanno alla larga. */
+    fun empty(): Bitmap = canvas(MapStyle.EMPTY_DP, MapStyle.EMPTY_DP).first
+
     /** Fondo del cartello con il numero della strada: MapLibre lo allarga attorno al testo. */
     fun shield(bg: Int): Bitmap {
         val (b, c) = canvas(20, 14)

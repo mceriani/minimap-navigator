@@ -20,7 +20,8 @@ class Road(val points: List<LL>, val oneway: Int = 0, val cls: String = "") {
  * più dritta, senza mai tornare indietro e senza mai andare contromano.
  */
 object DemoRoute {
-    private const val JOIN_M = 6.0
+    /** Quanto può distare una strada dalla fine del percorso per proseguire lì: solo l'imprecisione dei dati, non un salto. */
+    private const val JOIN_M = 1.5
     private const val MAX_TURN = Math.PI * 0.55
     private const val MAX_GENERAL_TURN = Math.PI * 0.6
     /** Quante strade provare al massimo prima di accontentarsi del percorso più lungo trovato. */
@@ -85,7 +86,9 @@ object DemoRoute {
             for ((index, piece) in choices(current, roads, used)) {
                 if (tries++ >= MAX_TRIES) { ends.add(added to currentM - startLength); return true }
                 used.add(index)
-                if (explore(current + piece.drop(1), added + listOf(piece.drop(1)), currentM + length(piece))) return true
+                // Il punto di aggancio resta nel percorso, altrimenti la linea taglierebbe in diagonale fuori dalla strada.
+                val next = if (Geo.distance(current.last().lat, current.last().lon, piece[0].lat, piece[0].lon) < 0.05) piece.drop(1) else piece
+                if (explore(current + next, added + listOf(next), currentM + length(piece))) return true
                 used.remove(index)
             }
             ends.add(added to currentM - startLength)
@@ -228,7 +231,8 @@ object DemoRoute {
         return emptyList()
     }
 
-    private fun startBearing(l: List<LL>): Double {
+    /** Direzione dei primi metri di una linea. */
+    fun startBearing(l: List<LL>): Double {
         // Direzione dei primi metri (almeno 10 m, se ci sono), per non farsi ingannare da punti vicinissimi.
         val a = l[0]
         var b = l[1]
@@ -243,6 +247,16 @@ object DemoRoute {
         var s = 0.0
         for (i in 1 until l.size) s += Geo.distance(l[i - 1].lat, l[i - 1].lon, l[i].lat, l[i].lon)
         return s
+    }
+
+    /**
+     * Direzione in cui girare la mappa a [d] metri: da poco dietro l'auto a poco davanti. Così la mappa comincia a girare
+     * appena prima della curva, e non dà uno strattone dove due vie si incontrano sfalsate di pochi metri.
+     */
+    fun mapBearing(path: List<LL>, d: Double): Double {
+        val a = at(path, (d - 6).coerceAtLeast(0.0)).first
+        val b = at(path, d + 20).first
+        return if (Geo.distance(a.lat, a.lon, b.lat, b.lon) > 5) Geo.bearing(a.lat, a.lon, b.lat, b.lon) else at(path, d).second
     }
 
     /** Punto e direzione a [d] metri dall'inizio del percorso. */

@@ -1,0 +1,155 @@
+package it.minimapnav
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** I difetti trovati da chi ha provato la 0.3 in strada: ognuno ha la sua prova, così non torna. */
+class TripTest {
+    /** Punto a [x] metri a est e [y] a nord di un posto qualsiasi. */
+    private fun p(x: Double, y: Double) = Geo.move(45.0, 9.0, PI / 2, x).let { Geo.move(it.first, it.second, 0.0, y) }.let { LL(it.first, it.second) }
+    private fun road(vararg xy: Pair<Double, Double>, oneway: Int = 0) = Road(xy.map { p(it.first, it.second) }, oneway)
+    private fun off(q: LL, roads: List<Road>) = roads.minOf { r -> r.points.zipWithNext().minOf { (a, b) -> DemoRoute.project(q, a, b).second } }
+    private fun worstOff(path: List<LL>, roads: List<Road>): Double {
+        var worst = 0.0
+        var d = 0.0
+        while (d < DemoRoute.length(path)) { worst = maxOf(worst, off(DemoRoute.at(path, d).first, roads)); d += 1.0 }
+        return worst
+    }
+
+    /** Rotonda di raggio 20 attorno a (0, 0), percorsa in senso antiorario, con quattro strade a doppio senso. */
+    private val ring = Road((0..8).map { k -> p(20 * cos(k * PI / 4), 20 * sin(k * PI / 4)) }.let { it.dropLast(1) + it[0] }, 1)
+    private val arms = listOf(road(20.0 to 0.0, 200.0 to 0.0), road(0.0 to 20.0, 0.0 to 200.0), road(-20.0 to 0.0, -200.0 to 0.0), road(0.0 to -20.0, 0.0 to -200.0))
+
+    @Test
+    fun routeStaysOnTheRoadWhereTwoStreetsMeetSlightlyApart() {
+        // Una via finisce su una trasversale, e quella dopo riparte 4 metri più in là.
+        val roads = listOf(road(0.0 to -200.0, 0.0 to 0.0), road(-100.0 to 0.0, 0.0 to 0.0, 4.0 to 0.0, 30.0 to 0.0), road(4.0 to 0.0, 4.0 to 200.0, 4.0 to 400.0))
+        val path = DemoRoute.build(roads, p(0.0, -200.0), 0.0)
+        assertEquals(p(4.0, 400.0).lat, path.last().lat, 1e-6)
+        assertTrue("fuori strada di ${worstOff(path, roads)} m", worstOff(path, roads) < 0.2)
+        // Lo scarto di pochi metri non è una svolta, e la mappa non dà uno strattone.
+        assertEquals(listOf(Turn.ARRIVE), Guidance.plan(path, emptyList(), emptyList()).map { it.turn })
+        for (d in 150..250) assertTrue(abs(DemoRoute.mapBearing(path, d.toDouble())) < 0.25)
+    }
+
+    @Test
+    fun roundaboutIsOneManeuverWithItsExit() {
+        val rings = Roundabouts.find(arms + ring)
+        assertEquals(1, rings.size)
+        assertEquals(4, rings[0].exits.size)
+        // Dal basso all'uscita in alto: la seconda, dritto.
+        val straight = listOf(p(0.0, -200.0), p(0.0, -20.0)) + ring.points.subList(7, 8) + ring.points.subList(0, 3) + p(0.0, 200.0)
+        val s = Roundabouts.shape(straight, rings)
+        assertEquals(listOf(2), s.rings.map { it.exit })
+        assertEquals(0.0, s.rings[0].degrees, 3.0)
+        val plan = Guidance.plan(s.path, s.rings, listOf(NamedLine("Via Alta", arms[1].points)))
+        assertEquals(listOf(Turn.ROUNDABOUT, Turn.ARRIVE), plan.map { it.turn })
+        assertEquals("Via Alta", plan[0].street)
+        // Da fuori conta i metri fino all'entrata, da dentro quelli fino all'uscita.
+        assertEquals(80.0, Guidance.upcoming(plan, 100.0).first!!.distanceM, 1.0)
+        assertEquals(plan[0].lengthM - 20, Guidance.upcoming(plan, 200.0).first!!.distanceM, 1.0)
+        assertEquals(Turn.ARRIVE, Guidance.upcoming(plan, 180 + plan[0].lengthM).first!!.turn)
+    }
+
+    @Test
+    fun routeIsRoundInsideARoundabout() {
+        val path = listOf(p(0.0, -200.0), p(0.0, -20.0)) + ring.points.subList(7, 8) + ring.points.subList(0, 3) + p(0.0, 200.0)
+        val s = Roundabouts.shape(path, Roundabouts.find(arms + ring))
+        val inside = s.path.filter { Geo.distance(it.lat, it.lon, 45.0, 9.0) < 25 }
+        // Nei dati ogni tratto gira di 45 gradi di colpo; sulla linea disegnata mai più di 15.
+        val turns = inside.zipWithNext { a, b -> Geo.bearing(a.lat, a.lon, b.lat, b.lon) }.zipWithNext { a, b -> abs(Geo.angleDiff(b, a)) }
+        assertTrue("spigolo di ${Math.toDegrees(turns.max())} gradi", turns.max() < Math.toRadians(15.0))
+        for (q in inside) assertEquals(20.0, Geo.distance(q.lat, q.lon, 45.0, 9.0), 1.6)
+    }
+
+    @Test
+    fun aBlockOfOneWayStreetsIsNotARoundabout() {
+        assertTrue(Roundabouts.find(listOf(road(0.0 to 0.0, 60.0 to 0.0, 60.0 to 60.0, 0.0 to 60.0, 0.0 to 0.0, oneway = 1))).isEmpty())
+        // In senso orario in Italia non si gira.
+        assertTrue(Roundabouts.find(listOf(Road(ring.points, -1))).isEmpty())
+    }
+
+    @Test
+    fun streetWithoutANameLeavesNoName() {
+        val path = listOf(p(0.0, 0.0), p(0.0, 300.0), p(300.0, 300.0))
+        assertEquals("", Guidance.plan(path, emptyList(), emptyList())[0].street)
+        assertEquals("SS33", Guidance.plan(path, emptyList(), listOf(NamedLine("SS33", listOf(p(-50.0, 300.0), p(300.0, 300.0)))))[0].street)
+    }
+
+    @Test
+    fun arrowsKeepAwayFromCurvesAndFromRoadsThatTouch() {
+        // Metà dell'isolato corre a 5 metri da un'altra strada: la freccia va nell'altra metà.
+        val a = OneWayArrows.place(listOf(road(0.0 to 0.0, 200.0 to 0.0, oneway = 1), road(-50.0 to 5.0, 120.0 to 5.0)))
+        assertEquals(1, a.size)
+        assertTrue(Geo.distance(a[0].at.lat, a[0].at.lon, p(0.0, 0.0).lat, p(0.0, 0.0).lon) > 125)
+        // Tutto affiancato: meglio nessuna freccia che una fuori centro.
+        assertTrue(OneWayArrows.place(listOf(road(0.0 to 0.0, 100.0 to 0.0, oneway = 1), road(-50.0 to 5.0, 150.0 to 5.0))).isEmpty())
+        // Una curva proprio a metà.
+        val bend = OneWayArrows.place(listOf(road(0.0 to 0.0, 60.0 to 0.0, 60.0 to 60.0, oneway = 1)))
+        assertEquals(1, bend.size)
+        assertTrue(Geo.distance(bend[0].at.lat, bend[0].at.lon, p(60.0, 0.0).lat, p(60.0, 0.0).lon) >= 5.5)
+    }
+
+    @Test
+    fun onlyMainStreetsHaveTheirNameAndItNeverTurnsWithTheMap() {
+        for (s in RadarStyle.ALL) {
+            val layers = JSONObject(MapStyle.build(s)).getJSONArray("layers").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
+            val names = layers.first { it.getString("id") == "scritte-vie" }
+            assertEquals("""["in",["get","class"],["literal",["motorway","trunk","primary","secondary","tertiary"]]]""", names.getJSONArray("filter").toString())
+            assertEquals("viewport", names.getJSONObject("layout").getString("text-rotation-alignment"))
+            // Il posto del percorso è già preso quando si mettono nomi e simboli: chi è più in alto sceglie per primo.
+            val ids = layers.map { it.getString("id") }
+            for (id in listOf("scritte-vie", "poi-parking", "poi-fuel")) {
+                assertTrue(ids.indexOf(id) < ids.indexOf("tieni-libero"))
+                assertTrue(!layers[ids.indexOf(id)].getJSONObject("layout").has("icon-allow-overlap"))
+            }
+        }
+    }
+
+    private val italy by lazy {
+        TrafficLights(listOf("src/main/assets/semafori.bin", "app/src/main/assets/semafori.bin").map(::File).first { it.exists() }.readBytes())
+    }
+
+    @Test
+    fun trafficLightsOfItalyAreInTheApp() {
+        assertTrue("${italy.size} semafori", italy.size > 20_000)
+        val milan = LL(45.4642, 9.19)
+        val near = italy.near(milan, 1500.0)
+        assertTrue("${near.size} in centro a Milano", near.size > 50)
+        assertTrue(near.all { Geo.distance(it.lat, it.lon, milan.lat, milan.lon) <= 1500 })
+        // Il centro di Palermo e il mare aperto.
+        assertTrue(italy.near(LL(38.1157, 13.3615), 2000.0).isNotEmpty())
+        assertTrue(italy.near(LL(40.0, 12.0), 5000.0).isEmpty())
+    }
+
+    @Test
+    fun lightsAreCountedOncePerCrossing() {
+        val path = listOf(p(0.0, 0.0), p(0.0, 600.0), p(300.0, 600.0))
+        // Primo incrocio con due punti (uno per verso), uno su una via accanto, e quello della svolta.
+        val on = TrafficLights.along(path, listOf(p(0.0, 185.0), p(1.0, 215.0), p(30.0, 400.0), p(0.0, 590.0)))
+        assertEquals(2, on.size)
+        assertEquals(2, TrafficLights.countTo(on, 0.0, 600.0))
+        assertEquals(1, TrafficLights.countTo(on, 250.0, 600.0))
+        // Una svolta lontana dai semafori non è "al semaforo".
+        assertEquals(0, TrafficLights.countTo(on, 0.0, 400.0))
+        // L'icona di quello sul percorso sta di fianco alla linea, non sopra; l'altro è più piccolo e uno solo.
+        val icons = TrafficLights.icons(listOf(p(0.0, 185.0), p(30.0, 400.0), p(35.0, 405.0)), path, on, 9.0)
+        assertEquals(2, icons.count { it.onRoute })
+        assertEquals(1, icons.count { !it.onRoute })
+        for (i in icons.filter { it.onRoute }) assertEquals(9.0, off(i.at, listOf(Road(path))), 0.2)
+    }
+
+    @Test
+    fun invisibleIconsCoverTheWholeLabel() {
+        val o = MapStyle.hudOffsets(-50f, 10f, 50f, 40f)
+        val half = MapStyle.EMPTY_DP / 2f
+        for (x in -50..50) for (y in 10..40) assertTrue(o.any { abs(it.first - x) <= half && abs(it.second - y) <= half })
+    }
+}

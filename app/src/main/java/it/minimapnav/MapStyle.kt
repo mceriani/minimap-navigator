@@ -19,6 +19,12 @@ object MapStyle {
     private val HIGHWAYS = listOf("motorway", "trunk")
 
     const val ROUTE_SOURCE = "percorso"
+    /** Tutta la linea del viaggio, anche già fatta: serve solo a tenere lontane scritte e icone (vedi KEEP_CLEAR). */
+    const val CLEAR_SOURCE = "percorso-libero"
+    const val LIGHT_SOURCE = "semafori"
+    /** Dove l'app ha scritto numeri e indicazioni sopra la mappa, per non metterci sotto altre scritte (vedi [hudOffsets]). */
+    const val HUD_SOURCE = "scritte-app"
+    private const val KEEP_CLEAR = "tieni-libero"
     const val ARROW_SOURCE = "frecce"
     /** Più lontano di così le frecce dei sensi unici non si disegnano. */
     const val ARROW_MIN_ZOOM = 15.0
@@ -31,17 +37,21 @@ object MapStyle {
     enum class Option(val label: String, val defaultOn: Boolean) {
         FOCUS("Percorso in risalto", false),
         BUILDINGS("Palazzi", true),
-        HEIGHTS("Altezza dei palazzi (dall'alto)", false),
-        ONEWAY("Frecce sensi unici (dall'alto)", true),
+        HEIGHTS("Altezza dei palazzi", true),
+        ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
+        LIGHTS("Semafori", true),
         SHIELDS("Numeri delle strade (A4, SS36)", false),
-        FUEL("Distributori di benzina", false),
-        PARKING("Parcheggi", false),
-        NAMES("Nomi delle vie", false),
+        FUEL("Distributori di benzina", true),
+        PARKING("Parcheggi", true),
+        NAMES("Nomi delle vie principali", true),
+        /** Bocciata da Marco e in rifacimento: non si può accendere, vedi [MENU] e [load]. */
         TILT("Vista inclinata 3D", false);
 
         companion object {
-            val DEFAULT: Set<Option> = values().filter { it.defaultOn }.toSet()
+            /** Le opzioni che si possono scegliere. */
+            val MENU: List<Option> = values().filter { it != TILT }
+            val DEFAULT: Set<Option> = MENU.filter { it.defaultOn }.toSet()
 
             /** Le opzioni che esistevano nella 0.3, che non salvava ancora l'elenco di quelle conosciute. */
             private const val KNOWN_IN_03 = "ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES,TILT"
@@ -56,7 +66,7 @@ object MapStyle {
                 if (saved == null) return DEFAULT
                 val on = saved.split(",")
                 val old = (known ?: KNOWN_IN_03).split(",")
-                return values().filter { if (it.name in old) it.name in on else it.defaultOn }.toSet()
+                return MENU.filter { if (it.name in old) it.name in on else it.defaultOn }.toSet()
             }
 
             /** Tocco su un interruttore. L'altezza senza palazzi non si vedrebbe: i due si accendono e spengono insieme. */
@@ -72,6 +82,8 @@ object MapStyle {
     /** Nomi delle icone che l'app disegna e aggiunge allo stile (vedi Icons). */
     const val ICON_FUEL = "ico-benzina"
     const val ICON_PARKING = "ico-parcheggio"
+    const val ICON_LIGHT = "ico-semaforo"
+    const val ICON_EMPTY = "ico-vuota"
     const val ICON_SHIELD_GREEN = "ico-cartello-verde"
     const val ICON_SHIELD_BLUE = "ico-cartello-blu"
 
@@ -93,7 +105,7 @@ object MapStyle {
             layers.put(fill("verde", "landcover", s.park, inClass(listOf("grass", "wood", "farmland"))))
             layers.put(fill("parchi", "park", s.park, null))
             if (!tilted && Option.BUILDINGS in options) {
-                if (Option.HEIGHTS in options) layers.put(shadows(s))
+                if (Option.HEIGHTS in options) shadows(s).forEach { layers.put(it) }
                 val b = fill("edifici", "building", s.building, null).put("minzoom", 14)
                 if (Option.HEIGHTS in options) b.getJSONObject("paint").put("fill-color", heightColors(s))
                 layers.put(b)
@@ -170,6 +182,12 @@ object MapStyle {
                     .put("fill-extrusion-opacity", 1.0)))
         }
 
+        // I semafori fuori dal percorso: piccoli, e sotto il velo di "Percorso in risalto" come il resto della mappa.
+        if (Option.LIGHTS in options) {
+            layers.put(lights("semafori", false, 14.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
+                .put("icon-size", 0.6).put("icon-padding", 3)))
+        }
+
         // "Percorso in risalto": un velo scuro su tutto quello che è già disegnato, subito sotto il percorso. Qui è trasparente:
         // lo scurisce l'app solo quando c'è un percorso da seguire (vedi MainActivity.pushFocus).
         if (Option.FOCUS in options) {
@@ -218,7 +236,9 @@ object MapStyle {
                 .put("source-layer", "poi").put("minzoom", 13)
                 .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "class")), pair.first)))
                 .put("layout", JSONObject().put("icon-image", pair.second)
-                    .put("icon-allow-overlap", true)))
+                    // Nei dati ci sono tutti i parcheggi, anche 26 in 200 metri: se ne mostra uno per zona, il più importante.
+                    .put("icon-padding", if (opt == Option.PARKING) PARKING_ROOM_DP else 4)
+                    .put("symbol-sort-key", JSONArray(listOf("get", "rank")))))
         }
 
         // Numeri delle strade (A4, SS36...) in un cartello verde (autostrade) o blu (le altre).
@@ -241,21 +261,43 @@ object MapStyle {
                 .put("paint", JSONObject().put("text-color", "#ffffff")))
         }
 
-        // Nomi delle vie scritti lungo le strade.
+        // Nomi delle vie principali. Sempre orizzontali: scritti lungo la strada, con la mappa che gira, si capovolgerebbero
+        // di continuo proprio mentre ci si passa accanto.
         if (Option.NAMES in options) {
+            val dark = light(s.land) > 0.5f
             layers.put(JSONObject()
                 .put("id", "scritte-vie").put("type", "symbol").put("source", SOURCE)
-                .put("source-layer", "transportation_name").put("minzoom", 14)
+                .put("source-layer", "transportation_name").put("minzoom", 13)
+                .put("filter", inClass(HIGHWAYS + MAINS))
                 .put("layout", JSONObject()
-                    .put("symbol-placement", "line")
+                    .put("symbol-placement", "line").put("symbol-spacing", 260)
                     .put("text-field", JSONArray(listOf("get", "name")))
                     .put("text-font", JSONArray(listOf("Noto Sans Regular")))
-                    .put("text-size", 12))
+                    .put("text-size", 13)
+                    .put("text-max-angle", 180).put("text-padding", 10)
+                    .put("text-rotation-alignment", "viewport"))
                 .put("paint", JSONObject()
-                    .put("text-color", "#e6e9ec")
-                    .put("text-halo-color", hex(s.roadOutline))
-                    .put("text-halo-width", 1.5)))
+                    .put("text-color", if (dark) "#23262b" else "#eceff2")
+                    .put("text-halo-color", hex(if (dark) blend(s.land, 0xFFFFFFFF.toInt(), 0.6f) else blend(s.land, 0, 0.45f)))
+                    .put("text-halo-width", 1.8)))
         }
+
+        // Il percorso resta sempre pulito: icone invisibili lungo la linea occupano il posto, e nomi, cartelli e simboli
+        // che ci finirebbero sopra non vengono disegnati. Per ultime, perché il posto lo prende prima chi sta più in alto.
+        layers.put(JSONObject().put("id", KEEP_CLEAR).put("type", "symbol").put("source", CLEAR_SOURCE)
+            .put("layout", JSONObject().put("symbol-placement", "line").put("symbol-spacing", 14)
+                .put("icon-image", ICON_EMPTY).put("icon-allow-overlap", true).put("icon-padding", 0)
+                .put("icon-rotation-alignment", "viewport")))
+
+        // I semafori sul percorso vengono prima di nomi e simboli, di fianco alla linea: servono per contarli.
+        if (Option.LIGHTS in options) {
+            layers.put(lights("semafori-percorso", true, 13.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
+                .put("icon-padding", 1)))
+        }
+        // Nella vista tonda i numeri hanno lo sfondo trasparente: sotto deve restare solo la mappa, senza icone e nomi.
+        layers.put(JSONObject().put("id", "tieni-libero-app").put("type", "symbol").put("source", HUD_SOURCE)
+            .put("layout", JSONObject().put("icon-image", ICON_EMPTY).put("icon-allow-overlap", true).put("icon-padding", 0)
+                .put("icon-offset", JSONArray(listOf("get", "da-auto")))))
 
         val style = JSONObject()
             .put("version", 8)
@@ -267,12 +309,36 @@ object MapStyle {
                 .put(SOURCE, JSONObject().put("type", "vector").put("url", SOURCE_URL))
                 .put(ARROW_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+                .put(LIGHT_SOURCE, JSONObject().put("type", "geojson")
+                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+                .put(HUD_SOURCE, JSONObject().put("type", "geojson")
+                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+                .put(CLEAR_SOURCE, JSONObject().put("type", "geojson")
+                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(ROUTE_SOURCE, JSONObject().put("type", "geojson").put("lineMetrics", true)
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray()))))
             .put("layers", layers)
         if (needsGlyphs(options)) style.put("glyphs", FONTS_URL)
         return style.toString()
     }
+
+    /** Lato dell'icona invisibile, in dp. */
+    const val EMPTY_DP = 18
+
+    /**
+     * Copre un rettangolo dello schermo con icone invisibili: le loro posizioni rispetto all'auto, in dp. L'auto sullo schermo
+     * sta ferma, quindi agganciate a lei restano ferme anche loro.
+     */
+    fun hudOffsets(left: Float, top: Float, right: Float, bottom: Float): List<Pair<Float, Float>> {
+        fun centres(a: Float, b: Float): List<Float> {
+            val n = Math.ceil(((b - a) / EMPTY_DP).toDouble()).toInt().coerceAtLeast(1)
+            return List(n) { a + (b - a) * (it + 0.5f) / n }
+        }
+        return centres(top, bottom).flatMap { y -> centres(left, right).map { it to y } }
+    }
+
+    /** Spazio libero attorno a ogni parcheggio, in dp. */
+    private const val PARKING_ROOM_DP = 45
 
     const val VEIL_LAYER = "velo"
     const val VEIL_COLOR = 0xFF05070A.toInt()
@@ -323,19 +389,29 @@ object MapStyle {
         return JSONArray(listOf("case", unknown, hex(s.building), byHeight))
     }
 
-    /** Ombra dei palazzi da 9 metri in su: la stessa sagoma, più scura del terreno e spostata di 5 metri. */
-    private fun shadows(s: RadarStyle): JSONObject {
-        val o = fill("ombre", "building", blend(s.land, 0, 0.35f), JSONArray(listOf(">=", JSONArray(listOf("get", "render_height")), 9)))
-            .put("minzoom", 14)
-        val shift = JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 2)), JSONArray(listOf("zoom"))))
-        for (z in listOf(14, 16, 18, 20)) {
-            val dp = 5.0 / (40_075_016.686 * Math.cos(Math.toRadians(45.0)) / 512.0) * Math.pow(2.0, z.toDouble())
-            shift.put(z).put(JSONArray(listOf("literal", JSONArray(listOf(dp * 0.7, dp)))))
+    /**
+     * Ombra dei palazzi: la stessa sagoma, più scura del terreno e spostata. Più il palazzo è alto più è lunga; una corta
+     * ce l'hanno tutti, altrimenti nei paesi, dove le case sono basse, l'opzione non cambierebbe niente.
+     */
+    private fun shadows(s: RadarStyle): List<JSONObject> {
+        val h = JSONArray(listOf("coalesce", JSONArray(listOf("get", "render_height")), UNKNOWN_HEIGHT))
+        return SHADOWS.mapIndexed { i, (from, metres) ->
+            val rule = JSONArray(listOf("all", JSONArray(listOf(">=", h, from))))
+            SHADOWS.getOrNull(i + 1)?.let { rule.put(JSONArray(listOf("<", h, it.first))) }
+            val o = fill("ombre-$from", "building", blend(s.land, 0, 0.42f), rule).put("minzoom", 14)
+            val shift = JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 2)), JSONArray(listOf("zoom"))))
+            for (z in listOf(14, 16, 18, 20)) {
+                val dp = metres / (40_075_016.686 * Math.cos(Math.toRadians(45.0)) / 512.0) * Math.pow(2.0, z.toDouble())
+                shift.put(z).put(JSONArray(listOf("literal", JSONArray(listOf(dp * 0.6, dp * 0.8)))))
+            }
+            o.getJSONObject("paint").put("fill-opacity", 0.6).put("fill-antialias", false)
+                .put("fill-translate", shift).put("fill-translate-anchor", "viewport")
+            o
         }
-        o.getJSONObject("paint").put("fill-opacity", 0.55).put("fill-antialias", false)
-            .put("fill-translate", shift).put("fill-translate-anchor", "viewport")
-        return o
     }
+
+    /** Da quanti metri di altezza, e quanti metri è lunga l'ombra sul terreno. */
+    private val SHADOWS = listOf(0 to 2.5, 9 to 5.0, 20 to 8.0, 45 to 12.0)
 
     /** Le frecce contrastano con la strada: scure sulle strade chiare, chiare su quelle scure. Mai bianche: il bianco è dell'auto. */
     fun arrowColor(road: Int): Int {
@@ -345,6 +421,10 @@ object MapStyle {
 
     fun needsGlyphs(options: Set<Option>) =
         options.any { it == Option.NAMES || it == Option.SHIELDS }
+
+    private fun lights(id: String, onRoute: Boolean, minZoom: Double) = JSONObject().put("id", id).put("type", "symbol")
+        .put("source", LIGHT_SOURCE).put("minzoom", minZoom)
+        .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "percorso")), onRoute)))
 
     private fun RadarStyle.colorFor(group: String) = when (group) {
         "vie" -> street
@@ -405,7 +485,8 @@ object MapStyle {
             .put("source-layer", "transportation")
             .put("filter", if (brunnel == null) inClass(classes) else JSONArray(listOf("all", inClass(classes),
                 JSONArray(listOf("==", JSONArray(listOf("get", "brunnel")), brunnel)))))
-            .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
+            // I ponti hanno le estremità dritte: tonde, un ponte corto sembrerebbe una pillola appoggiata sulla strada.
+            .put("layout", JSONObject().put("line-cap", if (brunnel == null) "round" else "butt").put("line-join", "round"))
             .put("paint", paint)
     }
 

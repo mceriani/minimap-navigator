@@ -8,8 +8,8 @@ In sviluppo. Oggi l'app mostra la minimappa con la posizione GPS vera e le strad
 sul telefono oppure tonda come sul monitor che si userà in auto. Un viaggio simulato fa provare svolte, distanze e ora
 di arrivo. Non calcola ancora percorsi verso una destinazione.
 
-Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o tonda, sfondo delle scritte, opzioni della
-mappa e viaggio simulato.
+Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o tonda, sfondo delle scritte, barre
+colorate, opzioni della mappa e viaggio simulato.
 
 ## Licenza
 
@@ -20,4 +20,6 @@ Il codice è distribuito con licenza [MIT](LICENSE). I dati delle mappe e le lib
 © OpenFreeMap, © OpenMapTiles, strade © [OpenStreetMap](https://www.openstreetmap.org/copyright) e collaboratori (licenza ODbL).
 Le strade arrivano dalle tile vettoriali gratuite di [OpenFreeMap](https://openfreemap.org) (schema OpenMapTiles), disegnate con [MapLibre](https://maplibre.org).
 Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Licenze" del menu.
+I semafori d'Italia (`app/src/main/assets/semafori.bin`) sono un estratto di OpenStreetMap, sotto ODbL: lo rifà il lavoro
+"Semafori d'Italia" con [scripts/semafori.py](scripts/semafori.py), dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
 Anche le strade usate nelle prove (`app/src/test/resources/strade-milano.txt.gz`) vengono da OpenStreetMap e restano sotto ODbL.

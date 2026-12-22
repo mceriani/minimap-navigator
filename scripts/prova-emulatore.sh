@@ -251,7 +251,6 @@ indietro_e_tema() {
     return 1
   fi
 }
-T="--ei detail 1 --es options BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true"
 A="--ei style 0 --ei detail 1 --ez demo true"
 ZAMBELETTI="svolta: RIGHT in Via Lodovico Zambeletti"
 ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
@@ -270,9 +269,8 @@ for v in "1c-frecce 0" "1d-frecce-giorno 2" "1e-frecce-notturna 5"; do
 done
 # Se il viaggio demo non parte nemmeno qui, le altre schermate non servono: mi fermo e risparmio mezz'ora di emulatore.
 grep -q "simulazione avviata" schermate/1*-logcat.txt || [ -n "${SOLO:-}" ] || { echo "ERRORE: il viaggio demo non parte, mi fermo"; exit 1; }
-# Arrivo con l'auto ferma: la bandierina deve stare esattamente in fondo alla linea, dall'alto e inclinata.
+# Arrivo con l'auto ferma: la bandierina deve stare esattamente in fondo alla linea.
 WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3-arrivo-fermo "--ez round false --ef trip 400 --ef stop 90 $A" || ok=1
-WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3b-arrivo-fermo-inclinata "--ez round false --ei style 7 --ef trip 400 --ef stop 90 $T" || ok=1
 # Vista tonda: stessa scena ferma con lo sfondo trasparente, nero e in stile Giorno, con i numeri
 # veri e, sullo sfondo nero, larghissimi (1.204 km, 12 h 40); poi due svolte vicine in movimento.
 F="--ez round true --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467"
@@ -280,6 +278,8 @@ for v in "4-tonda 0 false 0 0" "4b-tonda-nero 0 true 1204000 45600" "4c-tonda-gi
   set -- $v
   PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=30 shot_retry "$1" "$F --ei style $2 --ez nero $3 --ef resta_m $4 --ef resta_s $5" || ok=1
 done
+# La stessa con le barre colorate ai lati, da confrontare con 4-tonda.
+PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI|semafori: [0-9]+ sul percorso, [1-9]" PAUSA=30 shot_retry 4h-tonda-barre "$F --ei style 0 --ez barre true" || ok=1
 # In movimento, a circa 200 m dalla prima: la mappa si è già adattata e le svolte sono in vista.
 WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_retry 4d-tonda-poi "--ez round true $A" || ok=1
 # Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
@@ -300,12 +300,8 @@ approssimativa || ok=1
 WAIT=700 PAUSA=1 WAIT_FOR="simulazione arrivata" REQUIRE="simulazione allungata|simulazione arrivata" shot_retry 10-viaggio-completo "--ez round false --ef trip 2700 $A" || ok=1
 if [ -n "${COMPLETA:-}" ]; then
   # Giro completo, prima di pubblicare: tutte le opzioni e gli altri stili.
-  shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 2 --es options BUILDINGS,ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES --ez demo true" || ok=1
+  shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 2 --es options all --ez demo true" || ok=1
   shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
-  shot_retry 5g-inclinata-tonda "--ez round true --ei style 8 $T" || ok=1
-  shot_retry 5c-inclinata-festival "--ez round false --ei style 6 $T" || ok=1
-  shot_retry 5d-inclinata-asfalto "--ez round false --ei style 0 $T" || ok=1
-  shot_retry 5e-inclinata-pastello "--ez round false --ei style 3 $T" || ok=1
   REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
   REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 2 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1
   WAIT=40 WAIT_FOR="opzioni confermate" REQUIRE="opzione cambiata: NAMES|opzioni confermate" shot_retry 9-cambio-opzione "--ez round false --ei style 1 --ei detail 1 --es toggle_later NAMES --ez demo true" || ok=1
@@ -323,6 +319,5 @@ if [ -n "${COMPLETA:-}" ]; then
   done
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
-  REQUIRE="percorso in risalto: acceso" shot_retry 8l-risalto-inclinata "--ez round false --ei style 7 --ei detail 1 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES,TILT --ez demo true" || ok=1
 fi
 exit $ok

@@ -113,7 +113,7 @@ class HudView(context: Context) : View(context) {
     fun viewRadiusPx(w: Float, h: Float): Float = if (round) circle(w, h).third else min(w, h) * 0.75f
 
     /** Tasti disegnati sullo schermo: cosa fanno e dove sono (per capire cosa è stato toccato). */
-    enum class Button { MENU, STYLE, DETAIL, VIEW, LABELS, OPTIONS, DEMO, LICENSES }
+    enum class Button { MENU, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, DEMO, LICENSES }
     private val buttons = LinkedHashMap<Button, RectF>()
     /** true mentre la simulazione di viaggio è in corso (cambia la scritta del tasto). */
     var demoRunning = false
@@ -194,6 +194,13 @@ class HudView(context: Context) : View(context) {
 
     /** Fondo di numeri e scritte nella vista tonda: velo trasparente (la mappa si intravede) o nero pieno. */
     var solidLabels = false
+    /** A quale semaforo si gira, contando da quello davanti; 0 = non si gira a un semaforo. */
+    var lightsToTurn = 0
+    /** Vista tonda: i riquadri trasparenti disegnati nell'ultimo fotogramma, in pixel dello schermo. */
+    val labelAreas = ArrayList<RectF>()
+    /** Vista tonda con le barre colorate sul bordo (velocità e viaggio), o con i tre numeri in linea. */
+    var sideBars = false
+    private val dialEdge = RectF(15f, 15f, 705f, 705f)
     private val medium = Typeface.create(Typeface.DEFAULT, 500, false)
 
     /** Colore dietro numeri e scritte. Sulle mappe chiare o con strade bianche il velo è più scuro, altrimenti il bianco non si legge. */
@@ -209,6 +216,7 @@ class HudView(context: Context) : View(context) {
      * Posizioni e misure sono su un cerchio di 720 punti, quanti ne ha il monitor.
      */
     private fun drawRound(canvas: Canvas, w: Float, h: Float) {
+        labelAreas.clear()
         val (cx, cy, radius) = circle(w, h)
         mask.reset()
         mask.addRect(0f, 0f, w, h, Path.Direction.CW)
@@ -219,17 +227,7 @@ class HudView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(cx - radius, cy - radius)
         canvas.scale(radius / 360f, radius / 360f)
-        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, "${(speed * 3.6f).toInt()}", "km/h")
-        val rm = remainingM
-        val rs = remainingS
-        if (rm != null && rs != null) {
-            // Oltre l'ora i minuti si capiscono da soli: "5 h 40".
-            val left = Guidance.timeLabel(rs)
-            dialNumber(canvas, 360f, clockAfter(rs), if (" h " in left) left.removeSuffix(" min") else left, medium, SOFT_WHITE)
-            val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
-            dialNumber(canvas, 360 + Geo.DIAL_NUMBER_X, value, unit)
-        }
-        progress?.let { dialTrip(canvas, it) }
+        if (sideBars) dialWithBars(canvas) else dialInLine(canvas)
         val m = maneuver
         if (status.isEmpty() && m != null) dialManeuver(canvas, m)
         canvas.restore()
@@ -244,6 +242,53 @@ class HudView(context: Context) : View(context) {
         val by = min(cy + radius + 48 * dp, h - insetBottom - 70 * dp)
         menuButton(canvas, RectF(w / 2f - 30 * dp, by - 30 * dp, w / 2f + 30 * dp, by + 30 * dp))
     }
+
+    /** In basso in linea velocità, ora di arrivo e strada che manca, e sotto la riga verde del viaggio. */
+    private fun dialInLine(canvas: Canvas) {
+        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h")
+        val rm = remainingM
+        val rs = remainingS
+        if (rm != null && rs != null) {
+            dialNumber(canvas, 360f, Geo.DIAL_NUMBER_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT_WHITE)
+            val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
+            dialNumber(canvas, 360 + Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, value, unit)
+        }
+        progress?.let { dialTrip(canvas, it) }
+    }
+
+    /**
+     * Le barre colorate sul bordo, che si riempiono dal basso: verde la velocità su 130, blu la strada già fatta. I numeri
+     * stanno accanto alla loro barra, con l'unità dello stesso colore, e l'ora di arrivo in fondo.
+     */
+    private fun dialWithBars(canvas: Canvas) {
+        dialBar(canvas, true, (speed * 3.6f / 130f).coerceIn(0f, 1f), GREEN)
+        progress?.let { dialBar(canvas, false, it, BLUE) }
+        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h", bold, GREEN_TEXT)
+        val rm = remainingM ?: return
+        val rs = remainingS ?: return
+        val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
+        dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT)
+        dialNumber(canvas, 360f, Geo.BARS_ARRIVAL_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT)
+    }
+
+    /** Barra sul bordo, da 56,5 gradi sotto il centro a 5,5 sopra, a sinistra o a destra. */
+    private fun dialBar(canvas: Canvas, left: Boolean, f: Float, color: Int) {
+        val start = if (left) 123.5f else 56.5f
+        val sweep = if (left) 62f else -62f
+        // Bordo nero pieno di circa 9 per lato, fino al bordo del cerchio: stacca la barra dalla mappa, anche di giorno e nella parte vuota.
+        stroke.color = CARD
+        stroke.strokeWidth = 30f
+        canvas.drawArc(dialEdge, start, sweep, false, stroke)
+        stroke.color = Color.argb(51, 255, 255, 255)
+        stroke.strokeWidth = 11f
+        canvas.drawArc(dialEdge, start, sweep, false, stroke)
+        stroke.color = color
+        canvas.drawArc(dialEdge, start, sweep * f.coerceIn(0.012f, 1f), false, stroke)
+    }
+
+    /** Oltre l'ora i minuti si capiscono da soli: "5 h 40". */
+    private fun minutesLeft(seconds: Double): String =
+        Guidance.timeLabel(seconds).let { if (" h " in it) it.removeSuffix(" min") else it }
 
     /** Riga del viaggio: verde la strada già fatta, in fondo la bandierina. */
     private fun dialTrip(canvas: Canvas, f: Float) {
@@ -264,6 +309,9 @@ class HudView(context: Context) : View(context) {
     private fun dialBox(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, r: Float) {
         fill.color = labelBack()
         canvas.drawRoundRect(x, y, x + w, y + h, r, r, fill)
+        val (cx, cy, radius) = circle(width.toFloat(), height.toFloat())
+        val k = radius / 360f
+        labelAreas.add(RectF(cx - radius + x * k, cy - radius + y * k, cx - radius + (x + w) * k, cy - radius + (y + h) * k))
     }
 
     /** Scritta con un bordo scuro sottile, che resta leggibile anche se sotto passa una strada chiara. */
@@ -297,8 +345,7 @@ class HudView(context: Context) : View(context) {
      * spazio su tutti i lati: conta la loro altezza vera, 0,711 del carattere. Un numero lungo come "1.204" ha le cifre
      * un po' più piccole, centrate in altezza rispetto alle altre.
      */
-    private fun dialNumber(canvas: Canvas, x: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY) {
-        val y = Geo.DIAL_NUMBER_Y
+    private fun dialNumber(canvas: Canvas, x: Float, y: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY) {
         val size = 42f
         val small = 24f
         val side = 11f
@@ -313,9 +360,11 @@ class HudView(context: Context) : View(context) {
     /** Prossima indicazione: freccia e distanza, sotto la via in cui si entra, e la svolta dopo se è vicina. */
     private fun dialManeuver(canvas: Canvas, m: Maneuver) {
         val side = 58f
-        val size = 48f
         val cy = 48f
         val (value, unit) = splitUnit(if (m.turn == Turn.STRAIGHT) "Prosegui" else Guidance.turnLabel(m.distanceM))
+        // Così in alto il cerchio è stretto: i metri ci stanno sempre, una parola lunga ("Prosegui") va scritta più piccola.
+        var size = 48f
+        while (size > 30f && side + size * 0.26f + widthOf(value, size, bold) + size * 0.3f > Geo.dialWidthAt(cy - side / 2 - 6) - 28) size -= 1f
         val valueW = widthOf(value, size, bold)
         val unitSize = size * 0.58f
         val unitW = if (unit.isEmpty()) 0f else size * 0.12f + widthOf(unit, unitSize, bold)
@@ -324,7 +373,7 @@ class HudView(context: Context) : View(context) {
         dialBox(canvas, x - 6, cy - side / 2 - 6, w + size * 0.3f + 6, side + 12, side * 0.34f)
         fill.color = style.route
         canvas.drawRoundRect(x, cy - side / 2, x + side, cy + side / 2, side * 0.24f, side * 0.24f, fill)
-        centredTurnIcon(canvas, m.turn, x + side / 2, cy, side * 0.8f)
+        maneuverIcon(canvas, m, x + side / 2, cy, side * 0.8f)
         x += side + size * 0.26f
         text.textAlign = Paint.Align.LEFT
         dialText(canvas, value, x, cy + size * 0.36f, size, bold)
@@ -334,8 +383,11 @@ class HudView(context: Context) : View(context) {
         val street = when {
             m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> streetName
+            m.turn == Turn.ROUNDABOUT -> exitAndStreet(m)
             else -> maneuverStreet
         }
+        // Una strada può non avere né nome né sigla: allora la riga non c'è, e la svolta dopo sale al suo posto.
+        val thenUp = if (street.isEmpty()) 48f else 0f
         if (street.isNotEmpty()) {
             // Il cerchio in alto è stretto: un nome lungo si rimpicciolisce un po', e solo dopo si accorcia.
             val maxW = 446f
@@ -348,17 +400,46 @@ class HudView(context: Context) : View(context) {
             dialBox(canvas, 360 - lw / 2 - 12, 80.5f, lw + 24, 43.5f, 21.75f)
             dialText(canvas, line, 360f, 112f, s, medium, SOFT_WHITE)
         }
-        val then = maneuverThen ?: return
-        val gap = Guidance.distanceLabel(then.distanceM - m.distanceM)
+        val then = maneuverThen
+        dialLight(canvas, (if (then == null) 129f else 176f) - thenUp)
+        if (then == null) return
+        val gap = Guidance.distanceLabel(Guidance.gap(m, then))
         val poi = widthOf("Poi", 26f, medium)
         val tw = poi + 44 + widthOf(gap, 26f, medium)
         x = 360 - tw / 2
-        dialBox(canvas, x - 14, 129f, tw + 28, 42f, 21f)
+        dialBox(canvas, x - 14, 129f - thenUp, tw + 28, 42f, 21f)
         text.textAlign = Paint.Align.LEFT
-        dialText(canvas, "Poi", x, 159f, 26f, medium, SOFT)
-        dialText(canvas, gap, x + poi + 44, 159f, 26f, medium)
+        dialText(canvas, "Poi", x, 159f - thenUp, 26f, medium, SOFT)
+        dialText(canvas, gap, x + poi + 44, 159f - thenUp, 26f, medium)
         text.textAlign = Paint.Align.CENTER
-        centredTurnIcon(canvas, then.turn, x + poi + 22, 150f, 34f)
+        maneuverIcon(canvas, then, x + poi + 22, 150f - thenUp, 34f)
+    }
+
+    /** "2° semaforo" su una fascetta, con il disegno del semaforo: si gira lì. [top] = bordo alto. */
+    private fun dialLight(canvas: Canvas, top: Float) {
+        if (lightsToTurn == 0) return
+        val label = lightLabel()
+        val lw = widthOf(label, 26f, medium)
+        val w = 24f + lw
+        val x = 360 - w / 2
+        dialBox(canvas, x - 14, top, w + 28, 42f, 21f)
+        lightIcon(canvas, x + 7, top + 21, 28f)
+        text.textAlign = Paint.Align.LEFT
+        dialText(canvas, label, x + 24, top + 30, 26f, medium, SOFT_WHITE)
+        text.textAlign = Paint.Align.CENTER
+    }
+
+    private fun lightLabel() = "$lightsToTurn° semaforo"
+
+    /** Semaforo alto [h] centrato in (cx, cy), come quello sulla mappa. */
+    private fun lightIcon(canvas: Canvas, cx: Float, cy: Float, h: Float) {
+        val w = h * 0.5f
+        fill.color = SOFT_WHITE
+        canvas.drawRoundRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, w * 0.33f, w * 0.33f, fill)
+        for ((i, c) in LIGHTS.withIndex()) {
+            fill.color = c
+            canvas.drawCircle(cx, cy + (i - 1) * h * 0.29f, h * 0.12f, fill)
+        }
     }
 
     /** Bandierina a scacchi piatta, alta [s], accanto ai chilometri che mancano. */
@@ -429,6 +510,7 @@ class HudView(context: Context) : View(context) {
         val line = when {
             m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> if (streetName.isNotEmpty()) "su $streetName" else "dritto"
+            m.turn == Turn.ROUNDABOUT -> exitAndStreet(m)
             maneuverStreet.isNotEmpty() -> maneuverStreet
             else -> Guidance.words(m.turn)
         }
@@ -455,7 +537,7 @@ class HudView(context: Context) : View(context) {
         val sq = RectF(r.left + pad, r.top + pad, r.left + pad + side, main - pad)
         fill.color = style.route
         canvas.drawRoundRect(sq, 13.5f * dp, 13.5f * dp, fill)
-        centredTurnIcon(canvas, m.turn, sq.centerX(), sq.centerY(), 49 * dp)
+        maneuverIcon(canvas, m, sq.centerX(), sq.centerY(), 49 * dp)
 
         val x = r.left + textLeft
         text.textAlign = Paint.Align.LEFT
@@ -466,13 +548,38 @@ class HudView(context: Context) : View(context) {
         text.color = Color.WHITE
         text.typeface = bold
         text.textAlign = Paint.Align.CENTER
-        return if (then == null) main else drawThenPill(canvas, w / 2f, main + 7 * dp, then, then.distanceM - m.distanceM)
+        return drawPills(canvas, w / 2f, main + 7 * dp, main, then, if (then == null) 0.0 else Guidance.gap(m, then))
     }
 
     /**
      * Seconda svolta ravvicinata: "Poi", freccia e metri in un'etichetta staccata sotto il riquadro, che così resta
      * sempre alto uguale. Sotto il riquadro c'è posto per UNA sola riga di etichette. Ritorna il bordo basso.
      */
+    private fun drawPills(canvas: Canvas, cx: Float, top: Float, none: Float, then: Maneuver?, gapM: Double): Float {
+        // Se si gira a un semaforo la sua etichetta sta sulla stessa riga: insieme restano centrate.
+        val label = lightLabel()
+        text.textSize = 18 * dp
+        text.typeface = medium
+        val lightW = if (lightsToTurn == 0) 0f else 16 * dp + 17 * dp + text.measureText(label) + 16 * dp
+        val between = if (then != null && lightW > 0) 6 * dp else 0f
+        val thenW = if (then == null) 0f else drawThenPill(canvas, cx - (lightW + between) / 2, top, then, gapM)
+        if (lightW > 0) {
+            val left = cx + (thenW + between - lightW) / 2
+            fill.color = CARD
+            canvas.drawRoundRect(left, top, left + lightW, top + 34 * dp, 17 * dp, 17 * dp, fill)
+            lightIcon(canvas, left + 21 * dp, top + 17 * dp, 20 * dp)
+            text.textAlign = Paint.Align.LEFT
+            text.textSize = 18 * dp
+            text.typeface = medium
+            text.color = Color.WHITE
+            canvas.drawText(label, left + 33 * dp, top + 23.4f * dp, text)
+            text.typeface = bold
+            text.textAlign = Paint.Align.CENTER
+        }
+        return if (thenW + lightW > 0) top + 34 * dp else none
+    }
+
+    /** L'etichetta "Poi" centrata in [cx]. Ritorna la sua larghezza. */
     private fun drawThenPill(canvas: Canvas, cx: Float, top: Float, then: Maneuver, gapM: Double): Float {
         val gap = Guidance.distanceLabel(gapM)
         fun word() { text.textSize = 18 * dp; text.typeface = Typeface.DEFAULT; text.color = Color.argb(199, 255, 255, 255) }
@@ -492,11 +599,55 @@ class HudView(context: Context) : View(context) {
         canvas.drawText("Poi", left + 16 * dp, base, text)
         metres()
         canvas.drawText(gap, left + pillW - 16 * dp - gapW, base, text)
-        centredTurnIcon(canvas, then.turn, left + 16 * dp + wordW + 19 * dp, top + 17 * dp, 24 * dp)
+        maneuverIcon(canvas, then, left + 16 * dp + wordW + 19 * dp, top + 17 * dp, 24 * dp)
         text.color = Color.WHITE
         text.typeface = bold
         text.textAlign = Paint.Align.CENTER
-        return bottom
+        return pillW
+    }
+
+    /** "2ª uscita · Via Roma", o solo l'uscita se la strada non ha un nome. */
+    private fun exitAndStreet(m: Maneuver) = "${m.exit}ª uscita" + if (maneuverStreet.isEmpty()) "" else " · $maneuverStreet"
+
+    private fun maneuverIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, size: Float) =
+        if (m.turn == Turn.ROUNDABOUT) ringIcon(canvas, m, cx, cy, size * 1.25f) else centredTurnIcon(canvas, m.turn, cx, cy, size)
+
+    /** Rotonda vista arrivando dal basso: l'anello con le altre uscite in chiaro, e la freccia che gira fino alla sua. */
+    private fun ringIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, s: Float) {
+        val r = s * 0.215f
+        val y = cy + s * 0.05f
+        fun px(a: Double, l: Float) = cx + (Math.sin(Math.toRadians(a)) * l).toFloat()
+        fun py(a: Double, l: Float) = y - (Math.cos(Math.toRadians(a)) * l).toFloat()
+        // Un'uscita quasi attaccata all'entrata coprirebbe il gambo: si disegna un po' più in là.
+        val out = m.degrees.coerceIn(-140.0, 140.0)
+        stroke.color = Color.argb(115, 255, 255, 255)
+        stroke.strokeWidth = s * 0.07f
+        stroke.strokeCap = Paint.Cap.BUTT
+        canvas.drawCircle(cx, y, r, stroke)
+        // Più di cinque trattini sarebbero una raggiera.
+        for (a in m.others.filter { Math.abs(it) < 150 && Math.abs(it - out) > 35 }.take(5)) canvas.drawLine(px(a, r), py(a, r), px(a, s * 0.36f), py(a, s * 0.36f), stroke)
+        stroke.color = Color.WHITE
+        stroke.strokeWidth = s * 0.115f
+        stroke.strokeCap = Paint.Cap.ROUND
+        arrow.reset()
+        arrow.moveTo(cx, y + s * 0.36f)
+        arrow.lineTo(cx, y + r)
+        // In senso antiorario dal basso fino all'uscita.
+        rect.set(cx - r, y - r, cx + r, y + r)
+        arrow.arcTo(rect, 90f, (out - 180).toFloat())
+        arrow.lineTo(px(out, s * 0.34f), py(out, s * 0.34f))
+        canvas.drawPath(arrow, stroke)
+        canvas.save()
+        canvas.translate(px(out, s * 0.34f), py(out, s * 0.34f))
+        canvas.rotate(out.toFloat())
+        arrow.reset()
+        arrow.moveTo(0f, -s * 0.17f)
+        arrow.lineTo(s * 0.16f, s * 0.04f)
+        arrow.lineTo(-s * 0.16f, s * 0.04f)
+        arrow.close()
+        fill.color = Color.WHITE
+        canvas.drawPath(arrow, fill)
+        canvas.restore()
     }
 
     /** Come [turnIcon], ma centrata sul suo ingombro vero: senza, le svolte finiscono in basso e di lato nel quadrato. */
@@ -572,7 +723,7 @@ class HudView(context: Context) : View(context) {
         menuRows.clear()
         fill.color = Color.argb(140, 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, fill)
-        val items = Button.values().filter { it != Button.MENU && !(it == Button.DETAIL && tilted) && !(it == Button.LABELS && !round) }
+        val items = Button.values().filter { it != Button.MENU && !(it == Button.DETAIL && tilted) && !(it in listOf(Button.LABELS, Button.BARS) && !round) }
         val rowH = 58 * dp
         // Largo quanto la barra del viaggio, così la copre senza lasciarne spuntare i bordi.
         val pw = w - 24 * dp
@@ -591,6 +742,7 @@ class HudView(context: Context) : View(context) {
                 Button.STYLE -> "Stile mappa: " + style.name
                 Button.DETAIL -> "Dettaglio: $detailLabel"
                 Button.VIEW -> if (round) "Passa alla vista intera" else "Passa alla vista tonda"
+                Button.BARS -> "Barre colorate ai lati: " + if (sideBars) "sì" else "no"
                 Button.LABELS -> "Sfondo delle scritte: " + if (solidLabels) "nero" else "trasparente"
                 Button.OPTIONS -> "Opzioni mappa ›"
                 Button.DEMO -> if (demoRunning) "■  Ferma la simulazione" else "▶  Simula un viaggio"
@@ -696,7 +848,7 @@ class HudView(context: Context) : View(context) {
         optionRows.clear()
         fill.color = Color.argb(140, 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, fill)
-        val opts = MapStyle.Option.values()
+        val opts = MapStyle.Option.MENU
         val rowH = 52 * dp
         val pw = min(w - 32 * dp, 420 * dp)
         val ph = 64 * dp + opts.size * rowH + 60 * dp
@@ -888,5 +1040,9 @@ class HudView(context: Context) : View(context) {
         private val SOFT_WHITE = Color.parseColor("#eef0f3")
         private val SOFT_GREY = Color.parseColor("#cfd4da")
         private val GREEN = Color.parseColor("#5cbf4a")
+        private val LIGHTS = listOf(Color.rgb(255, 77, 66), Color.rgb(224, 160, 0), Color.rgb(61, 220, 106))
+        private val GREEN_TEXT = Color.parseColor("#7fdc6c")
+        private val BLUE = Color.parseColor("#46a3e0")
+        private val BLUE_TEXT = Color.parseColor("#6fc0f5")
     }
 }

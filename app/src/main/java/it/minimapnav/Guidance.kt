@@ -3,10 +3,17 @@ package it.minimapnav
 import kotlin.math.abs
 
 /** Tipo di manovra mostrata nel riquadro in alto (e più avanti detta dalla voce). */
-enum class Turn { STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, ARRIVE }
+enum class Turn { STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, ROUNDABOUT, ARRIVE }
 
-/** Prossima indicazione: cosa fare, fra quanti metri, e dove (punto della svolta sulla linea). */
-data class Maneuver(val turn: Turn, val distanceM: Double, val at: LL)
+/**
+ * Prossima indicazione: cosa fare, fra quanti metri, e dove (punto della svolta sulla linea). Per una rotonda anche quale
+ * uscita, quanto è lungo il giro e in che direzione sono la sua uscita e le altre (0 = dritto, destra positiva).
+ */
+data class Maneuver(
+    val turn: Turn, val distanceM: Double, val at: LL,
+    val street: String = "", val exit: Int = 0, val lengthM: Double = 0.0, val degrees: Double = 0.0,
+    val others: List<Double> = emptyList(),
+)
 
 /** Una strada con il suo nome, come arriva dai dati della mappa. */
 class NamedLine(val name: String, val points: List<LL>)
@@ -73,6 +80,67 @@ object Guidance {
         if (first.turn == Turn.ARRIVE) null else next(route, first.distanceM + WINDOW_M, openEnd)
 
     /**
+     * Tutte le manovre del viaggio, con le distanze dall'inizio di [path] e la via in cui portano. Una rotonda è una
+     * manovra sola: le curve per entrare, girare e uscire non contano come svolte.
+     */
+    fun plan(path: List<LL>, rings: List<RingPass>, names: List<NamedLine>, openEnd: Boolean = false): List<Maneuver> {
+        if (path.size < 2) return emptyList()
+        val total = DemoRoute.length(path)
+        val out = ArrayList<Maneuver>()
+        for (r in rings) {
+            // Finché la linea si allunga, una rotonda proprio in fondo può cambiare uscita.
+            if (openEnd && r.toM > total - 2 * WINDOW_M) continue
+            out.add(Maneuver(Turn.ROUNDABOUT, r.fromM, DemoRoute.at(path, r.fromM).first, exit = r.exit,
+                lengthM = r.toM - r.fromM, degrees = r.degrees, others = r.others))
+        }
+        var skip = 0.0
+        while (true) {
+            val m = next(path, skip, openEnd) ?: break
+            if (m.turn == Turn.ARRIVE) { out.add(m); break }
+            skip = m.distanceM + WINDOW_M
+            if (rings.none { m.distanceM > it.fromM - RING_NEAR_M && m.distanceM < it.toM + RING_NEAR_M }) out.add(m)
+        }
+        out.sortBy { it.distanceM }
+        return out.mapIndexed { i, m ->
+            if (m.turn == Turn.ARRIVE) m
+            else m.copy(street = streetAfter(path, m.distanceM + m.lengthM, out[i + 1].distanceM, names, m.turn == Turn.ROUNDABOUT))
+        }
+    }
+
+    /** Vicino a una rotonda le curve della strada che ci porta sono parte della rotonda. */
+    private const val RING_NEAR_M = 25.0
+
+    /** Via in cui si entra a [d] metri: la prima con un nome tra lì e la manovra dopo, entro un centinaio di metri. */
+    private fun streetAfter(path: List<LL>, d: Double, until: Double, names: List<NamedLine>, ring: Boolean): String {
+        // Appena fuori da una rotonda la strada ha spesso ancora il nome della piazza: guardo prima più avanti.
+        for (m in if (ring) listOf(70.0, 40.0, 20.0) else listOf(20.0, 40.0, 70.0, 100.0)) {
+            val at = if (d + m < until) d + m else (d + until) / 2
+            val (p, dir) = DemoRoute.at(path, at)
+            val name = streetAlong(names, p, dir)
+            if (name.isNotEmpty()) return name
+        }
+        return ""
+    }
+
+    /**
+     * La manovra che serve adesso e quella dopo, con le distanze dall'auto che è a [done] metri. Dentro una rotonda
+     * resta la sua indicazione, con i metri fino all'uscita.
+     */
+    fun upcoming(plan: List<Maneuver>, done: Double): Pair<Maneuver?, Maneuver?> {
+        val i = plan.indexOfFirst { it.turn == Turn.ARRIVE || it.distanceM + it.lengthM > done + 6 }
+        if (i < 0) return null to null
+        val m = plan[i]
+        val left = if (m.distanceM > done) m.distanceM - done else m.distanceM + m.lengthM - done
+        // Dentro la rotonda i metri che restano sono già quelli fino all'uscita.
+        val inside = m.distanceM <= done
+        return m.copy(distanceM = left.coerceAtLeast(0.0), lengthM = if (inside) 0.0 else m.lengthM) to plan.getOrNull(i + 1)?.let { it.copy(distanceM = it.distanceM - done) }
+    }
+
+    /** Metri dalla prima manovra alla seconda; da una rotonda si contano dall'uscita. */
+    fun gap(first: Maneuver, then: Maneuver): Double = (then.distanceM - first.distanceM -
+        (if (first.turn == Turn.ROUNDABOUT) first.lengthM else 0.0)).coerceAtLeast(0.0)
+
+    /**
      * Nome della strada che passa per [p] andando verso [heading] (radianti). Conta la geometria: la strada
      * deve essere vicina e parallela, così a un incrocio non si prende il nome della via che attraversa.
      */
@@ -136,7 +204,7 @@ object Guidance {
 
     /** Di quanto gira la freccia disegnata per ogni manovra (gradi, destra positiva). */
     fun arrowDegrees(t: Turn): Double = when (t) {
-        Turn.STRAIGHT, Turn.ARRIVE -> 0.0
+        Turn.STRAIGHT, Turn.ROUNDABOUT, Turn.ARRIVE -> 0.0
         Turn.SLIGHT_LEFT -> -45.0
         Turn.SLIGHT_RIGHT -> 45.0
         Turn.LEFT -> -90.0
@@ -177,6 +245,7 @@ object Guidance {
         Turn.SLIGHT_RIGHT -> "Tieni la destra"
         Turn.RIGHT -> "Gira a destra"
         Turn.SHARP_RIGHT -> "Svolta stretta a destra"
+        Turn.ROUNDABOUT -> "Alla rotonda"
         Turn.ARRIVE -> "Arrivo"
     }
 }

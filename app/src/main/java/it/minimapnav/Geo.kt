@@ -69,6 +69,11 @@ object Geo {
     const val DIAL_NUMBER_X = 150f
     const val DIAL_NUMBER_Y = 604f
 
+    /** Con le barre colorate ai lati velocità e chilometri stanno più vicini al centro e più in alto, e l'ora di arrivo in fondo. */
+    const val BARS_NUMBER_X = 132f
+    const val BARS_NUMBER_Y = 592.5f
+    const val BARS_ARRIVAL_Y = 658f
+
     /** Riga del viaggio sotto i numeri: altezza, inizio, fine, e bordi della sua fascetta scura (bandierina compresa). */
     const val DIAL_TRIP_Y = 670f
     const val DIAL_TRIP_X0 = 236f
@@ -88,6 +93,9 @@ object Geo {
      */
     fun dialAheadShare(hasThen: Boolean, arriving: Boolean): Double =
         (DIAL_CAR_Y - (if (hasThen) 190 else 140) - (if (arriving) DIAL_FLAG else 0f)) / 360.0
+
+    /** Vista tonda: quanto è largo il cerchio a [y] dall'alto. */
+    fun dialWidthAt(y: Float): Float = 2 * sqrt((360.0 * 360 - (y - 360.0) * (y - 360)).coerceAtLeast(0.0)).toFloat()
 
     /** I riquadri di mappa più dettagliati (zoom 14) toccati da un quadrato di [meters] metri attorno al punto. */
     fun tilesAround(p: LL, meters: Double): Set<Pair<Int, Int>> {

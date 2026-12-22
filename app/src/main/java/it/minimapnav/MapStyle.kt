@@ -38,6 +38,7 @@ object MapStyle {
         FOCUS("Percorso in risalto", false),
         BUILDINGS("Palazzi", true),
         HEIGHTS("Altezza dei palazzi", true),
+        MINOR_ROADS("Strade secondarie", true),
         ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
         LIGHTS("Semafori", true),
@@ -117,7 +118,7 @@ object MapStyle {
             Triple("vie", streets, s.street) to floatArrayOf(1.5f, 7f),
             Triple("principali", MAINS, s.main) to floatArrayOf(2.5f, 10f),
             Triple("autostrade", HIGHWAYS, s.highway) to floatArrayOf(3.5f, 13f),
-        )
+        ).filter { (g, _) -> g.first != "vie" || Option.MINOR_ROADS in options }
         // Prima tutti i bordi scuri, poi le strade sopra: così gli incroci restano puliti.
         // Nella vista inclinata niente bordi: strade e isolati si toccano morbidi, come in GTA 6.
         val bridges = Option.BRIDGES in options
@@ -160,6 +161,8 @@ object MapStyle {
             // disegnate sulla strada e non icone, perché le icone a volte MapLibre le conta ma non le disegna.
             layers.put(JSONObject().put("id", "sensi-unici").put("type", "fill").put("source", ARROW_SOURCE)
                 .put("minzoom", ARROW_MIN_ZOOM)
+                // Senza le strade secondarie le loro frecce resterebbero in mezzo al niente.
+                .apply { if (Option.MINOR_ROADS !in options) put("filter", inClass(HIGHWAYS + MAINS)) }
                 .put("paint", JSONObject().put("fill-opacity", 0.8)
                     .put("fill-color", JSONArray(listOf("match", JSONArray(listOf("get", "class")),
                         JSONArray(HIGHWAYS), hex(arrowColor(s.highway)), JSONArray(MAINS), hex(arrowColor(s.main)),

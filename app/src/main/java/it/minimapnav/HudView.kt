@@ -267,7 +267,7 @@ class HudView(context: Context) : View(context) {
         val rm = remainingM ?: return
         val rs = remainingS ?: return
         val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
-        dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT)
+        dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT, flag = true)
         dialNumber(canvas, 360f, Geo.BARS_ARRIVAL_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT)
     }
 
@@ -345,16 +345,18 @@ class HudView(context: Context) : View(context) {
      * spazio su tutti i lati: conta la loro altezza vera, 0,711 del carattere. Un numero lungo come "1.204" ha le cifre
      * un po' più piccole, centrate in altezza rispetto alle altre.
      */
-    private fun dialNumber(canvas: Canvas, x: Float, y: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY) {
+    private fun dialNumber(canvas: Canvas, x: Float, y: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY, flag: Boolean = false) {
         val size = 42f
         val small = 24f
         val side = 11f
         val digits = if (value.length > 4 && ':' !in value) size * 0.84f else size
-        val w = max(widthOf(value, digits, bold), widthOf(below, small, face))
+        val flagW = if (flag) small else 0f
+        val w = max(widthOf(value, digits, bold), widthOf(below, small, face) + flagW)
         val top = y - size * 0.711f - side - 2
         dialBox(canvas, x - w / 2 - side, top, w + 2 * side, size * 0.711f + small * 1.16f + 2 * side + 4, 14f)
         dialText(canvas, value, x, y - (size - digits) * 0.355f, digits, bold)
-        dialText(canvas, below, x, y + small * 1.16f, small, face, color)
+        dialText(canvas, below, x + flagW / 2, y + small * 1.16f, small, face, color)
+        if (flag) checkers(canvas, x + flagW / 2 - widthOf(below, small, face) / 2 - flagW, y + small * 1.16f, small * 0.8f)
     }
 
     /** Prossima indicazione: freccia e distanza, sotto la via in cui si entra, e la svolta dopo se è vicina. */

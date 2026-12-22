@@ -53,7 +53,7 @@ class MapTest {
             assertEquals(8, o.getInt("version"))
             val layers = o.getJSONArray("layers")
             val ids = (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
-            assertTrue(ids.containsAll(listOf("sfondo", "vie", "principali", "autostrade", "percorso", MapStyle.NAME_LAYER)))
+            assertTrue(ids.containsAll(listOf("sfondo", "principali", "autostrade", "percorso", MapStyle.NAME_LAYER)))
             assertEquals(MapStyle.Option.NAMES in opts, ids.contains("scritte-vie"))
             val tilt = MapStyle.Option.TILT in opts
             val buildings = MapStyle.Option.BUILDINGS in opts
@@ -73,13 +73,15 @@ class MapTest {
                 assertEquals(0, layers.getJSONObject(ids.indexOf(MapStyle.VEIL_LAYER)).getJSONObject("paint").getInt("background-opacity"))
             }
             // Vista inclinata: niente bordi scuri delle strade, percorso con sfumatura.
-            assertEquals(!tilt, ids.contains("vie-bordo"))
+            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie-bordo"))
             if (tilt) assertTrue(layers.getJSONObject(ids.indexOf("percorso")).getJSONObject("paint").has("line-gradient"))
             // Vista inclinata: blocchi in rilievo a qualunque dettaglio, se i palazzi sono accesi; mai nella vista dall'alto.
             assertEquals(tilt && buildings, ids.contains("edifici-3d"))
             if (ids.contains("edifici-3d")) assertTrue(ids.indexOf("edifici-3d") > ids.indexOf("autostrade"))
             assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
-            assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
+            assertEquals(MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie"))
+            assertTrue(ids.contains("principali"))
+            assertEquals(MapStyle.Option.BRIDGES in opts && MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie-ponte"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
             // Le scritte hanno bisogno dei caratteri (glyphs).
@@ -96,8 +98,8 @@ class MapTest {
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "MINOR_ROADS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "MINOR_ROADS"), MapStyle.Option.load("", null))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))

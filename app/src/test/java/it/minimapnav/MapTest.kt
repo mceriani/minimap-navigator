@@ -428,17 +428,28 @@ class MapTest {
         assertEquals(Guidance.next(listOf(a, b, c, d))!!, longer)
     }
 
+    /** Le frecce delle indicazioni sono una famiglia: centrate, alte uguali, stesso gambo, senza spigoli, sinistra e destra allo specchio. */
     @Test
-    fun arrowOffsetIsMirroredBetweenLeftAndRight() {
-        assertEquals(0f, Guidance.arrowOffset(Turn.STRAIGHT).first, 1e-6f)
-        for ((l, r) in listOf(Turn.SLIGHT_LEFT to Turn.SLIGHT_RIGHT, Turn.LEFT to Turn.RIGHT, Turn.SHARP_LEFT to Turn.SHARP_RIGHT)) {
-            val a = Guidance.arrowOffset(l)
-            val b = Guidance.arrowOffset(r)
-            assertEquals(a.first, -b.first, 1e-6f)
-            assertEquals(a.second, b.second, 1e-6f)
+    fun arrowsAreOneFamily() {
+        val round = (-180..180 step 15).map { Arrows.of(Turn.ROUNDABOUT, it.toDouble(), listOf(90.0, 0.0, -90.0)) }
+        for (a in Turn.values().filter { it != Turn.ARRIVE && it != Turn.ROUNDABOUT }.map { Arrows.of(it) } + round) {
+            val b = Arrows.bounds(a)
+            assertEquals(0.0, b[0] + b[2], 1e-9)
+            assertEquals(0.0, b[1] + b[3], 1e-9)
+            assertTrue("esce dal quadrato", b[2] <= 0.501 && b[3] <= 0.501)
+            assertTrue("troppo piccola", maxOf(b[2], b[3]) > 0.42)
+            val stem = a.single { !it.faint && it.width > 0 }
+            assertEquals(4 / 29.0, stem.width, 1e-9)
+            val dirs = stem.points.zipWithNext().filter { (p, q) -> Math.hypot(p.first - q.first, p.second - q.second) > 1e-6 }
+                .map { (p, q) -> Math.atan2(q.second - p.second, q.first - p.first) }
+            for ((p, q) in dirs.zipWithNext()) assertTrue("spigolo", Math.abs(Math.toDegrees(Geo.angleDiff(p, q))) < 32)
         }
-        // La svolta ad angolo retto sta tutta nella metà bassa: è quella che si vedeva storta.
-        assertTrue(Guidance.arrowOffset(Turn.LEFT).second > 0.1f)
+        for ((l, r) in listOf(Turn.SLIGHT_LEFT to Turn.SLIGHT_RIGHT, Turn.LEFT to Turn.RIGHT, Turn.SHARP_LEFT to Turn.SHARP_RIGHT,
+            Turn.UTURN_LEFT to Turn.UTURN_RIGHT, Turn.FORK_LEFT to Turn.FORK_RIGHT, Turn.EXIT_LEFT to Turn.EXIT_RIGHT))
+            for ((p, q) in Arrows.of(l).zip(Arrows.of(r))) for ((u, v) in p.points.zip(q.points)) {
+                assertEquals(u.first, -v.first, 1e-9)
+                assertEquals(u.second, v.second, 1e-9)
+            }
     }
 
     @Test

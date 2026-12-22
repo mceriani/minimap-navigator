@@ -378,7 +378,7 @@ class HudView(context: Context) : View(context) {
         dialBox(canvas, x - 6, cy - side / 2 - 6, w + size * 0.3f + 6, side + 12, side * 0.34f)
         fill.color = style.route
         canvas.drawRoundRect(x, cy - side / 2, x + side, cy + side / 2, side * 0.24f, side * 0.24f, fill)
-        maneuverIcon(canvas, m, x + side / 2, cy, side * 0.8f, MapStyle.inkOn(style.route))
+        maneuverIcon(canvas, m, x + side / 2, cy, side * 0.74f, MapStyle.inkOn(style.route))
         x += side + size * 0.26f
         text.textAlign = Paint.Align.LEFT
         dialText(canvas, value, x, cy + size * 0.36f, size, bold)
@@ -417,7 +417,7 @@ class HudView(context: Context) : View(context) {
         dialText(canvas, "Poi", x, 159f - thenUp, 26f, medium, SOFT)
         dialText(canvas, gap, x + poi + 44, 159f - thenUp, 26f, medium)
         text.textAlign = Paint.Align.CENTER
-        maneuverIcon(canvas, then, x + poi + 22, 150f - thenUp, 34f)
+        maneuverIcon(canvas, then, x + poi + 22, 150f - thenUp, 30f)
     }
 
     /** "2° semaforo" su una fascetta, con il disegno del semaforo: si gira lì. [top] = bordo alto. */
@@ -541,7 +541,7 @@ class HudView(context: Context) : View(context) {
         val sq = RectF(r.left + pad, r.top + pad, r.left + pad + side, main - pad)
         fill.color = style.route
         canvas.drawRoundRect(sq, 13.5f * dp, 13.5f * dp, fill)
-        maneuverIcon(canvas, m, sq.centerX(), sq.centerY(), 49 * dp, MapStyle.inkOn(style.route))
+        maneuverIcon(canvas, m, sq.centerX(), sq.centerY(), side * 0.74f, MapStyle.inkOn(style.route))
 
         val x = r.left + textLeft
         text.textAlign = Paint.Align.LEFT
@@ -603,7 +603,7 @@ class HudView(context: Context) : View(context) {
         canvas.drawText("Poi", left + 16 * dp, base, text)
         metres()
         canvas.drawText(gap, left + pillW - 16 * dp - gapW, base, text)
-        maneuverIcon(canvas, then, left + 16 * dp + wordW + 19 * dp, top + 17 * dp, 24 * dp)
+        maneuverIcon(canvas, then, left + 16 * dp + wordW + 19 * dp, top + 17 * dp, 22 * dp)
         text.color = Color.WHITE
         text.typeface = bold
         text.textAlign = Paint.Align.CENTER
@@ -613,52 +613,44 @@ class HudView(context: Context) : View(context) {
     /** "2ª uscita · Via Roma", o solo l'uscita se la strada non ha un nome. */
     private fun exitAndStreet(m: Maneuver) = Guidance.exitLabel(m) + if (maneuverStreet.isEmpty()) "" else " · $maneuverStreet"
 
-    /** La freccia della manovra, di colore [ink]: bianca sulle etichette scure, scura sui percorsi chiari. */
-    private fun maneuverIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, size: Float, ink: Int = Color.WHITE) =
-        if (m.turn == Turn.ROUNDABOUT) ringIcon(canvas, m, cx, cy, size * 1.25f, ink) else centredTurnIcon(canvas, m.turn, cx, cy, size, ink)
-
-    /** Rotonda vista arrivando dal basso: l'anello con le altre uscite in chiaro, e la freccia che gira fino alla sua. */
-    private fun ringIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, s: Float, ink: Int) {
-        val r = s * 0.215f
-        val y = cy + s * 0.05f
-        fun px(a: Double, l: Float) = cx + (Math.sin(Math.toRadians(a)) * l).toFloat()
-        fun py(a: Double, l: Float) = y - (Math.cos(Math.toRadians(a)) * l).toFloat()
-        // Un'uscita quasi attaccata all'entrata coprirebbe il gambo: si disegna un po' più in là.
-        val out = m.degrees.coerceIn(-140.0, 140.0)
-        stroke.color = Color.argb(115, Color.red(ink), Color.green(ink), Color.blue(ink))
-        stroke.strokeWidth = s * 0.07f
-        stroke.strokeCap = Paint.Cap.BUTT
-        canvas.drawCircle(cx, y, r, stroke)
-        // Più di cinque trattini sarebbero una raggiera.
-        for (a in m.others.filter { Math.abs(it) < 150 && Math.abs(it - out) > 35 }.take(5)) canvas.drawLine(px(a, r), py(a, r), px(a, s * 0.36f), py(a, s * 0.36f), stroke)
-        stroke.color = ink
-        stroke.strokeWidth = s * 0.115f
-        stroke.strokeCap = Paint.Cap.ROUND
-        arrow.reset()
-        arrow.moveTo(cx, y + s * 0.36f)
-        arrow.lineTo(cx, y + r)
-        // In senso antiorario dal basso fino all'uscita.
-        rect.set(cx - r, y - r, cx + r, y + r)
-        arrow.arcTo(rect, 90f, (out - 180).toFloat())
-        arrow.lineTo(px(out, s * 0.34f), py(out, s * 0.34f))
-        canvas.drawPath(arrow, stroke)
-        canvas.save()
-        canvas.translate(px(out, s * 0.34f), py(out, s * 0.34f))
-        canvas.rotate(out.toFloat())
-        arrow.reset()
-        arrow.moveTo(0f, -s * 0.17f)
-        arrow.lineTo(s * 0.16f, s * 0.04f)
-        arrow.lineTo(-s * 0.16f, s * 0.04f)
-        arrow.close()
-        fill.color = ink
-        canvas.drawPath(arrow, fill)
-        canvas.restore()
-    }
-
-    /** Come [turnIcon], ma centrata sul suo ingombro vero: senza, le svolte finiscono in basso e di lato nel quadrato. */
-    private fun centredTurnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float, ink: Int) {
-        val (dx, dy) = Guidance.arrowOffset(t)
-        turnIcon(canvas, t, cx - dx * size, cy - dy * size, size, ink)
+    /**
+     * La freccia della manovra in un quadrato di lato [size] centrato in (cx, cy), di colore [ink]: bianca sulle etichette scure,
+     * scura sui percorsi chiari.
+     */
+    private fun maneuverIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, size: Float, ink: Int = Color.WHITE) {
+        if (m.turn == Turn.ARRIVE) {
+            // Centrata sul suo ingombro (asta e bandiera) e senza ombra: qui non è appoggiata sulla strada.
+            val u = size / FLAG_SIDE
+            drawFlag(canvas, cx - 12.2f * u, cy + 18.7f * u, u / dp, shadow = false)
+            return
+        }
+        val (faint, bold) = Arrows.of(m).partition { it.faint }
+        fun trace(p: Arrows.Part) = p.points.forEachIndexed { i, (x, y) ->
+            val px = cx + (x * size).toFloat()
+            val py = cy + (y * size).toFloat()
+            if (i == 0) arrow.moveTo(px, py) else arrow.lineTo(px, py)
+        }
+        if (faint.isNotEmpty()) {
+            // In un tracciato solo: dove due linee chiare si incrociano il colore non si somma.
+            arrow.reset()
+            faint.forEach(::trace)
+            stroke.color = Color.argb(115, Color.red(ink), Color.green(ink), Color.blue(ink))
+            stroke.strokeWidth = (faint[0].width * size).toFloat()
+            canvas.drawPath(arrow, stroke)
+        }
+        for (p in bold) {
+            arrow.reset()
+            trace(p)
+            if (p.width > 0) {
+                stroke.color = ink
+                stroke.strokeWidth = (p.width * size).toFloat()
+                canvas.drawPath(arrow, stroke)
+            } else {
+                arrow.close()
+                fill.color = ink
+                canvas.drawPath(arrow, fill)
+            }
+        }
     }
 
     /** Barra in basso: velocità a sinistra, arrivo al centro, menu a destra; linea verde = viaggio fatto. */
@@ -774,50 +766,6 @@ class HudView(context: Context) : View(context) {
         text.color = Color.argb(170, 255, 255, 255)
         canvas.drawText("Tocca fuori per chiudere", w / 2f, y + 32 * dp, text)
         text.color = Color.WHITE
-    }
-
-    /**
-     * Freccia della manovra dentro un quadrato di lato [size] centrato in (cx, cy): gambo dal basso
-     * e punta nella direzione della svolta. Per l'arrivo una bandierina a scacchi.
-     */
-    private fun turnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float, ink: Int) {
-        if (t == Turn.ARRIVE) {
-            // Centrata sul suo ingombro (asta e bandiera) e senza ombra: qui non è appoggiata sulla strada.
-            val u = size / 50f
-            drawFlag(canvas, cx - 12.2f * u, cy + 18.7f * u, u / dp, shadow = false)
-            return
-        }
-        val a = Math.toRadians(Guidance.arrowDegrees(t))
-        // Il gambo si sposta dal lato opposto alla svolta, così la freccia resta centrata nel quadrato.
-        val shift = (-Math.sin(a) * size * 0.14).toFloat()
-        val bx = cx + shift
-        val by = cy + size * 0.40f
-        val kx = bx
-        val ky = cy + size * 0.02f
-        val len = size * (if (t == Turn.STRAIGHT) 0.24f else 0.30f)
-        val ex = (kx + Math.sin(a) * len).toFloat()
-        val ey = (ky - Math.cos(a) * len).toFloat()
-        stroke.color = ink
-        stroke.strokeWidth = size * 0.13f
-        arrow.reset()
-        arrow.moveTo(bx, by)
-        arrow.lineTo(kx, ky)
-        arrow.lineTo(ex, ey)
-        canvas.drawPath(arrow, stroke)
-        // Punta triangolare.
-        val hl = size * 0.22f
-        val hw = size * 0.20f
-        val ux = Math.sin(a).toFloat()
-        val uy = -Math.cos(a).toFloat()
-        val tipX = ex + ux * hl * 0.75f
-        val tipY = ey + uy * hl * 0.75f
-        arrow.reset()
-        arrow.moveTo(tipX, tipY)
-        arrow.lineTo(ex - ux * hl * 0.25f - uy * hw, ey - uy * hl * 0.25f + ux * hw)
-        arrow.lineTo(ex - ux * hl * 0.25f + uy * hw, ey - uy * hl * 0.25f - ux * hw)
-        arrow.close()
-        fill.color = ink
-        canvas.drawPath(arrow, fill)
     }
 
     /** Bandierina a scacchi con l'asta piantata in (x, y). [k] = scala (1 = circa 40 dp di altezza). */
@@ -1037,6 +985,8 @@ class HudView(context: Context) : View(context) {
     }
 
     companion object {
+        /** Lato del quadrato che contiene la bandierina di [drawFlag] a grandezza 1. */
+        private const val FLAG_SIDE = 41.6f
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */
         private val CARD = Color.rgb(12, 14, 18)
         val BACKGROUND = Color.parseColor("#0b0d10")

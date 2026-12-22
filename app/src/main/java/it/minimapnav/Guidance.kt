@@ -3,7 +3,11 @@ package it.minimapnav
 import kotlin.math.abs
 
 /** Tipo di manovra mostrata nel riquadro in alto (e più avanti detta dalla voce). */
-enum class Turn { STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, ROUNDABOUT, ARRIVE }
+enum class Turn {
+    STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, ROUNDABOUT, ARRIVE,
+    /** Il viaggio demo non le usa: le darà il calcolo del percorso vero. */
+    UTURN_LEFT, UTURN_RIGHT, FORK_LEFT, FORK_RIGHT, EXIT_LEFT, EXIT_RIGHT
+}
 
 /**
  * Prossima indicazione: cosa fare, fra quanti metri, e dove (punto della svolta sulla linea). Per una rotonda anche quale
@@ -216,40 +220,6 @@ object Guidance {
         }
     }
 
-    /** Di quanto gira la freccia disegnata per ogni manovra (gradi, destra positiva). */
-    fun arrowDegrees(t: Turn): Double = when (t) {
-        Turn.STRAIGHT, Turn.ROUNDABOUT, Turn.ARRIVE -> 0.0
-        Turn.SLIGHT_LEFT -> -45.0
-        Turn.SLIGHT_RIGHT -> 45.0
-        Turn.LEFT -> -90.0
-        Turn.RIGHT -> 90.0
-        Turn.SHARP_LEFT -> -135.0
-        Turn.SHARP_RIGHT -> 135.0
-    }
-
-    /**
-     * Quanto è spostato dal suo centro l'ingombro della freccia di HudView.turnIcon (x, y in parti della sua misura).
-     * Ha le stesse proporzioni di quel disegno: gambo largo 0,13 con le punte tonde e triangolo in cima.
-     */
-    fun arrowOffset(t: Turn): Pair<Float, Float> {
-        if (t == Turn.ARRIVE) return 0f to 0f
-        val a = Math.toRadians(arrowDegrees(t))
-        val sin = Math.sin(a)
-        val cos = Math.cos(a)
-        val x = -sin * 0.14
-        val len = if (t == Turn.STRAIGHT) 0.24 else 0.30
-        val ex = x + sin * len
-        val ey = 0.02 - cos * len
-        val half = 0.065
-        val xs = mutableListOf(x - half, x + half, ex - half, ex + half, ex + sin * 0.165)
-        val ys = mutableListOf(0.40 + half, 0.02 - half, ey - half, ey + half, ey - cos * 0.165)
-        for (side in listOf(-0.20, 0.20)) {
-            xs += ex - sin * 0.055 + cos * side
-            ys += ey + cos * 0.055 + sin * side
-        }
-        return ((xs.min() + xs.max()) / 2).toFloat() to ((ys.min() + ys.max()) / 2).toFloat()
-    }
-
     /** Parole della manovra, per il riquadro. */
     fun words(t: Turn): String = when (t) {
         Turn.STRAIGHT -> "Prosegui"
@@ -261,5 +231,10 @@ object Guidance {
         Turn.SHARP_RIGHT -> "Svolta stretta a destra"
         Turn.ROUNDABOUT -> "Alla rotonda"
         Turn.ARRIVE -> "Arrivo"
+        Turn.UTURN_LEFT, Turn.UTURN_RIGHT -> "Inverti la marcia"
+        Turn.FORK_LEFT -> "Al bivio tieni la sinistra"
+        Turn.FORK_RIGHT -> "Al bivio tieni la destra"
+        Turn.EXIT_LEFT -> "Esci a sinistra"
+        Turn.EXIT_RIGHT -> "Esci a destra"
     }
 }

@@ -11,6 +11,7 @@ adb shell pm grant $APP android.permission.ACCESS_COARSE_LOCATION
 adb shell settings put secure location_mode 3
 # Niente finestre "l'app non risponde" delle app di sistema dell'emulatore sopra le schermate.
 adb shell settings put global hide_error_dialogs 1 || true
+adb shell pm disable-user --user 0 com.google.android.googlesdksetup || true
 # Simulo il foro della fotocamera e i tre tasti in basso, come sul Pixel usato in auto.
 adb shell cmd overlay list | grep -iE "cutout|navbar" || true
 adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true

@@ -1,0 +1,263 @@
+package it.minimapnav
+
+import kotlin.math.abs
+
+/** Un punto geografico semplice (latitudine, longitudine), comodo anche per le prove sul computer. */
+data class LL(val lat: Double, val lon: Double)
+
+/**
+ * Un pezzo di strada: i suoi punti e il senso di marcia, come nei dati della mappa
+ * (0 = doppio senso, 1 = si va solo nell'ordine dei punti, -1 = solo al contrario).
+ */
+class Road(val points: List<LL>, val oneway: Int = 0, val cls: String = "") {
+    val forward get() = oneway >= 0
+    val backward get() = oneway <= 0
+}
+
+/**
+ * Costruisce un percorso finto per la simulazione di viaggio, unendo i pezzi di strada visibili
+ * sulla mappa: parte dal punto più vicino all'auto e a ogni incrocio sceglie la strada che va
+ * più dritta, senza mai tornare indietro e senza mai andare contromano.
+ */
+object DemoRoute {
+    private const val JOIN_M = 6.0
+    private const val MAX_TURN = Math.PI * 0.55
+    private const val MAX_GENERAL_TURN = Math.PI * 0.6
+    /** Quante strade provare al massimo prima di accontentarsi del percorso più lungo trovato. */
+    private const val MAX_TRIES = 600
+    /** Metri di strada che devono esserci ancora oltre la fine del percorso, per non fermarsi in un vicolo cieco. */
+    private const val LOOKAHEAD_M = 600.0
+
+    fun build(roads: List<Road>, start: LL, heading: Double, maxLengthM: Double = 1500.0): List<LL> {
+        val usable = splitAtCrossings(roads)
+
+        // 1. Punto di partenza: il vertice più vicino all'auto da cui si può andare avanti senza andare contromano.
+        var bestLine = -1
+        var bestIdx = 0
+        var bestD = Double.MAX_VALUE
+        for ((li, l) in usable.withIndex()) for ((i, p) in l.points.withIndex()) {
+            if (continuation(l, i, true).size < 2 && continuation(l, i, false).size < 2) continue
+            val d = Geo.distance(start.lat, start.lon, p.lat, p.lon)
+            if (d < bestD) { bestD = d; bestLine = li; bestIdx = i }
+        }
+        if (bestLine < 0) return emptyList()
+        val first = usable[bestLine]
+        val forward = continuation(first, bestIdx, true)
+        val backward = continuation(first, bestIdx, false)
+        val path = ArrayList<LL>()
+        path.addAll(pickStraightest(listOf(forward, backward), heading) ?: forward.ifEmpty { backward })
+        if (path.size < 2) return path
+        val used = HashSet<Int>().apply { add(bestLine) }
+
+        // 2. A ogni fine pezzo, cerco la continuazione più dritta tra le strade che passano lì.
+        grow(path, usable, used, maxLengthM)
+        return path
+    }
+
+    /**
+     * Allunga un percorso già fatto con le strade date, partendo dalla sua fine e senza mai
+     * tornare indietro (stesse regole delle svolte di [build]). Restituisce solo i punti nuovi.
+     */
+    fun extend(roads: List<Road>, path: List<LL>, addM: Double): List<LL> {
+        if (path.size < 2) return emptyList()
+        val p = ArrayList(path)
+        grow(p, splitAtCrossings(roads), HashSet(), length(path) + addM)
+        return p.subList(path.size, p.size).toList()
+    }
+
+    /**
+     * Allunga il percorso prendendo a ogni incrocio la strada più dritta. Se finisce prima di [maxLengthM]
+     * (vicolo cieco, o si potrebbe proseguire solo contromano) torna sui suoi passi e prova la strada
+     * successiva. Cerca un po' oltre la lunghezza chiesta e poi toglie l'avanzo: così il percorso non finisce
+     * mai in un punto da cui non si può proseguire, se c'è un'alternativa.
+     */
+    private fun grow(path: ArrayList<LL>, roads: List<Road>, used: HashSet<Int>, maxLengthM: Double) {
+        val startLength = length(path)
+        val goal = maxLengthM + LOOKAHEAD_M
+        /** I percorsi finiti senza arrivare in fondo, dal più dritto al più girato, con i metri aggiunti. */
+        val ends = ArrayList<Pair<List<List<LL>>, Double>>()
+        var found: List<List<LL>>? = null
+        var tries = 0
+
+        /** Prova le strade dalla fine di [current] ([added] = pezzi già aggiunti). true quando può smettere. */
+        fun explore(current: List<LL>, added: List<List<LL>>, currentM: Double): Boolean {
+            if (currentM >= goal) { found = added; return true }
+            for ((index, piece) in choices(current, roads, used)) {
+                if (tries++ >= MAX_TRIES) { ends.add(added to currentM - startLength); return true }
+                used.add(index)
+                if (explore(current + piece.drop(1), added + listOf(piece.drop(1)), currentM + length(piece))) return true
+                used.remove(index)
+            }
+            ends.add(added to currentM - startLength)
+            return false
+        }
+        explore(path, emptyList(), startLength)
+        // Se nessuno arriva in fondo (vicoli ciechi o fine dei dati) prendo il più dritto tra quelli abbastanza lunghi.
+        val longest = ends.maxOfOrNull { it.second } ?: 0.0
+        val best = found ?: ends.firstOrNull { it.second >= longest * 0.6 }?.first ?: return
+        for (piece in best) {
+            if (length(path) >= maxLengthM) break
+            path.addAll(piece)
+        }
+    }
+
+    /** Le strade che si possono prendere alla fine del percorso, dalla più dritta alla più girata. */
+    private fun choices(path: List<LL>, roads: List<Road>, used: Set<Int>): List<Pair<Int, List<LL>>> {
+        val end = path.last()
+        val dir = endBearing(path)
+        // Direzione "generale" degli ultimi 200 m: due svolte di fila dalla stessa parte farebbero
+        // il giro dell'isolato e sembrerebbe di tornare indietro. Le escludo.
+        // Con un percorso ancora corto uso il suo inizio, purché sia ad almeno 50 m.
+        val back = pointBefore(path, 200.0)
+            ?: path.first().takeIf { Geo.distance(it.lat, it.lon, end.lat, end.lon) >= 50.0 }
+        val general = if (back != null) Geo.bearing(back.lat, back.lon, end.lat, end.lon) else null
+        val options = ArrayList<Pair<Int, List<LL>>>()
+        for ((index, road) in roads.withIndex()) {
+            if (index in used) continue
+            val l = road.points
+            // Mi aggancio a qualsiasi punto della linea vicino alla fine, anche a metà di un tratto:
+            // ai bordi delle tile i pezzi della stessa strada si sovrappongono senza avere vertici in comune.
+            for (i in 1 until l.size) {
+                val (t, d) = project(end, l[i - 1], l[i])
+                if (d > JOIN_M) continue
+                val q = LL(l[i - 1].lat + (l[i].lat - l[i - 1].lat) * t, l[i - 1].lon + (l[i].lon - l[i - 1].lon) * t)
+                if (road.forward) options.add(index to (listOf(q) + l.subList(i, l.size)))
+                if (road.backward) options.add(index to (listOf(q) + l.subList(0, i).reversed()))
+            }
+        }
+        return options
+            .filter { length(it.second) > 1.0 }
+            .map { it to abs(Geo.angleDiff(startBearing(it.second), dir)) }
+            .filter { it.second < MAX_TURN }
+            .filter { o -> general == null || abs(Geo.angleDiff(startBearing(o.first.second), general)) < MAX_GENERAL_TURN }
+            .sortedBy { it.second }
+            .map { it.first }
+    }
+
+    /**
+     * Divide le strade agli incroci: nei dati una via è spesso una linea sola che ne attraversa molte altre,
+     * e senza questo si potrebbe svoltare soltanto dove la linea finisce.
+     */
+    fun splitAtCrossings(roads: List<Road>): List<Road> {
+        val uses = HashMap<LL, Int>()
+        for (r in roads) for (p in r.points.toSet()) uses[p] = (uses[p] ?: 0) + 1
+        val out = ArrayList<Road>()
+        for (r in roads) {
+            var from = 0
+            for (i in 1 until r.points.size) {
+                if (i < r.points.size - 1 && (uses[r.points[i]] ?: 0) < 2) continue
+                out.add(Road(r.points.subList(from, i + 1).toList(), r.oneway, r.cls))
+                from = i
+            }
+        }
+        return out
+    }
+
+    /** Il punto [d] metri prima della fine del percorso, o null se il percorso è più corto. */
+    private fun pointBefore(path: List<LL>, d: Double): LL? {
+        var left = d
+        for (i in path.size - 1 downTo 1) {
+            val seg = Geo.distance(path[i - 1].lat, path[i - 1].lon, path[i].lat, path[i].lon)
+            if (left <= seg) return at(listOf(path[i], path[i - 1]), left).first
+            left -= seg
+        }
+        return null
+    }
+
+    /** Velocità credibile in km/h per il tipo di strada (campo "class" della mappa, che non ha i limiti veri). */
+    fun speedLimitKmh(roadClass: String): Double = when (roadClass) {
+        "motorway" -> 120.0
+        "trunk" -> 80.0
+        else -> 50.0
+    }
+
+    /** Proiezione di [p] sul tratto a-b: posizione lungo il tratto (0..1) e distanza in metri. */
+    fun project(p: LL, a: LL, b: LL): Pair<Double, Double> {
+        val kx = Math.cos(Math.toRadians(p.lat)) * 111_320.0
+        val ky = 110_540.0
+        val bx = (b.lon - a.lon) * kx
+        val by = (b.lat - a.lat) * ky
+        val px = (p.lon - a.lon) * kx
+        val py = (p.lat - a.lat) * ky
+        val len2 = bx * bx + by * by
+        val t = if (len2 > 0) ((px * bx + py * by) / len2).coerceIn(0.0, 1.0) else 0.0
+        val dx = px - bx * t
+        val dy = py - by * t
+        return t to Math.sqrt(dx * dx + dy * dy)
+    }
+
+    /** I punti di una strada a partire dall'indice dato, in avanti o all'indietro. Vuoto se sarebbe contromano. */
+    private fun continuation(r: Road, i: Int, forward: Boolean): List<LL> = when {
+        forward && r.forward -> r.points.subList(i, r.points.size).toList()
+        !forward && r.backward -> r.points.subList(0, i + 1).reversed()
+        else -> emptyList()
+    }
+
+    /** Direzione degli ultimi metri del percorso (verso la fine). */
+    fun endBearing(l: List<LL>): Double = startBearing(l.asReversed()) + Math.PI
+
+    /** Il percorso fino a [d] metri dall'inizio (tutto, se è più corto). */
+    fun cut(path: List<LL>, d: Double): List<LL> {
+        if (path.size < 2) return path
+        val out = arrayListOf(path[0])
+        var left = d
+        for (i in 1 until path.size) {
+            val a = path[i - 1]
+            val b = path[i]
+            val seg = Geo.distance(a.lat, a.lon, b.lat, b.lon)
+            if (left <= seg) {
+                if (left > 0) out.add(at(listOf(a, b), left).first)
+                return out
+            }
+            out.add(b)
+            left -= seg
+        }
+        return out
+    }
+
+    /** Il pezzo di percorso ancora da fare dopo [d] metri: quello già fatto non va più colorato. */
+    fun remaining(path: List<LL>, d: Double): List<LL> {
+        var left = d
+        for (i in 1 until path.size) {
+            val a = path[i - 1]
+            val b = path[i]
+            val seg = Geo.distance(a.lat, a.lon, b.lat, b.lon)
+            if (left < seg) return listOf(at(path, d).first) + path.subList(i, path.size)
+            left -= seg
+        }
+        return emptyList()
+    }
+
+    private fun startBearing(l: List<LL>): Double {
+        // Direzione dei primi metri (almeno 10 m, se ci sono), per non farsi ingannare da punti vicinissimi.
+        val a = l[0]
+        var b = l[1]
+        for (p in l.drop(1)) { b = p; if (Geo.distance(a.lat, a.lon, p.lat, p.lon) > 10) break }
+        return Geo.bearing(a.lat, a.lon, b.lat, b.lon)
+    }
+
+    private fun pickStraightest(options: List<List<LL>>, heading: Double): List<LL>? =
+        options.filter { it.size >= 2 }.minByOrNull { abs(Geo.angleDiff(startBearing(it), heading)) }
+
+    fun length(l: List<LL>): Double {
+        var s = 0.0
+        for (i in 1 until l.size) s += Geo.distance(l[i - 1].lat, l[i - 1].lon, l[i].lat, l[i].lon)
+        return s
+    }
+
+    /** Punto e direzione a [d] metri dall'inizio del percorso. */
+    fun at(path: List<LL>, d: Double): Pair<LL, Double> {
+        var left = d
+        for (i in 1 until path.size) {
+            val a = path[i - 1]
+            val b = path[i]
+            val seg = Geo.distance(a.lat, a.lon, b.lat, b.lon)
+            if (left <= seg || i == path.size - 1) {
+                val t = if (seg > 0) (left / seg).coerceIn(0.0, 1.0) else 0.0
+                return LL(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t) to Geo.bearing(a.lat, a.lon, b.lat, b.lon)
+            }
+            left -= seg
+        }
+        return path.last() to 0.0
+    }
+}

@@ -1,0 +1,39 @@
+name: Crea la chiave di firma
+
+# Si usa una volta sola, a mano e su un ramo. Crea la chiave con cui si firma l'app, già chiusa con la password che sta
+# nei segreti del repository (FIRMA_PASSWORD) e che nessun altro conosce, e la salva nel ramo insieme alla sua impronta.
+# Chi scarica il file senza la password non può usarlo: per questo la password deve essere lunga e a caso.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crea:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Crea la chiave e la sua impronta
+        env:
+          FIRMA_PASSWORD: ${{ secrets.FIRMA_PASSWORD }}
+        run: bash scripts/crea-firma.sh
+      - name: Salva nel ramo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add app/firma.p12 app/firma-sha256.txt
+          git commit -q -m "Chiave di firma, chiusa con la password dei segreti"
+          gh auth setup-git
+          git push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:$GITHUB_REF_NAME"

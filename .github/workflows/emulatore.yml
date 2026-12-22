@@ -1,0 +1,98 @@
+name: Prova su emulatore
+
+# Installa l'app su un telefono Android simulato, le dà una posizione GPS finta (Milano)
+# e salva delle schermate, così si vede se la mappa compare davvero prima di pubblicarla.
+on:
+  workflow_dispatch:
+    inputs:
+      solo:
+        description: Solo queste schermate (nomi separati da |), vuoto = tutte
+        default: ""
+      completa:
+        description: Giro completo, anche tutte le opzioni e gli altri stili (prima di pubblicare)
+        type: boolean
+        default: false
+  push:
+    branches-ignore: [main]
+
+# Di base si può solo leggere: scrive soltanto il lavoro che salva le schermate.
+permissions:
+  contents: read
+
+jobs:
+  emulatore:
+    # Un giro costa quasi un'ora di minuti GitHub: parte solo a mano o con [emulatore] nel messaggio di commit.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emulatore]')
+    # Un solo giro alla volta: quello nuovo ferma il vecchio, che altrimenti sovrascriverebbe le schermate.
+    concurrency:
+      group: emulatore
+      cancel-in-progress: true
+    env:
+      SOLO: ${{ inputs.solo }}
+      COMPLETA: ${{ (inputs.completa || contains(github.event.head_commit.message, '[completa]')) && '1' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - name: Compila APK
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Libera spazio su disco
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Abilita KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Avvia emulatore e prova l'app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -dns-server 8.8.8.8 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          disk-size: 3000M
+          cores: 4
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          script: bash scripts/prova-emulatore.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: schermate-emulatore
+          path: schermate/
+          retention-days: 7
+
+  salva:
+    needs: emulatore
+    if: always() && needs.emulatore.result != 'skipped' && needs.emulatore.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Salva le schermate nel ramo "schermate"
+        run: |
+          mkdir schermate && cd schermate
+          gh run download "$GITHUB_RUN_ID" --name schermate-emulatore
+          echo "Schermate del commit ${GITHUB_SHA::7}" > LEGGIMI.txt
+          # Lo stesso tipo di codici dei commit del repository: 64 caratteri con SHA-256, 40 con SHA-1.
+          tipo=sha1; [ "${#GITHUB_SHA}" = 40 ] || tipo=sha256
+          git init -q -b schermate --object-format=$tipo
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Schermate emulatore ${GITHUB_SHA::7}"
+          gh auth setup-git
+          git push -f "https://github.com/$GH_REPO.git" HEAD:schermate

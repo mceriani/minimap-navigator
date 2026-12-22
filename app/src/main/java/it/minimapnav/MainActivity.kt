@@ -1,0 +1,1076 @@
+package it.minimapnav
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.graphics.PointF
+import android.graphics.RectF
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.util.Log
+import android.view.WindowManager
+import android.view.Choreographer
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.util.concurrent.Executors
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
+import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.min
+
+/**
+ * Minimappa con la posizione vera dal GPS e le strade vere (OpenStreetMap, tramite OpenFreeMap).
+ * Tasti sullo schermo: stile, vista tonda o intera, simulazione di viaggio su una strada vicina.
+ */
+class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
+
+    companion object {
+        private const val TAG = "MinimapNav"
+        /** Lunghezza del viaggio simulato, in metri. */
+        private const val TRIP_DEFAULT_M = 5000.0
+        /** La seconda manovra si annuncia ("Poi") se arriva entro questi metri dalla prima. */
+        private const val THEN_MAX_M = 150.0
+        /** Se la posizione nuova è più lontana di così, la mappa ci salta invece di scivolare. */
+        private const val JUMP_M = 200.0
+        /** Quanto resta la scritta "Arrivato!", con la mappa ferma sull'arrivo. */
+        private const val ARRIVED_MS = 3000L
+        /** Fino a che distanza dall'auto mettere le frecce dei sensi unici. */
+        private const val ARROWS_M = 1400.0
+        /** Le frecce si ricalcolano quando l'auto si è spostata di così. */
+        private const val ARROWS_EVERY_M = 400.0
+        private val ROADS_ONLY = Expression.any(*MapStyle.DEMO_ROADS
+            .map { Expression.eq(Expression.get("class"), Expression.literal(it)) }.toTypedArray())
+    }
+
+    private lateinit var mapView: MapView
+    private lateinit var hud: HudView
+    private var map: MapLibreMap? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val routeSearch = Executors.newSingleThreadExecutor()
+    private val prefs by lazy { getSharedPreferences("impostazioni", MODE_PRIVATE) }
+    private var styleIndex = 0
+    private var detail = MapStyle.Detail.MED
+    private var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
+    /** Inclinazione attuale della mappa in gradi: si avvicina piano a quella voluta (0 o 50). */
+    private var tilt = 0.0
+
+    // Posizione voluta (dall'ultimo GPS) e posizione mostrata, che la insegue in modo fluido.
+    private var hasFix = false
+    /** Fino a questo momento la mappa resta ferma dov'è arrivata la simulazione. */
+    private var holdUntil = 0L
+    private var tLat = 0.0
+    private var tLon = 0.0
+    private var tHeading = 0.0
+    private var tSpeed = 0f
+    private var lat = 0.0
+    private var lon = 0.0
+    private var heading = 0.0
+    private var speed = 0f
+    private var zoom = 0.0
+    private var lastFrameNanos = 0L
+    private var lastStreetCheck = 0L
+
+    private var demo: DemoDrive? = null
+
+    // Stato per i messaggi in alto: vengono ricalcolati di continuo, così spariscono da soli quando il problema finisce.
+    private var permissionDenied = false
+    /** Android ha dato solo la posizione approssimativa: per navigare non basta. */
+    private var onlyApproximate = false
+    /** La richiesta si fa una volta per avvio: la sua finestra mette in pausa l'app, e rifarla a ogni ritorno la ripeterebbe. */
+    private var permissionAsked = false
+    private var gpsDisabled = false
+    private var styleError: String? = null
+    private var firstFixAt = 0L
+    private var lastFixAt = 0L
+    private var roadsSeen = false
+    private var lastRoadCheck = 0L
+    private var lastStyleReload = 0L
+    private var styleReloadDelay = 60_000L
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Lo schermo resta acceso mentre l'app è aperta (in auto non deve spegnersi).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        MapLibre.getInstance(this)
+
+        mapView = MapView(this)
+        hud = HudView(this)
+        val root = FrameLayout(this)
+        root.setBackgroundColor(HudView.BACKGROUND)
+        root.addView(mapView)
+        root.addView(hud)
+        setContentView(root)
+
+        styleIndex = prefs.getInt("style", 0).coerceIn(0, RadarStyle.ALL.size - 1)
+        hud.style = RadarStyle.ALL[styleIndex]
+        hud.round = prefs.getBoolean("round", false)
+        // Per le prove automatiche: vista e stile si possono scegliere all'avvio.
+        if (intent.hasExtra("round")) hud.round = intent.getBooleanExtra("round", false)
+        hud.solidLabels = prefs.getBoolean("solid_labels", false)
+        if (intent.hasExtra("nero")) hud.solidLabels = intent.getBooleanExtra("nero", false)
+        detail = MapStyle.Detail.values()[prefs.getInt("detail", 1).coerceIn(0, 2)]
+        if (intent.hasExtra("detail")) detail = MapStyle.Detail.values()[intent.getIntExtra("detail", 1).coerceIn(0, 2)]
+        hud.detailLabel = detail.label
+        options = loadOptions()
+        // Rete di sicurezza: se l'ultima opzione cambiata non è stata confermata (l'app si è chiusa
+        // nei secondi dopo il cambio, magari per colpa dell'opzione), torno alle ultime opzioni buone.
+        if (prefs.contains("options_pending")) {
+            prefs.edit().remove("options_pending").commit()
+            main.postDelayed({ hud.showBanner("Ultima opzione annullata: l'app si era chiusa", 6000) }, 1500)
+            Log.i(TAG, "opzioni in sospeso annullate al riavvio")
+        }
+        // Per le prove automatiche: "all" accende tutto, altrimenti nomi separati da virgole.
+        intent.getStringExtra("options")?.let { o ->
+            options = if (o == "all") MapStyle.Option.values().toSet()
+            else o.split(",").mapNotNull { n -> MapStyle.Option.values().firstOrNull { it.name == n.trim() } }.toSet()
+        }
+        hud.options = options
+        hud.panelOpen = intent.getBooleanExtra("panel", false)
+        hud.menuOpen = intent.getBooleanExtra("menu", false)
+        if (intent.hasExtra("style")) {
+            styleIndex = intent.getIntExtra("style", 0).coerceIn(0, RadarStyle.ALL.size - 1)
+            hud.style = RadarStyle.ALL[styleIndex]
+        }
+        hud.version = "v" + BuildConfig.VERSION_NAME + " · " + BuildConfig.GIT_SHA
+        // Spazio occupato da barra di stato e tasti di Android: le scritte vanno messe dentro.
+        hud.setOnApplyWindowInsetsListener { v, insets ->
+            // Anche il foro della fotocamera: con la barra di stato nascosta systemBars() in alto vale 0.
+            val bars = insets.getInsets(
+                android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
+            )
+            hud.insetTop = bars.top.toFloat()
+            hud.insetBottom = bars.bottom.toFloat()
+            v.onApplyWindowInsets(insets)
+        }
+        updateStatus()
+
+        mapView.onCreate(savedInstanceState)
+        // Parte solo se lo stile della mappa non è valido; le tile mancanti le controlla checkRoads().
+        mapView.addOnDidFailLoadingMapListener { msg -> styleError = msg ?: "errore sconosciuto" }
+        mapView.addOnDidFinishLoadingStyleListener { styleError = null }
+        mapView.getMapAsync { m ->
+            map = m
+            m.uiSettings.setAllGesturesEnabled(false)
+            m.uiSettings.isCompassEnabled = false
+            m.uiSettings.isLogoEnabled = false
+            // L'attribuzione la scrive la nostra cornice in basso, sempre visibile.
+            m.uiSettings.isAttributionEnabled = false
+            applyStyle()
+        }
+
+        // Comandi solo con i tasti disegnati sullo schermo, così si vede cosa si può fare.
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent) = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (hud.panelOpen) {
+                    val o = hud.optionAt(e.x, e.y)
+                    if (o == null) hud.panelOpen = false else toggleOption(o)
+                    return true
+                }
+                if (hud.menuOpen) {
+                    // Stile e dettaglio lasciano il menu aperto, per provarli uno dopo l'altro.
+                    when (hud.menuAt(e.x, e.y)) {
+                        HudView.Button.STYLE -> nextStyle()
+                        HudView.Button.DETAIL -> nextDetail()
+                        HudView.Button.VIEW -> { hud.menuOpen = false; toggleView() }
+                        HudView.Button.LABELS -> toggleLabels()
+                        HudView.Button.OPTIONS -> { hud.menuOpen = false; hud.panelOpen = true }
+                        HudView.Button.DEMO -> { hud.menuOpen = false; toggleDemo() }
+                        HudView.Button.LICENSES -> showLicenses()
+                        else -> hud.menuOpen = false
+                    }
+                    return true
+                }
+                when (hud.buttonAt(e.x, e.y)) {
+                    HudView.Button.MENU -> hud.menuOpen = true
+                    null -> return false
+                    else -> {}
+                }
+                return true
+            }
+        })
+        hud.setOnTouchListener { _, ev -> gestures.onTouchEvent(ev) }
+    }
+
+    private var licenses: AlertDialog? = null
+
+    /** Crediti della mappa e licenze dei programmi usati: chi li ha scritti chiede che chi ha l'app possa leggerle. */
+    private fun showLicenses() {
+        if (licenses?.isShowing == true) return
+        val body = TextView(this).apply {
+            text = LICENSE_FILES.joinToString("\n\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
+            textSize = 14f
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        licenses = AlertDialog.Builder(this)
+            .setTitle("Licenze")
+            .setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Chiudi", null)
+            .show()
+        Log.i(TAG, "licenze aperte: ${body.text.length} caratteri")
+    }
+
+    private fun nextStyle() {
+        styleIndex = (styleIndex + 1) % RadarStyle.ALL.size
+        hud.style = RadarStyle.ALL[styleIndex]
+        prefs.edit().putInt("style", styleIndex).apply()
+        applyStyle()
+    }
+
+    private fun nextDetail() {
+        detail = MapStyle.Detail.values()[(detail.ordinal + 1) % MapStyle.Detail.values().size]
+        hud.detailLabel = detail.label
+        prefs.edit().putInt("detail", detail.ordinal).apply()
+        applyStyle()
+    }
+
+    private fun loadOptions(): Set<MapStyle.Option> {
+        val saved = prefs.getString("options", null) ?: return MapStyle.Option.DEFAULT
+        return saved.split(",").mapNotNull { n -> MapStyle.Option.values().firstOrNull { it.name == n } }.toSet()
+    }
+
+    /** Momento (elapsedRealtime) dell'ultimo cambio di opzioni non ancora confermato, 0 se nessuno. */
+    private var optionsPendingSince = 0L
+
+    private fun toggleOption(o: MapStyle.Option) {
+        options = if (o in options) options - o else options + o
+        hud.options = options
+        // Prima segno il cambio "in sospeso" (scritto subito su disco), lo confermo dopo 8 secondi di mappa viva.
+        prefs.edit().putString("options_pending", options.joinToString(",") { it.name }).commit()
+        optionsPendingSince = SystemClock.elapsedRealtime()
+        Log.i(TAG, "opzione cambiata: ${o.name} -> ${o in options}")
+        applyStyle()
+    }
+
+    private fun toggleLabels() {
+        hud.solidLabels = !hud.solidLabels
+        prefs.edit().putBoolean("solid_labels", hud.solidLabels).apply()
+    }
+
+    private fun toggleView() {
+        hud.round = !hud.round
+        prefs.edit().putBoolean("round", hud.round).apply()
+    }
+
+    private fun applyStyle() {
+        val m = map ?: return
+        // Dopo il cambio di stile il percorso va ridisegnato nella nuova mappa.
+        val builder = Style.Builder().fromJson(MapStyle.build(hud.style, detail, options))
+            .withImage(MapStyle.ICON_FUEL, Icons.fuel())
+            .withImage(MapStyle.ICON_PARKING, Icons.parking())
+            .withImage(MapStyle.ICON_SHIELD_GREEN, Icons.shield(Icons.SHIELD_GREEN))
+            .withImage(MapStyle.ICON_SHIELD_BLUE, Icons.shield(Icons.SHIELD_BLUE))
+        m.setStyle(builder) {
+            pushRoute()
+            arrowsNext = 0L
+            arrowsZoom = 0.0
+        }
+    }
+
+    /** Prossimo controllo delle frecce dei sensi unici, null se basta aspettare che l'auto si sposti. */
+    private var arrowsNext: Long? = 0L
+    private var arrowsBusy = false
+    /** Impronta delle strade e stile dell'ultimo calcolo, e dov'era l'auto. */
+    private var arrowsRoads = 0L
+    private var arrowsStyle: Style? = null
+    private var arrowsAround = LL(0.0, 0.0)
+    private var arrowsSettled = false
+    private val arrowSearch = Executors.newSingleThreadExecutor()
+    private var arrowsTiles = emptySet<Pair<Int, Int>>()
+
+    /**
+     * Rimette le frecce dei sensi unici (una per isolato) quando arrivano nuovi riquadri di mappa o l'auto si è
+     * spostata. Il calcolo sta fuori dal thread che disegna, così la mappa non scatta: lì resta solo la lettura
+     * delle strade, fatta il meno possibile.
+     */
+    private fun updateArrows() {
+        if (MapStyle.Option.ONEWAY !in options || MapStyle.Option.TILT in options || arrowsBusy) return
+        val m = map ?: return
+        val style = m.style ?: return
+        // Da lontano (in autostrada) le frecce non si vedono: niente calcolo.
+        if (!hasFix || zoom < MapStyle.ARROW_MIN_ZOOM) return
+        val now = SystemClock.elapsedRealtime()
+        val here = LL(lat, lon)
+        val moved = arrowsStyle !== style || Geo.distance(lat, lon, arrowsAround.lat, arrowsAround.lon) >= ARROWS_EVERY_M
+        // Sta per entrare nello schermo un riquadro di mappa nuovo: gli lascio il tempo di arrivare e ricontrollo.
+        val tiles = Geo.tilesAround(here, ARROWS_M - ARROWS_EVERY_M)
+        if (tiles != arrowsTiles) {
+            arrowsTiles = tiles
+            arrowsSettled = false
+            arrowsNext = now + 1500
+        }
+        if (!moved && arrowsNext.let { it == null || now < it }) return
+        if (moved && now - arrowsRead < 3000) return
+        arrowsRead = now
+        val q0 = System.nanoTime()
+        val features = roadFeatures(m)
+        val queryMs = (System.nanoTime() - q0) / 1_000_000
+        arrowsBusy = true
+        arrowSearch.execute {
+            val t0 = System.nanoTime()
+            val roads = roadsOf(features)
+            val seen = roads.size * 31L + roads.sumOf { it.points[0].hashCode().toLong() }
+            val changed = roads.isNotEmpty() && (moved || seen != arrowsRoads)
+            // I riquadri coprono parecchi chilometri: bastano le strade che si possono vedere prima del prossimo calcolo.
+            val near = if (!changed) emptyList()
+                else roads.filter { r -> r.points.any { Geo.distance(here.lat, here.lon, it.lat, it.lon) < ARROWS_M } }
+            val arrows = if (changed) OneWayArrows.place(near) else null
+            if (intent.getBooleanExtra("diag", false)) Log.i(TAG, "frecce: ${arrows?.size ?: "come prima"} su ${near.size} strade " +
+                "(${roads.size} caricate) in ${(System.nanoTime() - t0) / 1_000_000} ms, lettura $queryMs ms")
+            runOnUiThread {
+                arrowsBusy = false
+                val then = SystemClock.elapsedRealtime()
+                // La mappa si dichiara pronta anche mentre i riquadri stanno ancora arrivando: ricontrollo dopo
+                // 3 secondi finché le strade non restano le stesse, poi un'ultima volta dopo 12 per la rete lenta.
+                if (arrows != null) {
+                    val firstTime = arrowsStyle !== style || placed.isEmpty()
+                    arrowsRoads = seen
+                    arrowsStyle = style
+                    arrowsAround = here
+                    placed = arrows
+                    arrowsZoom = 0.0
+                    arrowsSettled = !firstTime
+                    arrowsNext = then + if (firstTime) 3000 else 12_000
+                } else if (roads.isEmpty() || !arrowsSettled) {
+                    arrowsSettled = roads.isNotEmpty()
+                    arrowsNext = then + if (roads.isEmpty()) 3000 else 12_000
+                } else arrowsNext = null
+            }
+        }
+    }
+
+    private var arrowsRead = 0L
+    private var placed = emptyList<OneWayArrow>()
+    /** Zoom per cui sono state disegnate le frecce, 0 se sono da disegnare. */
+    private var arrowsZoom = 0.0
+
+    /** Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura. */
+    private fun drawArrows() {
+        if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options ||
+            zoom < MapStyle.ARROW_MIN_ZOOM || abs(zoom - arrowsZoom) < 0.15) return
+        val source = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ARROW_SOURCE) ?: return
+        arrowsZoom = zoom
+        val scale = Geo.metersPerDp(zoom, lat)
+        source.setGeoJson(FeatureCollection.fromFeatures(placed.mapNotNull { a ->
+            OneWayArrows.outline(a, scale)?.let { o ->
+                Feature.fromGeometry(Polygon.fromLngLats(listOf(o.map { Point.fromLngLat(it.lon, it.lat) })))
+                    .apply { addStringProperty("class", a.cls) }
+            }
+        }))
+    }
+
+    /** Percorso da colorare sulla mappa (per ora quello della simulazione). */
+    private var route: List<LL> = emptyList()
+
+    private fun pushRoute() {
+        val src = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ROUTE_SOURCE) ?: return
+        if (route.size < 2) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+        } else {
+            src.setGeoJson(LineString.fromLngLats(route.map { Point.fromLngLat(it.lon, it.lat) }))
+        }
+        // Vista inclinata: il percorso sfuma nei primi 40 m davanti all'auto, qualunque sia la sua lunghezza.
+        if (MapStyle.Option.TILT in options && route.size >= 2) {
+            val st = map?.style ?: return
+            val fade = (40.0 / DemoRoute.length(route).coerceAtLeast(1.0)).coerceIn(0.002, 0.6)
+            st.getLayerAs<LineLayer>("percorso")?.setProperties(
+                PropertyFactory.lineGradient(Expression.raw(MapStyle.routeFade(hud.style.route, fade).toString())))
+            st.getLayerAs<LineLayer>("percorso-bordo")?.setProperties(
+                PropertyFactory.lineGradient(Expression.raw(
+                    MapStyle.routeFade(MapStyle.blend(hud.style.route, 0xFFFFFFFF.toInt(), 0.55f), fade).toString())))
+        }
+    }
+
+    // --- Ciclo di vita della mappa (MapLibre vuole sapere quando l'app va in primo piano o si chiude) ---
+
+    override fun onStart() { super.onStart(); mapView.onStart() }
+
+    override fun onResume() {
+        super.onResume()
+        mapView.onResume()
+        Choreographer.getInstance().postFrameCallback(this)
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            startGps()
+        } else if (!permissionAsked) {
+            permissionAsked = true
+            Log.i(TAG, "chiedo il permesso di posizione")
+            // Insieme, come vuole Android 12 in poi: la sola posizione precisa può essere ignorata.
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+        } else {
+            permissionMissing()
+        }
+    }
+
+    private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun permissionMissing() {
+        onlyApproximate = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        permissionDenied = !onlyApproximate
+        Log.i(TAG, "permesso di posizione: " + if (onlyApproximate) "solo approssimativa" else "negato")
+    }
+
+    /** Con il menu o il pannello aperti, il tasto indietro chiude quelli e non l'app. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        when {
+            hud.panelOpen -> hud.panelOpen = false
+            hud.menuOpen -> { hud.menuOpen = false; Log.i(TAG, "menu chiuso con il tasto indietro") }
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Uscire dall'app di proposito non è un crash: confermo subito le opzioni appena cambiate.
+        if (optionsPendingSince != 0L) {
+            optionsPendingSince = 0L
+            prefs.edit().putString("options", options.joinToString(",") { it.name }).remove("options_pending").commit()
+        }
+        mapView.onPause()
+        Choreographer.getInstance().removeFrameCallback(this)
+        (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(this)
+    }
+
+    override fun onStop() { super.onStop(); mapView.onStop() }
+    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
+
+    override fun onDestroy() {
+        demo = null
+        demoSearch = null
+        licenses?.dismiss()
+        routeSearch.shutdown()
+        arrowSearch.shutdown()
+        super.onDestroy()
+        mapView.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        mapView.onSaveInstanceState(outState)
+    }
+
+    // --- GPS ---
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) startGps() else permissionMissing()
+    }
+
+    @Suppress("MissingPermission")
+    private fun startGps() {
+        permissionDenied = false
+        onlyApproximate = false
+        val lm = getSystemService(LOCATION_SERVICE) as LocationManager
+        gpsDisabled = !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
+        // L'ultima posizione nota va bene solo se è recente (meno di 2 minuti).
+        lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { loc ->
+            val ageMs = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000
+            if (ageMs in 0..120_000) onLocationChanged(loc)
+        }
+    }
+
+    override fun onLocationChanged(loc: Location) {
+        // Durante la simulazione, e finché c'è scritto "Arrivato!", la mappa non segue il GPS vero.
+        if (demo != null || SystemClock.elapsedRealtime() < holdUntil) return
+        val h = if (loc.hasBearing() && loc.speed > 2f) Math.toRadians(loc.bearing.toDouble()) else null
+        setTarget(loc.latitude, loc.longitude, h, loc.speed)
+        // Ricordo l'ultima posizione: serve per la simulazione quando il GPS non c'è (per esempio in casa).
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPosSave > 60_000) {
+            lastPosSave = now
+            prefs.edit().putFloat("lastLat", loc.latitude.toFloat()).putFloat("lastLon", loc.longitude.toFloat()).apply()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    override fun onProviderEnabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) gpsDisabled = false }
+    override fun onProviderDisabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) gpsDisabled = true }
+
+    private fun setTarget(la: Double, lo: Double, h: Double?, s: Float) {
+        tLat = la; tLon = lo; tSpeed = s
+        if (h != null) tHeading = h
+        lastFixAt = SystemClock.elapsedRealtime()
+        val first = !hasFix
+        if (first) {
+            hasFix = true
+            firstFixAt = lastFixAt
+            hud.hasPosition = true
+        }
+        // Salto lungo (fine della simulazione, GPS ritrovato lontano): ci vado di colpo, senza scivolare sui palazzi.
+        if (first || Geo.distance(lat, lon, la, lo) > JUMP_M) {
+            lat = la; lon = lo; heading = tHeading; speed = s
+        }
+    }
+
+    // --- Animazione: a ogni fotogramma la mappa segue l'auto in modo fluido ---
+
+    override fun doFrame(frameTimeNanos: Long) {
+        val dt = if (lastFrameNanos == 0L) 0.0 else min(0.1, (frameTimeNanos - lastFrameNanos) / 1e9)
+        lastFrameNanos = frameTimeNanos
+        demo?.step(dt)
+        if (hasFix && dt > 0) {
+            // Tra un dato GPS e l'altro faccio avanzare il punto voluto lungo la direzione di marcia,
+            // ma solo per pochi secondi: senza GPS per più di 3 secondi l'auto si ferma sulla mappa.
+            if (demo == null && SystemClock.elapsedRealtime() - lastFixAt < 3000) {
+                val moved = Geo.move(tLat, tLon, tHeading, tSpeed * dt)
+                tLat = moved.first; tLon = moved.second
+            }
+            val k = 1 - exp(-dt * 4)
+            lat += (tLat - lat) * k
+            lon += (tLon - lon) * k
+            speed += ((tSpeed - speed) * k).toFloat()
+            // La rotazione insegue la direzione più lentamente, così la mappa gira morbida e non a scatti.
+            heading += Geo.angleDiff(tHeading, heading) * (1 - exp(-dt * 2))
+            updateCamera(dt)
+            val t0 = System.nanoTime()
+            updateGuidance()
+            logTimes(System.nanoTime() - t0)
+        }
+        // Senza GPS da più di 5 secondi la velocità non è più attendibile: la mostro a zero.
+        if (hasFix && demo == null && SystemClock.elapsedRealtime() - lastFixAt > 5000) tSpeed = 0f
+        hud.heading = heading
+        hud.speed = speed
+        checkRoads()
+        updateArrows()
+        drawArrows()
+        confirmOptions()
+        logLayerCounts()
+        updateStatus()
+        hud.invalidate()
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    private var guidanceNs = 0L
+    private var guidanceFrames = 0
+    private var timesSince = 0L
+
+    /** Solo nelle prove (extra "diag"): fotogrammi al secondo e tempo speso nelle indicazioni a ogni fotogramma. */
+    private fun logTimes(ns: Long) {
+        if (!intent.getBooleanExtra("diag", false)) return
+        val now = SystemClock.elapsedRealtime()
+        if (timesSince == 0L) timesSince = now
+        guidanceNs += ns
+        guidanceFrames++
+        val ms = now - timesSince
+        if (ms < 10_000) return
+        Log.i(TAG, String.format(java.util.Locale.US, "tempi: %.1f fotogrammi/s, indicazioni %.2f ms",
+            guidanceFrames * 1000.0 / ms, guidanceNs / 1e6 / guidanceFrames))
+        guidanceNs = 0; guidanceFrames = 0; timesSince = now
+    }
+
+    private var lastGuidance = 0L
+    private var flagLogged = false
+    private var nowLogged: LL? = null
+
+    /**
+     * Indicazioni del navigatore: prossima manovra con distanza e via, km e minuti all'arrivo (5 volte al
+     * secondo), bandierina d'arrivo e nord sul bordo (a ogni fotogramma, perché si muovono con la mappa).
+     */
+    private fun updateGuidance() {
+        val d = demo
+        val m = map
+        if (d == null || m == null) {
+            hud.maneuver = null
+            hud.maneuverThen = null
+            hud.maneuverStreet = ""
+            hud.remainingM = null
+            hud.remainingS = null
+            hud.arrival = null
+            hud.northDir = null
+            return
+        }
+        val proj = m.projection
+        val car = proj.toScreenLocation(LatLng(lat, lon))
+        // Con la mappa inclinata le direzioni sullo schermo non sono quelle della mappa piatta:
+        // si misurano proiettando un punto a 30 m dall'auto verso nord.
+        val (nla, nlo) = Geo.move(lat, lon, 0.0, 30.0)
+        val nq = proj.toScreenLocation(LatLng(nla, nlo))
+        hud.northDir = PointF(nq.x - car.x, nq.y - car.y)
+
+        // Bandierina solo se la fine è quella vera e cade nello spazio libero tra riquadro e barra.
+        hud.arrival = null
+        val end = d.end()
+        if (end != null && isAhead(end)) {
+            val e = proj.toScreenLocation(LatLng(end.lat, end.lon))
+            if (hud.canShowFlag(e.x, e.y)) {
+                hud.arrival = PointF(e.x, e.y)
+                if (!flagLogged) {
+                    flagLogged = true
+                    Log.i(TAG, "bandierina d'arrivo nello spazio libero: ${e.x.toInt()},${e.y.toInt()} a ${d.remaining().toInt()} m")
+                }
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        if (now - lastGuidance < 200) return
+        lastGuidance = now
+        val ahead = d.ahead()
+        // Finché il viaggio demo si sta ancora allungando, la fine della linea non è l'arrivo.
+        val growing = end == null
+        val first = Guidance.next(ahead, openEnd = growing)
+        val second = if (first != null) Guidance.after(ahead, first, growing) else null
+        val mv = if (growing && first?.turn == Turn.ARRIVE) first.copy(turn = Turn.STRAIGHT) else first
+        val then = if (growing && second?.turn == Turn.ARRIVE) null else second
+        val close = mv != null && then != null && then.distanceM - mv.distanceM <= THEN_MAX_M
+        // Per le prove: il momento in cui il riquadro passa da "30 m" a "Ora".
+        if (mv != null && mv.distanceM < 20 && nowLogged != mv.at) {
+            nowLogged = mv.at
+            Log.i(TAG, "manovra adesso: ${mv.turn}")
+        }
+        if (close && thenLogged != then!!.at) {
+            thenLogged = then.at
+            Log.i(TAG, "seconda svolta: ${then.turn} dopo ${(then.distanceM - mv!!.distanceM).toInt()} m")
+        }
+        if (close && mv!!.distanceM < 230 && nearLogged != mv.at) {
+            nearLogged = mv.at
+            Log.i(TAG, "due svolte vicine, la prima a ${mv.distanceM.toInt()} m")
+        }
+        hud.maneuver = mv
+        hud.maneuverThen = if (close) then else null
+        val into = if (mv == null || mv.turn == Turn.ARRIVE || mv.turn == Turn.STRAIGHT) "" else turnStreet(m, ahead, mv, then)
+        // Solo per le prove: un nome scelto da fuori, per vedere come sta una via dal nome lungo.
+        hud.maneuverStreet = if (into.isEmpty()) into else intent.getStringExtra("via")?.replace('_', ' ') ?: into
+        // Solo per le prove: km e minuti scelti da fuori, per vedere i numeri molto lunghi e molto corti.
+        hud.remainingM = intent.getFloatExtra("resta_m", 0f).toDouble().takeIf { it > 0 } ?: d.remaining()
+        hud.remainingS = intent.getFloatExtra("resta_s", 0f).toDouble().takeIf { it > 0 } ?: (d.remaining() / d.averageSpeed())
+    }
+
+    /** true se il punto è davanti all'auto: quelli dietro, nella vista inclinata, si proiettano a caso. */
+    private fun isAhead(p: LL): Boolean = Geo.distance(lat, lon, p.lat, p.lon) < 30 ||
+        kotlin.math.abs(Geo.angleDiff(Geo.bearing(lat, lon, p.lat, p.lon), heading)) < Math.PI / 2
+
+    /** Ultima seconda svolta scritta nel registro, per le prove. */
+    private var thenLogged: LL? = null
+    private var nearLogged: LL? = null
+    private var turnStreetAt: LL? = null
+    private var turnStreetName = ""
+
+    /**
+     * Via in cui si entra: la strada con nome che passa a metà del tratto dopo la svolta, nella stessa
+     * direzione. Trovata una volta, resta quella finché la svolta non cambia.
+     */
+    private fun turnStreet(m: MapLibreMap, ahead: List<LL>, mv: Maneuver, then: Maneuver?): String {
+        if (turnStreetAt != mv.at) {
+            turnStreetAt = mv.at
+            turnStreetName = ""
+        }
+        if (turnStreetName.isEmpty()) {
+            val leg = min(40.0, (then?.distanceM ?: Double.MAX_VALUE) - mv.distanceM)
+            val (p, dir) = DemoRoute.at(ahead, mv.distanceM + leg / 2)
+            turnStreetName = streetAt(m, p, dir)
+            if (turnStreetName.isNotEmpty()) Log.i(TAG, "svolta: ${mv.turn} in $turnStreetName a ${mv.distanceM.toInt()} m")
+        }
+        return turnStreetName
+    }
+
+    private fun updateCamera(dt: Double) {
+        val m = map ?: return
+        val w = mapView.width.toFloat()
+        val h = mapView.height.toFloat()
+        if (w == 0f || h == 0f) return
+        val dp = resources.displayMetrics.density
+        val car = hud.carPoint(w, h)
+        // Per le prove automatiche si può forzare quanti metri vedere (per controllare cartelli e icone).
+        val forced = intent.getFloatExtra("radius", 0f).toDouble()
+        var radius = if (forced > 0) forced else Geo.viewRadiusFor(speed)
+        val turn = hud.maneuver
+        if (forced <= 0 && hud.round && !hud.tilted && turn != null && turn.turn != Turn.STRAIGHT) {
+            radius = Geo.radiusForTurn(radius, turn.distanceM, hud.clearAheadShare(), hud.maneuverThen?.distanceM)
+        }
+        // Nella vista inclinata un po' più vicino: la prospettiva mostra già tanta strada in lontananza.
+        val wantZoom = Geo.zoomFor(radius, (hud.viewRadiusPx(w, h) / dp).toDouble(), lat) +
+            (if (MapStyle.Option.TILT in options) 0.9 else 0.0)
+        zoom = if (zoom == 0.0) wantZoom else zoom + (wantZoom - zoom) * (1 - exp(-dt * 1.5))
+        // 60 gradi: il massimo che MapLibre permette.
+        val wantTilt = if (MapStyle.Option.TILT in options) 60.0 else 0.0
+        hud.tilted = MapStyle.Option.TILT in options
+        tilt += (wantTilt - tilt) * (1 - exp(-dt * 3))
+        // Con il margine in alto il punto seguito (l'auto) finisce in [car], non al centro dello schermo.
+        val top = (2 * car.y - h).coerceAtLeast(0f).toDouble()
+        val bottom = (h - 2 * car.y).coerceAtLeast(0f).toDouble()
+        val pos = CameraPosition.Builder()
+            .target(LatLng(lat, lon))
+            .zoom(zoom)
+            .bearing(Math.toDegrees(heading))
+            .tilt(tilt)
+            .padding(0.0, top, 0.0, bottom)
+            .build()
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
+
+        val now = System.currentTimeMillis()
+        if (now - lastStreetCheck > 1000) {
+            lastStreetCheck = now
+            hud.streetName = streetAt(m, LL(lat, lon), heading)
+        }
+    }
+
+    /**
+     * Controlla ogni 2 secondi se sulla mappa ci sono strade. Se dopo 12 secondi dalla prima posizione
+     * non è arrivata nessuna strada, vuol dire che le tile non si scaricano: lo dico sullo schermo.
+     */
+    private var autoDemoDone = false
+    /** Simulazione chiesta col tasto prima che ci fossero le strade: parte appena arrivano. */
+    private var demoRequested = false
+    /** Ricerca del percorso della simulazione in corso, o null. */
+    private var demoSearch: Any? = null
+    private var lastCountLog = 0L
+    private var lastPosSave = 0L
+
+    private fun confirmOptions() {
+        if (optionsPendingSince == 0L || map?.style?.isFullyLoaded != true) return
+        if (SystemClock.elapsedRealtime() - optionsPendingSince < 8000) return
+        optionsPendingSince = 0L
+        prefs.edit().putString("options", options.joinToString(",") { it.name }).remove("options_pending").commit()
+        Log.i(TAG, "opzioni confermate: " + options.joinToString(",") { it.name })
+    }
+
+    /** Ogni 5 secondi scrive nel registro quanti elementi di ogni aggiunta si vedono (per le prove). */
+    private fun logLayerCounts() {
+        // Solo nelle prove automatiche: sul telefono queste ricerche rallenterebbero la mappa.
+        if (!intent.getBooleanExtra("diag", false)) return
+        val m = map ?: return
+        val st = m.style ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCountLog < 5000 || !st.isFullyLoaded) return
+        lastCountLog = now
+        val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+        val ids = listOf("sensi-unici", "vie-ponte", "cartelli", "scritte-vie", "poi-fuel", "poi-parking", "edifici-3d")
+        val parts = ids.filter { st.getLayer(it) != null }.map { id ->
+            val n = try { m.queryRenderedFeatures(box, id).size } catch (e: Exception) { -1 }
+            "$id=$n"
+        }
+        if (parts.isNotEmpty()) Log.i(TAG, "conteggio: " + parts.joinToString(" "))
+    }
+
+    private fun checkRoads() {
+        val m = map ?: return
+        val wantAutoDemo = (intent.getBooleanExtra("demo", false) && !autoDemoDone) || demoRequested
+        if (!hasFix || (roadsSeen && !wantAutoDemo)) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastRoadCheck < 2000) return
+        lastRoadCheck = now
+        val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
+        val n = try {
+            m.queryRenderedFeatures(box, "autostrade", "principali", "vie").size
+        } catch (e: Exception) {
+            0
+        }
+        if (n > 0) {
+            roadsSeen = true
+            Log.i(TAG, "strade visibili: $n")
+            // Per le prove automatiche: simulazione di viaggio avviata da sola appena ci sono strade
+            // (riprova ogni 2 secondi finché le strade caricate bastano per un percorso).
+            if (wantAutoDemo && demo == null && demoSearch == null) startDemo(m)
+        }
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** Sceglie il messaggio in alto in base allo stato attuale; se va tutto bene non c'è messaggio. */
+    private fun updateStatus() {
+        val now = SystemClock.elapsedRealtime()
+        val (status, detail) = when {
+            permissionDenied -> "Serve il permesso di posizione" to "Concedilo dalle impostazioni dell'app"
+            onlyApproximate -> "Serve la posizione precisa" to "Attivala dalle impostazioni dell'app"
+            styleError != null -> "Mappa non caricata" to (styleError ?: "")
+            gpsDisabled -> "GPS spento" to "Attiva la posizione dalle impostazioni rapide"
+            !hasFix -> "In attesa del GPS…" to ""
+            !roadsSeen && now - firstFixAt > 12_000 ->
+                "Strade non arrivate" to (if (isOnline()) "Internet c'è, ma OpenFreeMap non risponde; riprovo"
+                else "Nessuna connessione a internet")
+            else -> "" to ""
+        }
+        hud.status = status
+        hud.statusDetail = detail
+        // Se le strade non arrivano ricarico lo stile, a intervalli crescenti (1, 2, 4 minuti, poi ogni 5):
+        // non troppo spesso, perché la ricarica interrompe gli scaricamenti in corso.
+        if (status == "Strade non arrivate") {
+            if (lastStyleReload == 0L) lastStyleReload = now
+            if (now - lastStyleReload > styleReloadDelay) {
+                lastStyleReload = now
+                styleReloadDelay = (styleReloadDelay * 2).coerceAtMost(300_000L)
+                Log.i(TAG, "strade non arrivate: ricarico lo stile")
+                applyStyle()
+            }
+        }
+    }
+
+    /** Nome della via sotto l'auto, letto dai dati della mappa già disegnata. */
+    /** Nome della strada nel punto [p] andando verso [dir], oppure "" (anche se il punto non è sullo schermo). */
+    private fun streetAt(m: MapLibreMap, p: LL, dir: Double): String {
+        val q = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
+        if (q.x < 0 || q.x > mapView.width || q.y < 0 || q.y > mapView.height) return ""
+        val r = 40 * resources.displayMetrics.density
+        return try {
+            val lines = ArrayList<NamedLine>()
+            for (f in m.queryRenderedFeatures(RectF(q.x - r, q.y - r, q.x + r, q.y + r), MapStyle.NAME_LAYER)) {
+                val name = (if (f.hasProperty("name")) f.getStringProperty("name") else null)?.takeIf { it.isNotBlank() } ?: continue
+                for (l in linesOf(f)) lines.add(NamedLine(name, l))
+            }
+            Guidance.streetAlong(lines, p, dir)
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    /** Le linee di un elemento della mappa, come liste di punti. */
+    private fun linesOf(f: Feature): List<List<LL>> {
+        val lines: List<List<Point>> = when (val g = f.geometry()) {
+            is LineString -> listOf(g.coordinates())
+            is MultiLineString -> g.coordinates()
+            else -> emptyList()
+        }
+        return lines.map { l -> l.map { LL(it.latitude(), it.longitude()) } }
+    }
+
+    // --- Modalità prova ---
+
+    private fun toggleDemo(arrived: Boolean = false) {
+        val running = demo
+        if (running != null || demoRequested || demoSearch != null) {
+            demo = null
+            demoSearch = null
+            demoRequested = false
+            hud.demoRunning = false
+            hud.progress = null
+            route = emptyList()
+            pushRoute()
+            tSpeed = 0f
+            if (arrived) holdUntil = SystemClock.elapsedRealtime() + ARRIVED_MS
+            hud.showBanner(if (arrived) "Arrivato! Simulazione finita" else "Simulazione finita", ARRIVED_MS)
+            return
+        }
+        val m = map
+        if (m == null) {
+            hud.showBanner("Aspetta che compaia la mappa")
+            return
+        }
+        if (!hasFix) {
+            // Senza GPS (per esempio in casa) la simulazione parte dall'ultima posizione nota, o da Milano.
+            val la = prefs.getFloat("lastLat", 45.4765f).toDouble()
+            val lo = prefs.getFloat("lastLon", 9.2080f).toDouble()
+            setTarget(la, lo, 0.0, 0f)
+            demoRequested = true
+            hud.demoRunning = true
+            hud.showBanner("Niente GPS: simulazione dall'ultima posizione nota", 3000)
+            Log.i(TAG, "simulazione chiesta senza GPS")
+            return
+        }
+        startDemo(m)
+    }
+
+    /**
+     * Cerca un percorso con le strade già caricate e fa partire la simulazione. La ricerca può durare anche un secondo:
+     * si fa fuori dal thread che disegna, così la mappa non si blocca. Se la simulazione era in attesa delle strade
+     * ([demoRequested]) e non ne bastano ancora, resta in attesa.
+     */
+    private fun startDemo(m: MapLibreMap) {
+        val search = Any()
+        demoSearch = search
+        hud.demoRunning = true
+        val features = roadFeatures(m)
+        val from = LL(lat, lon)
+        val dir = heading
+        routeSearch.execute {
+            val roads = roadsOf(features)
+            val path = DemoRoute.build(roads, from, dir)
+            val length = DemoRoute.length(path)
+            runOnUiThread {
+                // Nel frattempo la simulazione può essere stata fermata dal tasto, o l'app chiusa.
+                if (demoSearch !== search) return@runOnUiThread
+                demoSearch = null
+                if (path.size < 2 || length < 200) {
+                    Log.i(TAG, "simulazione non avviata: percorso di ${length.toInt()} m con ${roads.size} strade")
+                    if (!demoRequested) {
+                        hud.demoRunning = false
+                        hud.showBanner("Nessuna strada qui vicino")
+                    }
+                    return@runOnUiThread
+                }
+                demoRequested = false
+                autoDemoDone = true
+                route = path
+                pushRoute()
+                demo = DemoDrive(path)
+                hud.showBanner("Simulazione: segui la linea colorata")
+                Log.i(TAG, "simulazione avviata, percorso di ${length.toInt()} m")
+            }
+        }
+    }
+
+    /**
+     * Le strade su cui far passare la simulazione: tutte quelle nei riquadri di mappa già caricati (circa 1,7 km
+     * di lato), non solo quelle sullo schermo. Da fermi lo schermo mostra 200 m, troppo pochi per trovare un
+     * percorso che rispetti i sensi unici. Il filtro lo applica la mappa: far passare anche sentieri e ferrovie
+     * costerebbe tempo al thread che disegna.
+     */
+    private fun roadFeatures(m: MapLibreMap): List<Feature> =
+        m.style?.getSourceAs<VectorSource>(MapStyle.SOURCE)
+            ?.querySourceFeatures(arrayOf("transportation"), ROADS_ONLY).orEmpty()
+
+    private fun roadsOf(features: List<Feature>): List<Road> = features.flatMap { f ->
+        val oneway = runCatching { f.getNumberProperty("oneway").toInt() }.getOrDefault(0)
+        linesOf(f).filter { it.size >= 2 }.map { Road(it, oneway, f.getStringProperty("class")) }
+    }
+
+    /** Velocità massima credibile (m/s) sulla strada sotto l'auto: 50 km/h in città, di più su superstrade e autostrade. */
+    private fun speedLimitAt(m: MapLibreMap, p: LL, dir: Double): Double {
+        val q = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
+        val r = 20 * resources.displayMetrics.density
+        val lines = ArrayList<NamedLine>()
+        for (f in m.queryRenderedFeatures(RectF(q.x - r, q.y - r, q.x + r, q.y + r), "autostrade", "principali", "vie")) {
+            val cls = if (f.hasProperty("class")) f.getStringProperty("class") else ""
+            for (l in linesOf(f)) lines.add(NamedLine(cls, l))
+        }
+        return DemoRoute.speedLimitKmh(Guidance.streetAlong(lines, p, dir)) / 3.6
+    }
+
+    /**
+     * Simulazione di viaggio: l'auto percorre il percorso colorato a velocità che cambia da sola, senza
+     * superare quella credibile per la strada (50 km/h in città, di più in autostrada). Rallenta nelle curve.
+     */
+    private inner class DemoDrive(start: List<LL>) {
+        /** Lunghezza del viaggio: 5 km, o quanto chiesto dalle prove automatiche (extra "trip"). */
+        private var tripM = intent.getFloatExtra("trip", 0f).toDouble().takeIf { it > 0 } ?: TRIP_DEFAULT_M
+        private val path = ArrayList(start)
+        private var total = DemoRoute.length(path)
+        private var done = 0.0
+        private var time = 0.0
+        private var v = 8.0
+        private var limit = 50 / 3.6
+        private var lastLimit = -10.0
+        private val stopAt = intent.getFloatExtra("stop", 0f).toDouble()
+        private var lastRouteUpdate = 0.0
+        private var lastExtendTry = -10.0
+        private var extended = 0
+        private var searching = false
+        private var endPoint: LL? = null
+        private val toggleLater = intent.getStringExtra("toggle_later")
+            ?.let { n -> MapStyle.Option.values().firstOrNull { it.name == n } }
+
+        fun step(dt: Double) {
+            if (dt <= 0) return
+            time += dt
+            // Per le prove: l'auto si ferma a "stop" metri dall'arrivo, per guardare la mappa da ferma.
+            if (stopAt > 0 && total >= tripM && remaining() <= stopAt) {
+                if (v > 0) Log.i(TAG, "auto ferma a ${remaining().toInt()} m dall'arrivo")
+                v = 0.0
+                setTarget(tLat, tLon, null, 0f)
+                return
+            }
+            if (time - lastLimit > 1.0) {
+                lastLimit = time
+                map?.let { limit = speedLimitAt(it, DemoRoute.at(path, done).first, heading) }
+            }
+            // Velocità voluta: sale e scende da sola sotto il limite, e nelle curve strette rallenta.
+            val (_, hNow) = DemoRoute.at(path, done)
+            val (_, hAhead) = DemoRoute.at(path, (done + 25).coerceAtMost(total))
+            val curve = kotlin.math.abs(Geo.angleDiff(hAhead, hNow)) / (Math.PI / 2)
+            val cruise = limit * (0.8 + 0.2 * kotlin.math.sin(time / 6.0 - Math.PI / 2))
+            val want = minOf(cruise, limit - (limit - 5.0) * curve.coerceIn(0.0, 1.0))
+            v += (want - v) * (1 - exp(-dt * 1.5))
+            done += v * dt
+            // Il viaggio si allunga da solo con le strade che compaiono davanti, fino a tripM metri.
+            if (total - done < 350 && total < tripM && time - lastExtendTry > 1.0) {
+                lastExtendTry = time
+                extend()
+            }
+            // Se le strade finiscono prima (vicolo cieco, o si potrebbe proseguire solo contromano), l'arrivo è lì.
+            if (total < tripM && total - done < 60 && !searching) {
+                Log.i(TAG, "simulazione accorciata: nessuna strada oltre ${total.toInt()} m")
+                tripM = total
+            }
+            if (done >= total || done >= tripM) {
+                Log.i(TAG, "simulazione arrivata dopo ${done.toInt()} m (allungata $extended volte)")
+                toggleDemo(arrived = true)
+                return
+            }
+            val (p, _) = DemoRoute.at(path, done)
+            // Direzione presa poco più avanti sul percorso: la mappa gira dolce ma non prima della curva.
+            val (ahead, _) = DemoRoute.at(path, (done + 10).coerceAtMost(total))
+            val h = if (Geo.distance(p.lat, p.lon, ahead.lat, ahead.lon) > 2) Geo.bearing(p.lat, p.lon, ahead.lat, ahead.lon) else tHeading
+            setTarget(p.lat, p.lon, h, v.toFloat())
+            hud.progress = (done / tripM).toFloat()
+            // Coloro solo la strada ancora da fare, aggiornata 5 volte al secondo.
+            if (time - lastRouteUpdate > 0.2) {
+                lastRouteUpdate = time
+                // La linea parte sotto la punta della freccia: tra un aggiornamento e l'altro l'auto avanza, e un inizio
+                // troppo indietro spunterebbe da dietro.
+                route = DemoRoute.remaining(DemoRoute.cut(path, tripM), (done + 3 + v * 0.3).coerceAtMost(minOf(total, tripM)))
+                pushRoute()
+            }
+            // Per le prove automatiche: cambio un'opzione a viaggio in corso (ricarica dello stile).
+            if (toggleLater != null && time > 6 && time - dt <= 6) toggleOption(toggleLater)
+        }
+
+        /** Strada ancora da fare, dall'auto fino alla fine del viaggio (mai oltre i 5 km). */
+        fun ahead(): List<LL> = DemoRoute.remaining(DemoRoute.cut(path, tripM), done)
+
+        /** Il punto d'arrivo, o null finché il viaggio si sta ancora allungando. */
+        fun end(): LL? {
+            if (total < tripM) return null
+            return endPoint ?: DemoRoute.at(path, tripM).first.also { endPoint = it }
+        }
+
+        /** Velocità media finora, per stimare quanto manca (tra 25 e 90 km/h). */
+        fun averageSpeed(): Double = (if (time > 5) done / time else v).coerceIn(7.0, 25.0)
+
+        fun remaining(): Double = (tripM - done).coerceAtLeast(0.0)
+
+        private fun extend() {
+            val m = map ?: return
+            if (searching) return
+            searching = true
+            val features = roadFeatures(m)
+            val soFar = ArrayList(path)
+            // La ricerca può durare qualche decina di millisecondi: fuori dal thread che disegna, così la mappa non scatta.
+            routeSearch.execute {
+                val more = DemoRoute.extend(roadsOf(features), soFar, 1500.0)
+                runOnUiThread {
+                    searching = false
+                    if (demo === this && DemoRoute.length(listOf(path.last()) + more) >= 60) {
+                        path.addAll(more)
+                        total = DemoRoute.length(path)
+                        extended++
+                        Log.i(TAG, "simulazione allungata a ${total.toInt()} m")
+                    }
+                }
+            }
+        }
+    }
+}

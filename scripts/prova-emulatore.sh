@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# Prova dell'app sull'emulatore: installa, concede la posizione, simula il GPS e fa schermate.
+# Fallisce se l'app si chiude da sola (anche per crash nativi) o se sulla mappa non compare nessuna strada.
+set -x
+mkdir -p schermate
+APP=it.minimapnav
+# La stessa variante che si pubblica (cambia solo la firma).
+adb install -r app/build/outputs/apk/release/app-release.apk
+adb shell pm grant $APP android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant $APP android.permission.ACCESS_COARSE_LOCATION
+adb shell settings put secure location_mode 3
+# Niente finestre "l'app non risponde" delle app di sistema dell'emulatore sopra le schermate.
+adb shell settings put global hide_error_dialogs 1 || true
+# Simulo il foro della fotocamera e i tre tasti in basso, come sul Pixel usato in auto.
+adb shell cmd overlay list | grep -iE "cutout|navbar" || true
+adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
+sleep 3
+
+# Salva in $1 solo le righe del registro che servono: quelle dell'app e quelle di Android su crash, blocchi e finestre. Le
+# altre app dell'emulatore ci scrivono di tutto, e le schermate finiscono nel repository.
+registro() {
+  adb logcat -d | grep -E "minimapnav|WATCHDOG|^[0-9-]+ +[0-9:.]+ +[0-9]+ +[0-9]+ [VDIWEF] (MinimapNav|Mbgl[^ :]*|Choreographer|AndroidRuntime|ActivityManager|InputDispatcher|WindowManager|libc|DEBUG) *:" > "$1" || true
+}
+
+gps_walk() {
+  # Posizione finta: Corso Buenos Aires a Milano, poi qualche passo verso nord-est lungo il corso.
+  for i in 0 1 2 3 4 5 6 7; do
+    lon=$(echo "9.2080 + $i * 0.0002" | bc -l)
+    lat=$(echo "45.4765 + $i * 0.0002" | bc -l)
+    adb emu geo fix "$lon" "$lat"
+    sleep 1
+  done
+}
+
+shot() {
+  # $1 = nome, $2 = extra per la vista e lo stile
+  adb shell am force-stop $APP
+  adb logcat -c
+  adb shell am start -n $APP/.MainActivity $2 --ez diag true
+  gps_walk
+  # Aspetto fino a 45 secondi che compaiano le strade, poi lascio andare la simulazione per un po'.
+  for t in $(seq 1 45); do
+    adb logcat -d | grep -q "strade visibili" && break
+    sleep 1
+  done
+  # Poi fino a 30 secondi che parta la simulazione, e la lascio andare per un po'.
+  for t in $(seq 1 30); do
+    adb logcat -d | grep -q "simulazione avviata" && break
+    sleep 1
+  done
+  # WAIT_FOR: aspetto (fino a WAIT secondi) una riga precisa nel registro; altrimenti WAIT secondi fissi.
+  if [ -n "${WAIT_FOR:-}" ]; then
+    for t in $(seq 1 "${WAIT:-60}"); do
+      adb logcat -d | grep -q "$WAIT_FOR" && break
+      sleep 1
+    done
+    sleep "${PAUSA:-2}"
+  else
+    sleep "${WAIT:-15}"
+  fi
+  # L'app deve essere davanti: al primo avvio l'emulatore a volte torna da solo alla schermata iniziale.
+  if ! adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$APP"; then
+    echo "L'app non era in primo piano ($1): la riporto davanti"
+    adb shell am start -n $APP/.MainActivity
+    sleep 5
+    adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$APP" || {
+      registro "schermate/$1-logcat.txt"
+      echo "ERRORE: l'app non resta in primo piano ($1)"
+      return 1
+    }
+  fi
+  adb exec-out screencap -p > "schermate/$1.png"
+  registro "schermate/$1-logcat.txt"
+  # Conta solo i crash della nostra app: a volte cadono app di sistema dell'emulatore, che non c'entrano.
+  if grep -qE "Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)|>>> it\.minimapnav <<<" "schermate/$1-logcat.txt"; then
+    grep -B 5 -A 40 -E "Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)" "schermate/$1-logcat.txt" | head -80
+    echo "ERRORE: l'app si è chiusa ($1)"
+    return 1
+  fi
+  if grep -q "ANR in it\.minimapnav" "schermate/$1-logcat.txt"; then
+    grep -A 12 "ANR in it\.minimapnav" "schermate/$1-logcat.txt" | head -20
+    echo "ERRORE: l'app si è bloccata ($1)"
+    return 1
+  fi
+  if ! grep -q "strade visibili" "schermate/$1-logcat.txt"; then
+    echo "ERRORE: nessuna strada sulla mappa ($1)"
+    return 1
+  fi
+  grep "strade visibili" "schermate/$1-logcat.txt" | tail -1
+  if ! grep -q "simulazione avviata" "schermate/$1-logcat.txt"; then
+    grep "simulazione non avviata" "schermate/$1-logcat.txt" | tail -3
+    echo "ERRORE: la simulazione di viaggio non è partita ($1)"
+    return 1
+  fi
+  if ! adb shell pidof $APP >/dev/null; then
+    echo "ERRORE: l'app non è più in esecuzione ($1)"
+    return 1
+  fi
+  grep "tempi:" "schermate/$1-logcat.txt" | tail -3
+  grep "conteggio:" "schermate/$1-logcat.txt" | tail -1
+  grep -E "simulazione (allungata|arrivata)|opzion" "schermate/$1-logcat.txt" | tail -4
+  # REQUIRE: righe che devono esserci nel registro, separate da "|".
+  if [ -n "${REQUIRE:-}" ]; then
+    IFS='|' read -ra need <<< "$REQUIRE"
+    for r in "${need[@]}"; do
+      if ! grep -qE "$r" "schermate/$1-logcat.txt"; then
+        echo "ERRORE: nel registro manca \"$r\" ($1)"
+        return 1
+      fi
+    done
+  fi
+  # L'app si ferma subito dopo i controlli: la mappa disegnata senza scheda grafica affatica l'emulatore.
+  # APERTA=1: la prova dopo ha bisogno dell'app ancora davanti.
+  [ -n "${APERTA:-}" ] || adb shell am force-stop $APP
+  return 0
+}
+
+# Se il sistema dell'emulatore si blocca da solo (succede, non dipende dall'app), aspetto che riparta e riprovo una volta.
+shot_retry() {
+  # SOLO: solo le schermate con questi nomi (espressione regolare), per rifarne una senza tutto il giro.
+  if [ -n "${SOLO:-}" ] && ! echo "$1" | grep -qE "^($SOLO)$"; then return 0; fi
+  shot "$@" && return 0
+  if grep -q "WATCHDOG KILLING" "schermate/$1-logcat.txt"; then
+    echo "Il sistema dell'emulatore si è bloccato durante $1: aspetto che riparta e riprovo"
+    adb wait-for-device
+    for t in $(seq 1 60); do
+      [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+      sleep 5
+    done
+    sleep 30
+    shot "$@" && return 0
+  fi
+  return 1
+}
+
+# Primo avvio di riscaldamento, non controllato: la rete dell'emulatore appena acceso è molto lenta.
+adb shell am start -n $APP/.MainActivity
+gps_walk
+sleep 25
+
+ok=0
+
+# Senza permesso, come alla prima installazione, l'app deve chiederlo UNA volta sola, anche se si risponde di no.
+permesso() {
+  if [ -n "${SOLO:-}" ] && ! echo "0-permesso" | grep -qE "^($SOLO)$"; then return 0; fi
+  adb shell am force-stop $APP
+  for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
+    adb shell pm revoke $APP android.permission.$p
+    adb shell pm clear-permission-flags $APP android.permission.$p user-set user-fixed
+  done
+  adb logcat -c
+  adb shell am start -n $APP/.MainActivity
+  sleep 15
+  adb exec-out screencap -p > schermate/0-permesso-domanda.png
+  # "Non consentire": il tasto si cerca per nome, perché la sua posizione cambia con la versione di Android.
+  adb shell uiautomator dump /sdcard/finestra.xml
+  read -r x1 y1 x2 y2 < <(adb shell cat /sdcard/finestra.xml | grep -oE 'permission_deny[a-z_]*button"[^>]*bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+  local trovato=1
+  if [ -n "${y2:-}" ]; then adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); else trovato=0; fi
+  sleep 20
+  adb exec-out screencap -p > schermate/0-permesso.png
+  registro schermate/0-permesso-logcat.txt
+  for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do adb shell pm grant $APP android.permission.$p; done
+  local volte
+  volte=$(grep -c "chiedo il permesso di posizione" schermate/0-permesso-logcat.txt)
+  if [ $trovato = 0 ] || [ "$volte" != 1 ] || ! grep -q "permesso di posizione: negato" schermate/0-permesso-logcat.txt; then
+    echo "ERRORE: permesso chiesto $volte volte (tasto trovato: $trovato)"
+    return 1
+  fi
+}
+
+# Concessa solo la posizione approssimativa: l'app deve dirlo, e non chiudersi né richiedere all'infinito.
+approssimativa() {
+  if [ -n "${SOLO:-}" ] && ! echo "0b-approssimativa" | grep -qE "^($SOLO)$"; then return 0; fi
+  adb shell am force-stop $APP
+  adb shell pm revoke $APP android.permission.ACCESS_FINE_LOCATION
+  adb shell pm clear-permission-flags $APP android.permission.ACCESS_FINE_LOCATION user-set user-fixed
+  adb shell pm grant $APP android.permission.ACCESS_COARSE_LOCATION
+  adb logcat -c
+  adb shell am start -n $APP/.MainActivity
+  sleep 15
+  # Android propone di passare a quella precisa: si risponde di no.
+  adb shell uiautomator dump /sdcard/finestra.xml
+  read -r x1 y1 x2 y2 < <(adb shell cat /sdcard/finestra.xml | grep -oE 'permission_(deny|no_upgrade)[a-z_]*button"[^>]*bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+  if [ -n "${y2:-}" ]; then adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)); fi
+  sleep 15
+  adb exec-out screencap -p > schermate/0b-approssimativa.png
+  registro schermate/0b-approssimativa-logcat.txt
+  adb shell pm grant $APP android.permission.ACCESS_FINE_LOCATION
+  if [ "$(grep -c "chiedo il permesso di posizione" schermate/0b-approssimativa-logcat.txt)" != 1 ] || ! grep -q "permesso di posizione: solo approssimativa" schermate/0b-approssimativa-logcat.txt; then
+    echo "ERRORE: con la sola posizione approssimativa l'app non si comporta come deve"
+    return 1
+  fi
+}
+
+in_primo_piano() { adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$APP"; }
+
+# Dopo 5-menu: tocco "Licenze", l'ultima voce del menu (91 dp sopra il suo bordo, che sta 30 dp sopra i tre tasti alti 48).
+# Deve aprirsi il testo, e il tasto indietro deve chiudere solo quello.
+licenze() {
+  if [ -n "${SOLO:-}" ] && ! echo "5-menu" | grep -qE "^($SOLO)$"; then return 0; fi
+  local w h d
+  read -r w h < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr 'x' ' ')
+  d=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
+  adb logcat -c
+  adb shell input tap $((w / 2)) $((h - 169 * d / 160))
+  sleep 8
+  adb exec-out screencap -p > schermate/5a-licenze.png
+  registro schermate/5a-licenze-logcat.txt
+  if ! in_primo_piano || ! grep -q "licenze aperte: [0-9]\{6,\}" schermate/5a-licenze-logcat.txt; then
+    echo "ERRORE: la voce Licenze non si è aperta"
+    return 1
+  fi
+  adb shell input keyevent BACK
+  sleep 3
+}
+
+# Poi, con la simulazione in corso: il tasto indietro chiude il menu e non l'app; poi il telefono passa al tema
+# scuro e il viaggio deve continuare senza ricominciare.
+indietro_e_tema() {
+  if [ -n "${SOLO:-}" ] && ! echo "5-menu" | grep -qE "^($SOLO)$"; then return 0; fi
+  adb logcat -c
+  adb shell input keyevent BACK
+  sleep 3
+  registro schermate/5b-indietro-logcat.txt
+  adb exec-out screencap -p > schermate/5b-indietro.png
+  if ! in_primo_piano || ! grep -q "menu chiuso con il tasto indietro" schermate/5b-indietro-logcat.txt; then
+    echo "ERRORE: il tasto indietro non ha chiuso solo il menu"
+    return 1
+  fi
+  adb logcat -c
+  adb shell cmd uimode night yes
+  sleep 25
+  registro schermate/5c-tema-scuro-logcat.txt
+  adb exec-out screencap -p > schermate/5c-tema-scuro.png
+  adb shell cmd uimode night no
+  local davanti=1
+  in_primo_piano || davanti=0
+  adb shell am force-stop $APP
+  if [ $davanti = 0 ] || ! grep -q "tempi:" schermate/5c-tema-scuro-logcat.txt || grep -qE "simulazione (avviata|chiesta)" schermate/5c-tema-scuro-logcat.txt; then
+    echo "ERRORE: il cambio di tema ha interrotto il viaggio"
+    return 1
+  fi
+}
+T="--ei detail 1 --es options ONEWAY,BRIDGES,TILT --ez demo true"
+A="--ei style 0 --ei detail 1 --ez demo true"
+ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
+# Giro breve: una schermata per ogni cosa che può rompersi, quasi tutte dall'alto.
+# Auto ferma a 40 m dalla prima svolta: ferma, la linea non deve spuntare dietro la freccia. La pausa lunga dà
+# il tempo di calcolare e disegnare le frecce dei sensi unici, che sull'emulatore sono lente.
+WAIT=120 WAIT_FOR="auto ferma a" REQUIRE="svolta: [A-Z_]+ in |auto ferma a" PAUSA=35 shot_retry 1-svolta "--ez round false --ef trip 400 --ef stop 360 $A" || ok=1
+# Stessa scena con una via dal nome lungo: il riquadro in alto deve contenerla tutta.
+WAIT=120 WAIT_FOR="auto ferma a" REQUIRE="svolta: [A-Z_]+ in |auto ferma a" PAUSA=35 shot_retry 1f-via-lunga "--ez round false --ef trip 400 --ef stop 360 --es via Via_Giovanni_Pierluigi_da_Palestrina $A" || ok=1
+# Due svolte vicine: deve comparire la riga "Poi". Aspetto che l'auto abbia finito la curva prima.
+WAIT=200 WAIT_FOR="seconda svolta" REQUIRE="seconda svolta" PAUSA=12 shot_retry 1b-poi "--ez round false $A" || ok=1
+# Frecce dei sensi unici, auto ferma 130 m dopo la partenza: dove una strada corta deve avere una freccia sola, e su strade
+# chiare e scure. La pausa, ad auto ferma, lascia il tempo di calcolare e disegnare le ultime frecce.
+for v in "1c-frecce 0" "1d-frecce-giorno 2" "1e-frecce-notturna 5"; do
+  WAIT=200 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|frecce: [1-9]" PAUSA=30 shot_retry "${v% *}" "--ez round false --ei style ${v#* } --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
+done
+# Se il viaggio demo non parte nemmeno qui, le altre schermate non servono: mi fermo e risparmio mezz'ora di emulatore.
+grep -q "simulazione avviata" schermate/1*-logcat.txt || [ -n "${SOLO:-}" ] || { echo "ERRORE: il viaggio demo non parte, mi fermo"; exit 1; }
+# Arrivo con l'auto ferma: la bandierina deve stare esattamente in fondo alla linea, dall'alto e inclinata.
+WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3-arrivo-fermo "--ez round false --ef trip 400 --ef stop 90 $A" || ok=1
+WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3b-arrivo-fermo-inclinata "--ez round false --ei style 7 --ef trip 400 --ef stop 90 $T" || ok=1
+# Vista tonda: stessa scena ferma con lo sfondo trasparente, nero e in stile Giorno, con i numeri
+# veri e, sullo sfondo nero, larghissimi (1.204 km, 12 h 40); poi due svolte vicine in movimento.
+F="--ez round true --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467"
+for v in "4-tonda 0 false 0 0" "4b-tonda-nero 0 true 1204000 45600" "4c-tonda-giorno 2 false 0 0"; do
+  set -- $v
+  WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a" PAUSA=30 shot_retry "$1" "$F --ei style $2 --ez nero $3 --ef resta_m $4 --ef resta_s $5" || ok=1
+done
+# In movimento, a circa 200 m dalla prima: la mappa si è già adattata e le svolte sono in vista.
+WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_retry 4d-tonda-poi "--ez round true $A" || ok=1
+# Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
+WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 175 $A" || ok=1
+# Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due.
+for v in "4e-tonda-poi-250 1417" "4f-tonda-poi-120 1287"; do
+  set -- $v
+  WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a" PAUSA=20 shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2" || ok=1
+done
+APERTA=1 shot_retry 5-menu "--ez round false --ez menu true $A" && licenze && indietro_e_tema || ok=1
+# Le prove del permesso stanno qui e non all'inizio: appena acceso, l'emulatore è così carico che la prima mappa può
+# metterci 10 secondi e Android chiude l'app mentre la domanda è aperta.
+permesso || ok=1
+approssimativa || ok=1
+# Viaggio completo: deve allungarsi da solo e arrivare in fondo. Il primo percorso trovato può superare i 2 km:
+# il viaggio chiesto è più lungo, altrimenti non avrebbe bisogno di allungarsi.
+WAIT=700 PAUSA=1 WAIT_FOR="simulazione arrivata" REQUIRE="simulazione allungata|simulazione arrivata" shot_retry 10-viaggio-completo "--ez round false --ef trip 2700 $A" || ok=1
+if [ -n "${COMPLETA:-}" ]; then
+  # Giro completo, prima di pubblicare: tutte le opzioni e gli altri stili.
+  shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 2 --es options ONEWAY,BRIDGES,SHIELDS,FUEL,PARKING,NAMES --ez demo true" || ok=1
+  shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
+  shot_retry 5g-inclinata-tonda "--ez round true --ei style 8 $T" || ok=1
+  shot_retry 5c-inclinata-festival "--ez round false --ei style 6 $T" || ok=1
+  shot_retry 5d-inclinata-asfalto "--ez round false --ei style 0 $T" || ok=1
+  shot_retry 5e-inclinata-pastello "--ez round false --ei style 3 $T" || ok=1
+  REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
+  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 2 --es options ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1
+  WAIT=40 WAIT_FOR="opzioni confermate" REQUIRE="opzione cambiata: NAMES|opzioni confermate" shot_retry 9-cambio-opzione "--ez round false --ei style 1 --ei detail 1 --es toggle_later NAMES --ez demo true" || ok=1
+fi
+exit $ok

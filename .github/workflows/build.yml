@@ -4,7 +4,7 @@ on:
   push:
   workflow_dispatch:
 
-# Di base si può solo leggere: scrive soltanto il lavoro che pubblica la versione.
+# Qui si prova e si compila soltanto: la chiave di firma e l'app da installare non stanno in questo repository.
 permissions:
   contents: read
 
@@ -32,74 +32,3 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compila APK
         run: ./gradlew --no-daemon assembleRelease
-
-  # Solo per main: ricompila con la chiave vera. La sua password non passa mai dai rami e nemmeno dal lavoro che può scrivere.
-  firma:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-      - name: Compila e firma l'APK
-        env:
-          FIRMA_PASSWORD: ${{ secrets.FIRMA_PASSWORD }}
-          FIRMA_FILE: ${{ github.workspace }}/app/firma.p12
-        run: |
-          [ -f "$FIRMA_FILE" ] || { echo "Manca la chiave di firma: va creata con \"Crea la chiave di firma\""; exit 1; }
-          [ -n "$FIRMA_PASSWORD" ] || { echo "Manca FIRMA_PASSWORD nei segreti del repository"; exit 1; }
-          ./gradlew --no-daemon --no-configuration-cache assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk minimap-navigator.apk
-      # L'impronta della chiave non è un segreto: serve a non pubblicare mai un APK che il telefono rifiuterebbe.
-      - name: Controlla la firma
-        run: |
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
-          trovata=$("$signer" verify --print-certs minimap-navigator.apk | grep -oiE 'SHA-256 digest: [0-9a-f]{64}' | head -1 | cut -d' ' -f3)
-          [ -n "$trovata" ] && [ "$trovata" = "$(tr -d '[:space:]' < app/firma-sha256.txt)" ] || { echo "Firma diversa da quella attesa: $trovata"; exit 1; }
-      # Si conserva un giorno solo per passarlo al lavoro che lo pubblica.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: minimap-navigator-apk
-          path: minimap-navigator.apk
-          if-no-files-found: error
-          retention-days: 1
-
-  pubblica:
-    needs: firma
-    runs-on: ubuntu-latest
-    concurrency:
-      group: pubblica
-    permissions:
-      contents: write
-      actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Prende l'APK appena firmato
-        run: |
-          gh run download "$GITHUB_RUN_ID" --name minimap-navigator-apk
-          test -s minimap-navigator.apk
-      # La versione vecchia si toglie solo quando la nuova è già caricata: così resta sempre qualcosa da scaricare.
-      - name: Pubblica come "ultima versione"
-        run: |
-          titolo="Ultima versione ($(date -u +'%d/%m/%Y %H:%M') UTC)"
-          note="Versione compilata dal commit ${GITHUB_SHA::7}. Scarica minimap-navigator.apk dal telefono e aprilo per installarlo."
-          if ! gh release view ultima-versione > /dev/null 2>&1; then
-            gh release create ultima-versione minimap-navigator.apk --target "$GITHUB_SHA" --prerelease --title "$titolo" --notes "$note"
-            exit 0
-          fi
-          mv minimap-navigator.apk nuova.apk
-          gh release upload ultima-versione nuova.apk --clobber
-          gh release delete-asset ultima-versione minimap-navigator.apk --yes || true
-          id=$(gh api "repos/$GH_REPO/releases/tags/ultima-versione" --jq '.assets[] | select(.name == "nuova.apk") | .id')
-          gh api -X PATCH "repos/$GH_REPO/releases/assets/$id" -f name=minimap-navigator.apk > /dev/null
-          # Titolo e note subito dopo il file: se GitHub rifiuta il tag, la data mostrata resta quella dell'APK nuovo.
-          gh release edit ultima-versione --title "$titolo" --notes "$note"
-          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/ultima-versione" -f sha="$GITHUB_SHA" -F force=true > /dev/null

@@ -13,13 +13,14 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "0.3"
-        // Commit da cui è stata compilata l'app, mostrato in piccolo sullo schermo.
-        buildConfigField("String", "GIT_SHA", "\"" + (System.getenv("GITHUB_SHA")?.take(7) ?: "locale") + "\"")
+        // Commit da cui è stata compilata l'app, mostrato in piccolo sullo schermo. Chi la firma lavora su una copia dei file, in
+        // un altro repository, e il commit giusto lo passa con APP_COMMIT.
+        val commit = System.getenv("APP_COMMIT") ?: System.getenv("GITHUB_SHA")
+        buildConfigField("String", "GIT_SHA", "\"" + (commit?.take(7) ?: "locale") + "\"")
     }
 
-    // La chiave vera è app/firma.p12, chiusa con una password che sta solo nei segreti di GitHub: la usa solo il lavoro che
-    // pubblica (vedi build.yml). Senza,
-    // cioè sui rami, sull'emulatore e sul computer, si firma con la chiave di prova che Android crea da solo.
+    // La chiave vera non sta in questo repository: chi firma l'app da installare ne passa il file con FIRMA_FILE e la password con
+    // FIRMA_PASSWORD. Senza, cioè sull'emulatore e sul computer, si usa la chiave di prova che Android crea da solo.
     val secretKey = System.getenv("FIRMA_FILE")
     signingConfigs {
         if (secretKey != null) create("vera") {

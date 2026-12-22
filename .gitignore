@@ -8,7 +8,5 @@ local.properties
 *.keystore
 *.jks
 *.p12
-# Unica eccezione: la chiave di firma, che è chiusa con la password dei segreti di GitHub (vedi scripts/crea-firma.sh).
-!app/firma.p12
 .env
 secrets.properties

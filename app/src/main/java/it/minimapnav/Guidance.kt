@@ -13,6 +13,8 @@ data class Maneuver(
     val turn: Turn, val distanceM: Double, val at: LL,
     val street: String = "", val exit: Int = 0, val lengthM: Double = 0.0, val degrees: Double = 0.0,
     val others: List<Double> = emptyList(),
+    /** L'auto è già dentro la rotonda: [distanceM] arriva all'uscita, ma sullo schermo conta solo quale uscita è. */
+    val inside: Boolean = false,
 )
 
 /** Una strada con il suo nome, come arriva dai dati della mappa. */
@@ -133,7 +135,7 @@ object Guidance {
         val left = if (m.distanceM > done) m.distanceM - done else m.distanceM + m.lengthM - done
         // Dentro la rotonda i metri che restano sono già quelli fino all'uscita.
         val inside = m.distanceM <= done
-        return m.copy(distanceM = left.coerceAtLeast(0.0), lengthM = if (inside) 0.0 else m.lengthM) to plan.getOrNull(i + 1)?.let { it.copy(distanceM = it.distanceM - done) }
+        return m.copy(distanceM = left.coerceAtLeast(0.0), lengthM = if (inside) 0.0 else m.lengthM, inside = inside && m.turn == Turn.ROUNDABOUT) to plan.getOrNull(i + 1)?.let { it.copy(distanceM = it.distanceM - done) }
     }
 
     /** Metri dalla prima manovra alla seconda; da una rotonda si contano dall'uscita. */
@@ -180,6 +182,18 @@ object Guidance {
             else -> if (right) Turn.SHARP_RIGHT else Turn.SHARP_LEFT
         }
     }
+
+    /**
+     * La scritta grande della manovra. Dritto senza svolte in vista: niente metri, perché la linea si sta ancora allungando e
+     * cambierebbero. Dentro una rotonda l'uscita: i metri, già scesi a "Ora", risalirebbero.
+     */
+    fun headline(m: Maneuver): String = when {
+        m.turn == Turn.STRAIGHT -> words(m.turn)
+        m.inside -> exitLabel(m)
+        else -> turnLabel(m.distanceM)
+    }
+
+    fun exitLabel(m: Maneuver) = "${m.exit}ª uscita"
 
     /** Distanza dalla manovra: "Ora" quando ci siamo, altrimenti i metri. */
     fun turnLabel(m: Double): String = if (m < NOW_M) "Ora" else distanceLabel(m)

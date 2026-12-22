@@ -147,8 +147,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.sideBars = intent.getBooleanExtra("barre", prefs.getBoolean("side_bars", false))
         hud.solidLabels = prefs.getBoolean("solid_labels", false)
         if (intent.hasExtra("nero")) hud.solidLabels = intent.getBooleanExtra("nero", false)
-        detail = MapStyle.Detail.values()[prefs.getInt("detail", 1).coerceIn(0, 2)]
-        if (intent.hasExtra("detail")) detail = MapStyle.Detail.values()[intent.getIntExtra("detail", 1).coerceIn(0, 2)]
+        detail = MapStyle.Detail.values()[prefs.getInt("detail", 1).coerceIn(0, 1)]
+        if (intent.hasExtra("detail")) detail = MapStyle.Detail.values()[intent.getIntExtra("detail", 1).coerceIn(0, 1)]
         hud.detailLabel = detail.label
         options = loadOptions()
         // Rete di sicurezza: se l'ultima opzione cambiata non è stata confermata (l'app si è chiusa
@@ -419,9 +419,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val st = map?.style ?: return
         val dp = resources.displayMetrics.density
         val car = hud.carPoint(mapView.width.toFloat(), mapView.height.toFloat())
-        val areas = if (!hud.round) emptyList() else hud.labelAreas.flatMap {
-            MapStyle.hudOffsets((it.left - car.x) / dp, (it.top - car.y) / dp, (it.right - car.x) / dp, (it.bottom - car.y) / dp)
-        }
+        val areas = hud.border(mapView.width.toFloat(), mapView.height.toFloat())?.let { (cx, cy, r) ->
+            MapStyle.borderOffsets((cx - car.x) / dp, (cy - car.y) / dp, r / dp) + hud.labelAreas.flatMap {
+                MapStyle.hudOffsets((it.left - car.x) / dp, (it.top - car.y) / dp, (it.right - car.x) / dp, (it.bottom - car.y) / dp)
+            }
+        }.orEmpty()
         val moved = Geo.distance(lat, lon, hudAt.lat, hudAt.lon) > 4 * Geo.metersPerDp(zoom, lat)
         if (hudStyle === st && areas == hudAreas && (areas.isEmpty() || !moved)) return
         val source = st.getSourceAs<GeoJsonSource>(MapStyle.HUD_SOURCE) ?: return
@@ -900,9 +902,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         lastRoadCheck = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
         val n = try {
-            // Le strade secondarie si possono spegnere, ma il viaggio ci passa lo stesso: allora si guarda nei dati.
-            if (MapStyle.Option.MINOR_ROADS in options) m.queryRenderedFeatures(box, "autostrade", "principali", "vie").size
-            else roadFeatures(m).size
+            m.queryRenderedFeatures(box, "autostrade", "principali", "vie").size
         } catch (e: Exception) {
             0
         }

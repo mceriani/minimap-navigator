@@ -47,8 +47,12 @@ object Roundabouts {
     /** Ogni quanti metri mettere un punto sulla curva. */
     private const val STEP_M = 1.5
     private const val MAX_BOW_M = 1.5
-    /** Due strade più vicine di così lungo l'anello sono la stessa uscita. */
-    private const val SAME_EXIT_M = 6.0
+    /** Due pezzi vicini lungo l'anello, e nella stessa direzione, sono la stessa uscita: metri e gradi. */
+    private val SAME_EXIT = listOf(6.0 to 25.0, 15.0 to 10.0)
+    /** Una strada entro questi gradi dalle spalle è quella da cui si arriva. */
+    private const val BEHIND_DEG = 25.0
+    /** Più vicine di così all'entrata o alla propria uscita, i metri non dicono quale strada viene prima: lo dice il lato. */
+    private const val SIDE_BY_SIDE_M = 3.0
     /** A quanti metri dall'anello guardare da che parte va una strada: più vicino le due metà divise ingannano. */
     private const val ARM_M = 45.0
 
@@ -78,7 +82,11 @@ object Roundabouts {
     fun direct(roads: List<Road>): Directed {
         val rings = find(roads)
         val boxes = rings.map { box(it.points) }
-        return Directed(DemoRoute.splitAtCrossings(roads).map { r ->
+        // Un pezzo può fare un tratto di anello e poi proseguire nella strada che esce: solo il tratto sull'anello è a senso unico.
+        val pieces = DemoRoute.splitAtCrossings(roads).flatMap { r ->
+            if (r.oneway != 0) listOf(r) else rings.indices.fold(listOf(r)) { parts, n -> parts.flatMap { splitAtRing(it, rings[n].points, boxes[n]) } }
+        }
+        return Directed(pieces.map { r ->
             val ring = if (r.oneway != 0) null else rings.indices.firstOrNull { on(r.points, rings[it].points, boxes[it]) }?.let { rings[it] }
             if (ring == null) r else {
                 val from = along(r.points[0], ring.points).first
@@ -87,6 +95,21 @@ object Roundabouts {
                 Road(r.points, if (ahead) 1 else -1, r.cls)
             }
         }, rings)
+    }
+
+    /** Divide [r] dove comincia e dove finisce di percorrere l'anello. */
+    private fun splitAtRing(r: Road, loop: List<LL>, box: Box): List<Road> {
+        if (r.points.count { it in box } < 2) return listOf(r)
+        // Per ogni tratto tra due punti: sta sull'anello? Conta anche il punto a metà, perché una strada può attraversarlo.
+        val along = r.points.zipWithNext { a, b -> on(listOf(a, b), loop, box) && along(LL((a.lat + b.lat) / 2, (a.lon + b.lon) / 2), loop).second < 3.0 }
+        if (along.none { it } || along.all { it }) return listOf(r)
+        val out = ArrayList<Road>()
+        var from = 0
+        for (i in 1..along.size) if (i == along.size || along[i] != along[i - 1]) {
+            out.add(Road(r.points.subList(from, i + 1).toList(), r.oneway, r.cls))
+            from = i
+        }
+        return out
     }
 
     private fun on(l: List<LL>, loop: List<LL>, box: Box) = l.all { it in box } && l.all { along(it, loop).second < JOIN_M }
@@ -203,10 +226,15 @@ object Roundabouts {
         }
         val length = DemoRoute.length(loop)
         val out = ArrayList<RingExit>()
-        for (e in found.sortedBy { it.m }) if (out.isEmpty() || e.m - out.last().m > SAME_EXIT_M) out.add(e)
-        if (out.size > 1 && out.first().m + length - out.last().m < SAME_EXIT_M) out.removeAt(out.size - 1)
+        // Una strada può arrivare in più pezzi. Due strade diverse possono invece partire a pochi metri: contano tutte e due.
+        for (e in found.sortedBy { it.m }) if (out.none { o ->
+            val apart = abs(e.m - o.m)
+            sameExit(minOf(apart, length - apart), abs(Math.toDegrees(Geo.angleDiff(e.bearing, o.bearing))))
+        }) out.add(e)
         return out
     }
+
+    private fun sameExit(m: Double, degrees: Double) = SAME_EXIT.any { m < it.first && degrees < it.second }
 
     /** true se il punto è dentro l'anello: le stradine nell'aiuola non sono uscite. */
     private fun inside(p: LL, loop: List<LL>): Boolean {
@@ -239,22 +267,47 @@ object Roundabouts {
             val inside = path.subList(i, j + 1)
             val m = DemoRoute.length(inside)
             val start = along(path[i], ring.points).first
-            fun fromStart(e: RingExit) = (e.m - start + ring.length) % ring.length
-            val exit = ring.exits.count { e -> fromStart(e).let { it > 2.0 && it < m - 2.0 } } + 1
             // Direzioni viste arrivando, misurate dal centro verso le strade e non lungo l'anello: con le strade divise si entra
             // e si esce sullo stesso lato, e andando dritti si percorre solo un quarto di giro.
             val enters = DemoRoute.at(path, (done - ARM_M).coerceAtLeast(0.0)).first
             val leaves = DemoRoute.at(path, done + m + ARM_M).first
             val c = ring.center
             val dir = Geo.bearing(enters.lat, enters.lon, c.lat, c.lon)
-            fun degrees(b: Double) = Math.toDegrees(Geo.angleDiff(b, dir)).let { if (it > 150) it - 360 else it }
+            fun side(b: Double) = Math.toDegrees(Geo.angleDiff(b, dir))
+            fun degrees(b: Double) = side(b).let { if (it > 150) it - 360 else it }
+            val toExit = Geo.bearing(c.lat, c.lon, leaves.lat, leaves.lon)
+            // In qualche piazza si può anche attraversare l'anello: contano comunque le strade lungo il giro.
+            val around = (along(path[j], ring.points).first - start + ring.length) % ring.length
+            val (passed, others) = passed(ring, start, if (around < SIDE_BY_SIDE_M && m > ring.length / 2) ring.length else around, ::side, side(toExit))
             out.addAll(curve(inside, ring).drop(1))
-            passes.add(RingPass(from, DemoRoute.length(out), exit, degrees(Geo.bearing(c.lat, c.lon, leaves.lat, leaves.lon)),
-                ring.exits.filter { e -> fromStart(e).let { it > 2.0 && it < ring.length - 2.0 && abs(it - m) > 2.0 } }.map { degrees(it.bearing) }))
+            passes.add(RingPass(from, DemoRoute.length(out), passed + 1, degrees(toExit),
+                others.map { degrees(it.bearing) }))
             done += m
             i = j
         }
         return Shaped(out, passes)
+    }
+
+    /**
+     * Quante uscite si superano entrando a [start] metri e uscendo dopo [m], e quali sono le altre strade oltre a quella da cui
+     * si arriva e a quella che si prende. [side] dà il lato di una direzione vista arrivando (gradi, destra positiva, 180 è
+     * alle spalle), [leaves] è quello dell'uscita presa. Si gira a sinistra: le strade a destra si incontrano per prime.
+     */
+    private fun passed(ring: Ring, start: Double, m: Double, side: (Double) -> Double, leaves: Double): Pair<Int, List<RingExit>> {
+        fun from(e: RingExit) = (e.m - start + ring.length) % ring.length
+        fun nearStart(e: RingExit) = from(e).let { minOf(it, ring.length - it) }
+        fun nearEnd(e: RingExit) = abs(from(e) - m).let { minOf(it, ring.length - it) }
+        fun apart(e: RingExit, to: Double) = abs(side(e.bearing) - to).let { minOf(it, 360 - it) }
+        val taken = ring.exits.filter { nearEnd(it) < SIDE_BY_SIDE_M || sameExit(nearEnd(it), apart(it, leaves)) }.minByOrNull { apart(it, leaves) }
+        val behind = ring.exits.filter { it !== taken && nearStart(it) < SIDE_BY_SIDE_M && apart(it, 180.0) < BEHIND_DEG }.minByOrNull { apart(it, 180.0) }
+        val others = ring.exits.filter { it !== taken && it !== behind }
+        return others.count { e ->
+            when {
+                nearEnd(e) < SIDE_BY_SIDE_M && nearEnd(e) <= nearStart(e) -> Geo.angleDiff(Math.toRadians(side(e.bearing)), Math.toRadians(leaves)) > 0
+                nearStart(e) < SIDE_BY_SIDE_M -> side(e.bearing) > 0
+                else -> from(e) < m
+            }
+        } to others
     }
 
     /**

@@ -87,6 +87,56 @@ class TripTest {
         assertEquals(Turn.ARRIVE, Guidance.upcoming(plan, 180 + plan[0].lengthM).first!!.turn)
     }
 
+    /**
+     * La strada a destra parte un metro dopo l'entrata: ci si passa davanti, quindi conta. E due strade diverse a pochi metri
+     * una dall'altra sono due uscite, mentre la stessa strada arrivata in due pezzi è una sola.
+     */
+    @Test
+    fun exitsVeryCloseToEachOtherAreAllCounted() {
+        fun on(deg: Double) = p(20 * sin(Math.toRadians(deg)), 20 * cos(Math.toRadians(deg)))
+        // L'anello in senso antiorario, con un punto in più dove si attacca ogni strada. Si entra dal basso (180 gradi).
+        val at = listOf(180.0, 177.0, 135.0, 92.0, 80.0, 45.0, 0.0, -45.0, -90.0, -135.0, -180.0)
+        val circle = Road(at.map(::on).let { it.dropLast(1) + it[0] }, 1)
+        val into = Road(listOf(p(0.0, -200.0), on(180.0)), 1)
+        val right = Road(listOf(on(177.0), p(60.0, -60.0), p(200.0, -80.0)), 1)
+        val east = Road(listOf(on(92.0), p(200.0, -10.0)))
+        val eastAgain = Road(listOf(on(80.0), p(60.0, -2.0), p(200.0, -8.0)))
+        val northEast = Road(listOf(on(80.0), p(120.0, 160.0)))
+        val north = Road(listOf(on(0.0), p(0.0, 200.0)))
+        val roads = listOf(circle, into, right, east, eastAgain, northEast, north)
+        val rings = Roundabouts.find(roads)
+        fun exitTo(end: LL, deg: Double): Int {
+            val path = listOf(into.points[0]) + at.filter { it >= deg }.map(::on) + end
+            return Roundabouts.shape(path, rings).rings.single().exit
+        }
+        assertEquals(4, rings.single().exits.size)
+        assertEquals(2, exitTo(p(200.0, -10.0), 92.0))
+        assertEquals(3, exitTo(p(120.0, 160.0), 80.0))
+        assertEquals(4, exitTo(p(0.0, 200.0), 0.0))
+    }
+
+    @Test
+    fun insideARoundaboutTheMetresDoNotGoUpAgain() {
+        val straight = listOf(p(0.0, -200.0), p(0.0, -20.0)) + ring.points.subList(7, 8) + ring.points.subList(0, 3) + p(0.0, 200.0)
+        val s = Roundabouts.shape(straight, Roundabouts.find(arms + ring))
+        val plan = Guidance.plan(s.path, s.rings, emptyList())
+        fun shown(done: Double) = Guidance.headline(Guidance.upcoming(plan, done).first!!)
+        assertEquals("80 m", shown(100.0))
+        assertEquals("Ora", shown(170.0))
+        for (m in 0..(plan[0].lengthM - 7).toInt()) assertEquals("2ª uscita", shown(180.5 + m))
+    }
+
+    /** Un pezzo solo che fa un tratto di anello e poi esce: il tratto sull'anello va comunque percorso nel verso giusto. */
+    @Test
+    fun aRoadThatRunsAlongTheRingIsOneWayThere() {
+        val half = Road(ring.points.subList(0, 5) + p(-200.0, 0.0))
+        val rest = Road(ring.points.subList(4, 9))
+        val roads = Roundabouts.direct(listOf(arms[0], arms[1], arms[3], half, rest)).roads
+        fun near(r: Road) = r.points.all { Geo.distance(it.lat, it.lon, 45.0, 9.0) < 21 }
+        assertTrue(roads.filter(::near).all { it.oneway == 1 })
+        assertEquals(0, roads.single { r -> r.points.any { it == half.points.last() } }.oneway)
+    }
+
     @Test
     fun routeIsRoundInsideARoundabout() {
         val path = listOf(p(0.0, -200.0), p(0.0, -20.0)) + ring.points.subList(7, 8) + ring.points.subList(0, 3) + p(0.0, 200.0)

@@ -73,15 +73,16 @@ class MapTest {
                 assertEquals(0, layers.getJSONObject(ids.indexOf(MapStyle.VEIL_LAYER)).getJSONObject("paint").getInt("background-opacity"))
             }
             // Vista inclinata: niente bordi scuri delle strade, percorso con sfumatura.
-            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie-bordo"))
+            assertEquals(!tilt, ids.contains("vie-bordo"))
             if (tilt) assertTrue(layers.getJSONObject(ids.indexOf("percorso")).getJSONObject("paint").has("line-gradient"))
             // Vista inclinata: blocchi in rilievo a qualunque dettaglio, se i palazzi sono accesi; mai nella vista dall'alto.
             assertEquals(tilt && buildings, ids.contains("edifici-3d"))
             if (ids.contains("edifici-3d")) assertTrue(ids.indexOf("edifici-3d") > ids.indexOf("autostrade"))
             assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
-            assertEquals(MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie"))
+            assertTrue(ids.contains("vie"))
+            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("servizio"))
             assertTrue(ids.contains("principali"))
-            assertEquals(MapStyle.Option.BRIDGES in opts && MapStyle.Option.MINOR_ROADS in opts, ids.contains("vie-ponte"))
+            assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
             // Le scritte hanno bisogno dei caratteri (glyphs).
@@ -93,13 +94,29 @@ class MapTest {
     }
 
     @Test
+    fun turnArrowIsReadableOnEveryRouteColor() {
+        val white = 0xFFFFFFFF.toInt()
+        assertEquals(listOf("Neon", "Nebbia"), RadarStyle.ALL.filter { MapStyle.inkOn(it.route) != white }.map { it.name })
+    }
+
+    /** I nomi non devono poter passare tra un'icona e l'altra lungo il bordo della mappa rotonda. */
+    @Test
+    fun theBorderOfTheRoundMapHasNoGaps() {
+        val at = MapStyle.borderOffsets(0f, -75f, 192f)
+        for ((a, b) in at.zip(at.drop(1) + at.first())) {
+            assertTrue(Math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()) <= MapStyle.EMPTY_DP)
+            assertTrue(Math.hypot(a.first.toDouble(), a.second + 75.0) > 192)
+        }
+    }
+
+    @Test
     fun optionsSavedByOlderVersionsKeepNewOnesAtTheirDefault() {
         val o = MapStyle.Option.values().associateBy { it.name }
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "MINOR_ROADS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "MINOR_ROADS"), MapStyle.Option.load("", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
@@ -246,7 +263,7 @@ class MapTest {
         val vl = tj.getJSONArray("vector_layers")
         val available = (0 until vl.length()).map { vl.getJSONObject(it).getString("id") }.toSet()
         println("Livelli disponibili: $available")
-        val style = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.MAX, MapStyle.Option.values().toSet()))
+        val style = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.MED, MapStyle.Option.values().toSet()))
             .getJSONArray("layers")
         // I campi usati dalle opzioni devono esistere nei dati.
         val fields = (0 until vl.length()).associate {
@@ -287,7 +304,7 @@ class MapTest {
         }
 
         // Caratteri per i nomi delle vie (dettaglio massimo).
-        val glyphs = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.MAX, setOf(MapStyle.Option.NAMES))).getString("glyphs")
+        val glyphs = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.MED, setOf(MapStyle.Option.NAMES))).getString("glyphs")
             .replace("{fontstack}", "Noto%20Sans%20Regular").replace("{range}", "0-255")
         val (gc, g) = get(glyphs)
         println("Caratteri $glyphs: HTTP $gc, ${g.size} byte")

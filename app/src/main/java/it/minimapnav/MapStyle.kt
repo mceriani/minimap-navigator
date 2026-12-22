@@ -14,7 +14,8 @@ object MapStyle {
 
     const val SOURCE = "ofm"
 
-    private val STREETS = listOf("minor", "service")
+    private val STREETS = listOf("minor")
+    private val SERVICE = listOf("service")
     private val MAINS = listOf("primary", "secondary", "tertiary")
     private val HIGHWAYS = listOf("motorway", "trunk")
 
@@ -31,14 +32,15 @@ object MapStyle {
     private const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
     /** Livelli di dettaglio della mappa, scelti dall'utente con il tasto "Dettaglio". */
-    enum class Detail(val label: String) { MIN("Minimo"), MED("Medio"), MAX("Massimo") }
+    enum class Detail(val label: String) { MIN("Minimo"), MED("Completo") }
 
     /** Aggiunte alla mappa che si accendono e spengono dal pannello "Opzioni mappa". */
     enum class Option(val label: String, val defaultOn: Boolean) {
         FOCUS("Percorso in risalto", false),
         BUILDINGS("Palazzi", true),
         HEIGHTS("Altezza dei palazzi", true),
-        MINOR_ROADS("Strade secondarie", true),
+        /** Solo stradine di servizio, private e dei parcheggi: le vie normali ci sono sempre. */
+        MINOR_ROADS("Strade secondarie", false),
         ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
         LIGHTS("Semafori", true),
@@ -113,12 +115,12 @@ object MapStyle {
             }
         }
 
-        val streets = if (detail == Detail.MAX) STREETS else listOf("minor")
         val groups = listOf(
-            Triple("vie", streets, s.street) to floatArrayOf(1.5f, 7f),
+            Triple("servizio", SERVICE, blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
+            Triple("vie", STREETS, s.street) to floatArrayOf(1.5f, 7f),
             Triple("principali", MAINS, s.main) to floatArrayOf(2.5f, 10f),
             Triple("autostrade", HIGHWAYS, s.highway) to floatArrayOf(3.5f, 13f),
-        ).filter { (g, _) -> g.first != "vie" || Option.MINOR_ROADS in options }
+        ).filter { (g, _) -> g.first != "servizio" || (Option.MINOR_ROADS in options && !tilted) }
         // Prima tutti i bordi scuri, poi le strade sopra: così gli incroci restano puliti.
         // Nella vista inclinata niente bordi: strade e isolati si toccano morbidi, come in GTA 6.
         val bridges = Option.BRIDGES in options
@@ -161,8 +163,6 @@ object MapStyle {
             // disegnate sulla strada e non icone, perché le icone a volte MapLibre le conta ma non le disegna.
             layers.put(JSONObject().put("id", "sensi-unici").put("type", "fill").put("source", ARROW_SOURCE)
                 .put("minzoom", ARROW_MIN_ZOOM)
-                // Senza le strade secondarie le loro frecce resterebbero in mezzo al niente.
-                .apply { if (Option.MINOR_ROADS !in options) put("filter", inClass(HIGHWAYS + MAINS)) }
                 .put("paint", JSONObject().put("fill-opacity", 0.8)
                     .put("fill-color", JSONArray(listOf("match", JSONArray(listOf("get", "class")),
                         JSONArray(HIGHWAYS), hex(arrowColor(s.highway)), JSONArray(MAINS), hex(arrowColor(s.main)),
@@ -340,8 +340,18 @@ object MapStyle {
         return centres(top, bottom).flatMap { y -> centres(left, right).map { it to y } }
     }
 
-    /** Spazio libero attorno a ogni parcheggio, in dp. */
-    private const val PARKING_ROOM_DP = 60
+    /**
+     * Icone invisibili anche lungo il bordo della vista tonda, che ha il centro in ([cx], [cy]) rispetto all'auto e raggio [r]: un
+     * nome che il cerchio taglierebbe a metà non si scrive.
+     */
+    fun borderOffsets(cx: Float, cy: Float, r: Float): List<Pair<Float, Float>> {
+        val at = r + EMPTY_DP * 0.3f
+        val n = Math.ceil(2 * Math.PI * at / (EMPTY_DP * 0.9)).toInt()
+        return List(n) { k -> (2 * Math.PI * k / n).let { cx + at * Math.cos(it).toFloat() to cy + at * Math.sin(it).toFloat() } }
+    }
+
+    /** Spazio libero attorno a ogni parcheggio, in dp: nelle zone commerciali con meno ne restano sei insieme. */
+    private const val PARKING_ROOM_DP = 110
 
     const val VEIL_LAYER = "velo"
     const val VEIL_COLOR = 0xFF05070A.toInt()
@@ -422,6 +432,13 @@ object MapStyle {
         return if (light > 100) 0xFF22262C.toInt() else 0xFFC8CED6.toInt()
     }
 
+    /** Colore della freccia della svolta sul quadrato del colore del percorso: bianca, o scura se il percorso è giallo. */
+    fun inkOn(c: Int): Int {
+        fun part(shift: Int) = ((c shr shift and 255) / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+        val luminance = 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        return if (luminance > 0.4) 0xFF15181D.toInt() else 0xFFFFFFFF.toInt()
+    }
+
     fun needsGlyphs(options: Set<Option>) =
         options.any { it == Option.NAMES || it == Option.SHIELDS }
 
@@ -430,6 +447,7 @@ object MapStyle {
         .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "percorso")), onRoute)))
 
     private fun RadarStyle.colorFor(group: String) = when (group) {
+        "servizio" -> blend(land, street, 0.65f)
         "vie" -> street
         "principali" -> main
         else -> highway

@@ -76,6 +76,9 @@ class HudView(context: Context) : View(context) {
         return Triple(w / 2f, usableTop + usableH * 0.46f, r)
     }
 
+    /** Il bordo della vista tonda (centro e raggio), o null a tutto schermo. */
+    fun border(w: Float, h: Float): Triple<Float, Float, Float>? = if (round) circle(w, h) else null
+
     /** Dove sta l'auto sullo schermo: la mappa viene centrata su questo punto. */
     fun carPoint(w: Float, h: Float): PointF =
         if (round) {
@@ -118,7 +121,7 @@ class HudView(context: Context) : View(context) {
     /** true mentre la simulazione di viaggio è in corso (cambia la scritta del tasto). */
     var demoRunning = false
     /** Nome del livello di dettaglio attuale, scritto sul tasto. */
-    var detailLabel = "Medio"
+    var detailLabel = MapStyle.Detail.MED.label
 
     /** Opzioni accese, per le spunte del pannello. */
     var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
@@ -336,7 +339,7 @@ class HudView(context: Context) : View(context) {
         return text.measureText(s).also { text.typeface = bold }
     }
 
-    /** "12,4 km" -> "12,4" e "km". "Ora" non ha unità. */
+    /** "12,4 km" -> "12,4" e "km", "2ª uscita" -> "2ª" e "uscita". "Ora" non ha unità. */
     private fun splitUnit(s: String): Pair<String, String> =
         if (' ' in s && s[0].isDigit()) s.substringBefore(' ') to s.substringAfter(' ') else s to ""
 
@@ -363,7 +366,7 @@ class HudView(context: Context) : View(context) {
     private fun dialManeuver(canvas: Canvas, m: Maneuver) {
         val side = 58f
         val cy = 48f
-        val (value, unit) = splitUnit(if (m.turn == Turn.STRAIGHT) "Prosegui" else Guidance.turnLabel(m.distanceM))
+        val (value, unit) = splitUnit(Guidance.headline(m))
         // Così in alto il cerchio è stretto: i metri ci stanno sempre, una parola lunga ("Prosegui") va scritta più piccola.
         var size = 48f
         while (size > 30f && side + size * 0.26f + widthOf(value, size, bold) + size * 0.3f > Geo.dialWidthAt(cy - side / 2 - 6) - 28) size -= 1f
@@ -375,7 +378,7 @@ class HudView(context: Context) : View(context) {
         dialBox(canvas, x - 6, cy - side / 2 - 6, w + size * 0.3f + 6, side + 12, side * 0.34f)
         fill.color = style.route
         canvas.drawRoundRect(x, cy - side / 2, x + side, cy + side / 2, side * 0.24f, side * 0.24f, fill)
-        maneuverIcon(canvas, m, x + side / 2, cy, side * 0.8f)
+        maneuverIcon(canvas, m, x + side / 2, cy, side * 0.8f, MapStyle.inkOn(style.route))
         x += side + size * 0.26f
         text.textAlign = Paint.Align.LEFT
         dialText(canvas, value, x, cy + size * 0.36f, size, bold)
@@ -385,7 +388,7 @@ class HudView(context: Context) : View(context) {
         val street = when {
             m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> streetName
-            m.turn == Turn.ROUNDABOUT -> exitAndStreet(m)
+            m.turn == Turn.ROUNDABOUT && !m.inside -> exitAndStreet(m)
             else -> maneuverStreet
         }
         // Una strada può non avere né nome né sigla: allora la riga non c'è, e la svolta dopo sale al suo posto.
@@ -507,12 +510,11 @@ class HudView(context: Context) : View(context) {
         val textLeft = pad + side + 14 * dp          // dal bordo sinistro del riquadro
         val textRight = 16 * dp
         val maxW = w - 24 * dp - textLeft - textRight
-        // Dritto senza svolte in vista: niente metri, perché la linea si sta ancora allungando e cambierebbero.
-        val distance = if (m.turn == Turn.STRAIGHT) "Prosegui" else Guidance.turnLabel(m.distanceM)
+        val distance = Guidance.headline(m)
         val line = when {
             m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> if (streetName.isNotEmpty()) "su $streetName" else "dritto"
-            m.turn == Turn.ROUNDABOUT -> exitAndStreet(m)
+            m.turn == Turn.ROUNDABOUT && !m.inside -> exitAndStreet(m)
             maneuverStreet.isNotEmpty() -> maneuverStreet
             else -> Guidance.words(m.turn)
         }
@@ -539,7 +541,7 @@ class HudView(context: Context) : View(context) {
         val sq = RectF(r.left + pad, r.top + pad, r.left + pad + side, main - pad)
         fill.color = style.route
         canvas.drawRoundRect(sq, 13.5f * dp, 13.5f * dp, fill)
-        maneuverIcon(canvas, m, sq.centerX(), sq.centerY(), 49 * dp)
+        maneuverIcon(canvas, m, sq.centerX(), sq.centerY(), 49 * dp, MapStyle.inkOn(style.route))
 
         val x = r.left + textLeft
         text.textAlign = Paint.Align.LEFT
@@ -609,26 +611,27 @@ class HudView(context: Context) : View(context) {
     }
 
     /** "2ª uscita · Via Roma", o solo l'uscita se la strada non ha un nome. */
-    private fun exitAndStreet(m: Maneuver) = "${m.exit}ª uscita" + if (maneuverStreet.isEmpty()) "" else " · $maneuverStreet"
+    private fun exitAndStreet(m: Maneuver) = Guidance.exitLabel(m) + if (maneuverStreet.isEmpty()) "" else " · $maneuverStreet"
 
-    private fun maneuverIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, size: Float) =
-        if (m.turn == Turn.ROUNDABOUT) ringIcon(canvas, m, cx, cy, size * 1.25f) else centredTurnIcon(canvas, m.turn, cx, cy, size)
+    /** La freccia della manovra, di colore [ink]: bianca sulle etichette scure, scura sui percorsi chiari. */
+    private fun maneuverIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, size: Float, ink: Int = Color.WHITE) =
+        if (m.turn == Turn.ROUNDABOUT) ringIcon(canvas, m, cx, cy, size * 1.25f, ink) else centredTurnIcon(canvas, m.turn, cx, cy, size, ink)
 
     /** Rotonda vista arrivando dal basso: l'anello con le altre uscite in chiaro, e la freccia che gira fino alla sua. */
-    private fun ringIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, s: Float) {
+    private fun ringIcon(canvas: Canvas, m: Maneuver, cx: Float, cy: Float, s: Float, ink: Int) {
         val r = s * 0.215f
         val y = cy + s * 0.05f
         fun px(a: Double, l: Float) = cx + (Math.sin(Math.toRadians(a)) * l).toFloat()
         fun py(a: Double, l: Float) = y - (Math.cos(Math.toRadians(a)) * l).toFloat()
         // Un'uscita quasi attaccata all'entrata coprirebbe il gambo: si disegna un po' più in là.
         val out = m.degrees.coerceIn(-140.0, 140.0)
-        stroke.color = Color.argb(115, 255, 255, 255)
+        stroke.color = Color.argb(115, Color.red(ink), Color.green(ink), Color.blue(ink))
         stroke.strokeWidth = s * 0.07f
         stroke.strokeCap = Paint.Cap.BUTT
         canvas.drawCircle(cx, y, r, stroke)
         // Più di cinque trattini sarebbero una raggiera.
         for (a in m.others.filter { Math.abs(it) < 150 && Math.abs(it - out) > 35 }.take(5)) canvas.drawLine(px(a, r), py(a, r), px(a, s * 0.36f), py(a, s * 0.36f), stroke)
-        stroke.color = Color.WHITE
+        stroke.color = ink
         stroke.strokeWidth = s * 0.115f
         stroke.strokeCap = Paint.Cap.ROUND
         arrow.reset()
@@ -647,15 +650,15 @@ class HudView(context: Context) : View(context) {
         arrow.lineTo(s * 0.16f, s * 0.04f)
         arrow.lineTo(-s * 0.16f, s * 0.04f)
         arrow.close()
-        fill.color = Color.WHITE
+        fill.color = ink
         canvas.drawPath(arrow, fill)
         canvas.restore()
     }
 
     /** Come [turnIcon], ma centrata sul suo ingombro vero: senza, le svolte finiscono in basso e di lato nel quadrato. */
-    private fun centredTurnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float) {
+    private fun centredTurnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float, ink: Int) {
         val (dx, dy) = Guidance.arrowOffset(t)
-        turnIcon(canvas, t, cx - dx * size, cy - dy * size, size)
+        turnIcon(canvas, t, cx - dx * size, cy - dy * size, size, ink)
     }
 
     /** Barra in basso: velocità a sinistra, arrivo al centro, menu a destra; linea verde = viaggio fatto. */
@@ -777,7 +780,7 @@ class HudView(context: Context) : View(context) {
      * Freccia della manovra dentro un quadrato di lato [size] centrato in (cx, cy): gambo dal basso
      * e punta nella direzione della svolta. Per l'arrivo una bandierina a scacchi.
      */
-    private fun turnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float) {
+    private fun turnIcon(canvas: Canvas, t: Turn, cx: Float, cy: Float, size: Float, ink: Int) {
         if (t == Turn.ARRIVE) {
             // Centrata sul suo ingombro (asta e bandiera) e senza ombra: qui non è appoggiata sulla strada.
             val u = size / 50f
@@ -794,7 +797,7 @@ class HudView(context: Context) : View(context) {
         val len = size * (if (t == Turn.STRAIGHT) 0.24f else 0.30f)
         val ex = (kx + Math.sin(a) * len).toFloat()
         val ey = (ky - Math.cos(a) * len).toFloat()
-        stroke.color = Color.WHITE
+        stroke.color = ink
         stroke.strokeWidth = size * 0.13f
         arrow.reset()
         arrow.moveTo(bx, by)
@@ -813,7 +816,7 @@ class HudView(context: Context) : View(context) {
         arrow.lineTo(ex - ux * hl * 0.25f - uy * hw, ey - uy * hl * 0.25f + ux * hw)
         arrow.lineTo(ex - ux * hl * 0.25f + uy * hw, ey - uy * hl * 0.25f - ux * hw)
         arrow.close()
-        fill.color = Color.WHITE
+        fill.color = ink
         canvas.drawPath(arrow, fill)
     }
 

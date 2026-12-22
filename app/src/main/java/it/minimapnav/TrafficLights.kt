@@ -73,7 +73,7 @@ class TrafficLights(private val data: ByteArray) {
         private const val SAME_M = 45.0
         /** Quanto prima della svolta può stare il suo semaforo, e quanto dopo. */
         private const val BEFORE_TURN_M = 45.0
-        private const val AFTER_TURN_M = 12.0
+        const val AFTER_TURN_M = 12.0
 
         /** Dove si incontrano i semafori lungo [path], in metri dall'inizio: uno per incrocio. */
         fun along(path: List<LL>, lights: List<LL>): List<Double> {

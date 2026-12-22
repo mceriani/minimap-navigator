@@ -69,6 +69,19 @@ class TripTest {
         for (q in inside) assertEquals(20.0, Geo.distance(q.lat, q.lon, 45.0, 9.0), 1.6)
     }
 
+    /** In provincia quasi tutte le rotonde nei dati sono a doppio senso: senza questo sarebbero due svolte, anche contromano. */
+    @Test
+    fun roundaboutWithoutItsDirectionIsStillARoundabout() {
+        val roads = Roundabouts.direct(arms + Road(ring.points)).roads
+        assertEquals(1, Roundabouts.find(roads).size)
+        val onRing = roads.filter { r -> r.points.all { Geo.distance(it.lat, it.lon, 45.0, 9.0) < 21 } }
+        assertTrue(onRing.size > 1 && onRing.all { it.oneway == 1 })
+        // Disegnata al contrario si gira comunque a sinistra; un isolato quadrato a doppio senso resta com'è.
+        val back = Roundabouts.direct(arms + Road(ring.points.reversed())).roads.filter { r -> r.points.all { Geo.distance(it.lat, it.lon, 45.0, 9.0) < 21 } }
+        assertTrue(back.all { it.oneway == -1 })
+        assertTrue(Roundabouts.direct(listOf(road(0.0 to 0.0, 60.0 to 0.0, 60.0 to 60.0, 0.0 to 60.0, 0.0 to 0.0))).roads.all { it.oneway == 0 })
+    }
+
     @Test
     fun aBlockOfOneWayStreetsIsNotARoundabout() {
         assertTrue(Roundabouts.find(listOf(road(0.0 to 0.0, 60.0 to 0.0, 60.0 to 60.0, 0.0 to 60.0, 0.0 to 0.0, oneway = 1))).isEmpty())

@@ -338,7 +338,7 @@ object MapStyle {
     }
 
     /** Spazio libero attorno a ogni parcheggio, in dp. */
-    private const val PARKING_ROOM_DP = 45
+    private const val PARKING_ROOM_DP = 60
 
     const val VEIL_LAYER = "velo"
     const val VEIL_COLOR = 0xFF05070A.toInt()

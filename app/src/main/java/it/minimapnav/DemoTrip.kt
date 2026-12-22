@@ -20,7 +20,10 @@ class DemoTrip private constructor(
     /** I semafori lungo la linea, in metri dall'inizio. */
     val lights: List<Double> = TrafficLights.along(path, path.filterIndexed { i, _ -> i % 10 == 0 }.plus(path.takeLast(1))
         .fold(ArrayList<LL>()) { l, p -> if (l.none { Geo.distance(it.lat, it.lon, p.lat, p.lon) < 500 }) l.add(p); l }
-        .flatMap { lightsNear(it, 1200.0) }.distinct())
+        .flatMap { lightsNear(it, 1200.0) }.distinct()).filter { it <= tripM + TrafficLights.AFTER_TURN_M }
+
+    /** Quelli ancora da incontrare: il semaforo appena passato vale finché non è alle spalle dell'auto. */
+    fun lightsAhead(done: Double): List<Double> = lights.filter { it > done - LIGHT_PASSED_M }
 
     /** Le manovre, con le distanze dall'inizio. Finché la linea è più corta del viaggio la sua fine non è l'arrivo. */
     val plan: List<Maneuver> = Guidance.plan(DemoRoute.cut(path, tripM), shaped.rings.filter { it.toM < tripM }, names, length < tripM)
@@ -28,19 +31,21 @@ class DemoTrip private constructor(
         .map { m -> if (m.street.isEmpty()) m.copy(street = before.firstOrNull { it.at == m.at }?.street.orEmpty()) else m }
 
     /** Allungato di [addM] metri con le strade caricate adesso. */
-    fun extended(roads: List<Road>, names: List<NamedLine>, addM: Double): DemoTrip {
-        val found = Roundabouts.find(roads)
+    fun extended(map: Directed, names: List<NamedLine>, addM: Double): DemoTrip {
+        val found = map.rings
         // Le rotonde già passate restano, altrimenti la linea fatta fin lì cambierebbe lunghezza.
         val known = rings.filter { old -> found.none { Roundabouts.onRing(old.points[0], it) } }
-        return DemoTrip(raw + DemoRoute.extend(roads, raw, addM), known + found, names, tripM, lightsNear, plan)
+        return DemoTrip(raw + DemoRoute.extend(map.roads, raw, addM), known + found, names, tripM, lightsNear, plan)
     }
 
     /** Le strade sono finite: il viaggio arriva dove arriva la linea. */
     fun endingHere() = DemoTrip(raw, rings, names, length, lightsNear, plan)
 
     companion object {
+        private const val LIGHT_PASSED_M = 15.0
+
         /** [lightsNear] dà i semafori entro una distanza da un punto. */
-        fun of(raw: List<LL>, roads: List<Road>, names: List<NamedLine>, tripM: Double, lightsNear: (LL, Double) -> List<LL> = { _, _ -> emptyList() }) =
-            DemoTrip(raw, Roundabouts.find(roads), names, tripM, lightsNear, emptyList())
+        fun of(raw: List<LL>, map: Directed, names: List<NamedLine>, tripM: Double, lightsNear: (LL, Double) -> List<LL> = { _, _ -> emptyList() }) =
+            DemoTrip(raw, map.rings, names, tripM, lightsNear, emptyList())
     }
 }

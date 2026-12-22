@@ -20,6 +20,9 @@ class Ring(val points: List<LL>, val exits: List<Double>) {
  */
 class RingPass(val fromM: Double, val toM: Double, val exit: Int, val degrees: Double = 0.0, val others: List<Double> = emptyList())
 
+/** Le strade con le rotonde rimesse a senso unico, e le rotonde. */
+class Directed(val roads: List<Road>, val rings: List<Ring>)
+
 /** Il percorso con le rotonde arrotondate, e dove sono. */
 class Shaped(val path: List<LL>, val rings: List<RingPass>)
 
@@ -34,7 +37,11 @@ object Roundabouts {
     private const val MIN_ROUND = 0.85
     /** Quanto può distare un pezzo dal suo seguito: al bordo dei riquadri di mappa i pezzi non hanno punti in comune. */
     private const val JOIN_M = 1.0
+    /** Un anello con più di così a doppio senso deve essere tondo davvero: 0,90 è un esagono. */
     private const val MAX_BOTH_WAYS_M = 25.0
+    private const val MIN_ROUND_BOTH_WAYS = 0.90
+    /** Quanto deve girare un pezzo a doppio senso per provare se fa parte di un anello. */
+    private const val MIN_BEND = 0.35
     private const val MAX_STEPS = 40
     /** Ogni quanti metri mettere un punto sulla curva. */
     private const val STEP_M = 1.5
@@ -43,20 +50,60 @@ object Roundabouts {
     private const val SAME_EXIT_M = 6.0
 
     fun find(roads: List<Road>): List<Ring> {
-        val (oneWay, both) = DemoRoute.splitAtCrossings(roads).partition { it.oneway != 0 }
-        val directed = oneWay.map { if (it.oneway > 0) it.points else it.points.reversed() }.filter { DemoRoute.length(it) in 0.5..MAX_M }
-        // Ogni tanto un pezzetto dell'anello è segnato a doppio senso: vale anche quello, purché sia corto.
-        val short = both.map { it.points }.filter { DemoRoute.length(it) in 0.5..MAX_BOTH_WAYS_M }
-        val pieces = directed + short + short.map { it.reversed() }
+        val (oneWay, both) = DemoRoute.splitAtCrossings(roads).filter { DemoRoute.length(it.points) in 0.5..MAX_M }.partition { it.oneway != 0 }
+        val directed = oneWay.map { if (it.oneway > 0) it.points else it.points.reversed() }
+        // Molte rotonde nei dati sono segnate a doppio senso, intere o a pezzi: che si giri a sinistra è sottinteso.
+        val twoWay = both.map { it.points }.flatMap { listOf(it, it.reversed()) }
+        val pieces = directed + twoWay
         val index = Index(pieces)
         val out = ArrayList<Ring>()
-        for (first in directed) {
+        for (first in directed + twoWay.filter { turned(it) < -MIN_BEND }) {
             if (out.any { onRing(first[0], it) && onRing(first.last(), it) }) continue
             val loop = follow(first, pieces, index) ?: continue
-            if (roundness(loop) < MIN_ROUND) continue
+            val round = roundness(loop)
+            if (round < MIN_ROUND) continue
+            if (round < MIN_ROUND_BOTH_WAYS && both.filter { on(it.points, loop, box(loop)) }.sumOf { DemoRoute.length(it.points) } > MAX_BOTH_WAYS_M) continue
             out.add(Ring(loop, exits(loop, roads)))
         }
         return out
+    }
+
+    /**
+     * Le stesse strade, divise agli incroci, con le rotonde segnate a doppio senso rimesse a senso unico: altrimenti il
+     * percorso potrebbe girarci al contrario.
+     */
+    fun direct(roads: List<Road>): Directed {
+        val rings = find(roads)
+        val boxes = rings.map { box(it.points) }
+        return Directed(DemoRoute.splitAtCrossings(roads).map { r ->
+            val ring = if (r.oneway != 0) null else rings.indices.firstOrNull { on(r.points, rings[it].points, boxes[it]) }?.let { rings[it] }
+            if (ring == null) r else {
+                val from = along(r.points[0], ring.points).first
+                val step = along(r.points[1], ring.points).first - from
+                val ahead = (step + ring.length) % ring.length < ring.length / 2
+                Road(r.points, if (ahead) 1 else -1, r.cls)
+            }
+        }, rings)
+    }
+
+    private fun on(l: List<LL>, loop: List<LL>, box: Box) = l.all { it in box } && l.all { along(it, loop).second < JOIN_M }
+
+    /** Il rettangolo che contiene un anello, con un margine di qualche metro: scarta in fretta le strade lontane. */
+    private class Box(val south: Double, val north: Double, val west: Double, val east: Double) {
+        operator fun contains(p: LL) = p.lat in south..north && p.lon in west..east
+    }
+
+    private fun box(l: List<LL>): Box {
+        val e = JOIN_M * 3 / 70_000.0
+        return Box(l.minOf { it.lat } - e, l.maxOf { it.lat } + e, l.minOf { it.lon } - e, l.maxOf { it.lon } + e)
+    }
+
+    /** Di quanto gira la linea dall'inizio alla fine: negativo a sinistra. */
+    private fun turned(l: List<LL>): Double {
+        var sum = 0.0
+        for (i in 1 until l.size - 1) sum += Geo.angleDiff(Geo.bearing(l[i].lat, l[i].lon, l[i + 1].lat, l[i + 1].lon),
+            Geo.bearing(l[i - 1].lat, l[i - 1].lon, l[i].lat, l[i].lon))
+        return sum
     }
 
     /** Prosegue da [first] tenendo sempre la sinistra finché torna al punto di partenza; null se non è un anello. */
@@ -81,7 +128,8 @@ object Roundabouts {
                 length += Geo.distance(a.lat, a.lon, b.lat, b.lon)
                 loop.add(b)
             }
-            if (length > MAX_M) return null
+            // Un anello non si allontana dalla partenza più del suo diametro.
+            if (length > MAX_M || Geo.distance(first[0].lat, first[0].lon, loop.last().lat, loop.last().lon) > MAX_M / PI) return null
         }
         return null
     }
@@ -130,12 +178,11 @@ object Roundabouts {
 
     /** Dove partono le strade in cui si può uscire. Le due metà di una strada divisa contano una volta: una entra soltanto. */
     private fun exits(loop: List<LL>, roads: List<Road>): List<Double> {
-        val c = loop[0]
+        val box = box(loop)
         val found = ArrayList<Double>()
         for (r in roads) {
-            if (r.points.none { Geo.distance(c.lat, c.lon, it.lat, it.lon) < MAX_M }) continue
             for ((i, p) in r.points.withIndex()) {
-                if (Geo.distance(c.lat, c.lon, p.lat, p.lon) > MAX_M) continue
+                if (p !in box) continue
                 val (m, d) = along(p, loop)
                 if (d > JOIN_M) continue
                 val leaves = listOf(i + 1 to r.forward, i - 1 to r.backward).any { (n, allowed) ->
@@ -240,7 +287,7 @@ object Roundabouts {
         return out
     }
 
-    /** I pezzi per zona (quadretti di circa 100 m), per trovare in fretta quelli che passano da un punto. */
+    /** I pezzi per zona (quadretti di circa 30 m), per trovare in fretta quelli che passano da un punto. */
     private class Index(pieces: List<List<LL>>) {
         private val cells = HashMap<Pair<Int, Int>, LinkedHashSet<Int>>()
         private fun cell(p: LL) = Math.floor(p.lat / STEP).toInt() to Math.floor(p.lon / STEP).toInt()
@@ -261,6 +308,6 @@ object Roundabouts {
             return out
         }
 
-        private companion object { const val STEP = 0.001 }
+        private companion object { const val STEP = 0.0003 }
     }
 }

@@ -438,6 +438,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var lightsBusy = false
     private var lightsStyle: Style? = null
     private var lightsTrip: DemoTrip? = null
+    private var lightsLeft = 0
     private var lightsAround = LL(0.0, 0.0)
     private var lightsZoom = 0.0
 
@@ -450,13 +451,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (MapStyle.Option.LIGHTS !in options || !hasFix || lightsBusy || zoom == 0.0) return
         val here = LL(lat, lon)
         val trip = demo?.current()
-        if (lightsStyle === style && lightsTrip === trip && abs(zoom - lightsZoom) < 0.15 &&
+        val ahead = demo?.lightsAhead().orEmpty()
+        if (lightsStyle === style && lightsTrip === trip && ahead.size == lightsLeft && abs(zoom - lightsZoom) < 0.15 &&
             Geo.distance(lat, lon, lightsAround.lat, lightsAround.lon) < LIGHTS_EVERY_M) return
         lightsBusy = true
         val z = zoom
         val aside = LIGHT_ASIDE_DP * Geo.metersPerDp(z, lat)
         arrowSearch.execute {
-            val icons = TrafficLights.icons(trafficLights.near(here, LIGHTS_M), trip?.path.orEmpty(), trip?.lights.orEmpty(), aside)
+            val icons = TrafficLights.icons(trafficLights.near(here, LIGHTS_M), trip?.path.orEmpty(), ahead, aside)
             val features = icons.map { i ->
                 Feature.fromGeometry(Point.fromLngLat(i.at.lon, i.at.lat)).apply { addBooleanProperty("percorso", i.onRoute) }
             }
@@ -467,7 +469,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 if (lightsStyle !== style || lightsTrip !== trip)
                     Log.i(TAG, "semafori: ${icons.count { it.onRoute }} sul percorso, ${icons.count { !it.onRoute }} altri vicini")
                 source.setGeoJson(FeatureCollection.fromFeatures(features))
-                lightsStyle = style; lightsTrip = trip; lightsAround = here; lightsZoom = z
+                lightsStyle = style; lightsTrip = trip; lightsLeft = ahead.size; lightsAround = here; lightsZoom = z
             }
         }
     }
@@ -1028,9 +1030,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val from = LL(lat, lon)
         val dir = heading
         routeSearch.execute {
-            val roads = roadsOf(features)
+            val directed = Roundabouts.direct(roadsOf(features))
             val tripM = intent.getFloatExtra("trip", 0f).toDouble().takeIf { it > 0 } ?: TRIP_DEFAULT_M
-            val trip = DemoTrip.of(DemoRoute.build(roads, from, dir), roads, namesOf(named), tripM, trafficLights::near)
+            val trip = DemoTrip.of(DemoRoute.build(directed.roads, from, dir), directed, namesOf(named), tripM, trafficLights::near)
             val path = trip.path
             val length = trip.length
             runOnUiThread {
@@ -1038,7 +1040,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 if (demoSearch !== search) return@runOnUiThread
                 demoSearch = null
                 if (path.size < 2 || length < 200) {
-                    Log.i(TAG, "simulazione non avviata: percorso di ${length.toInt()} m con ${roads.size} strade")
+                    Log.i(TAG, "simulazione non avviata: percorso di ${length.toInt()} m con ${directed.roads.size} strade")
                     if (!demoRequested) {
                         hud.demoRunning = false
                         hud.showBanner("Nessuna strada qui vicino")
@@ -1173,6 +1175,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
         fun current(): DemoTrip = trip
 
+        fun lightsAhead(): List<Double> = trip.lightsAhead(done)
+
         /** A quale semaforo si gira, contando da qui: 0 se la prossima manovra non è a un semaforo. */
         fun lightsToTurn(m: Maneuver): Int =
             if (m.turn == Turn.ARRIVE || m.turn == Turn.ROUNDABOUT) 0 else TrafficLights.countTo(trip.lights, done, done + m.distanceM)
@@ -1199,7 +1203,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val soFar = trip
             // La ricerca può durare qualche decina di millisecondi: fuori dal thread che disegna, così la mappa non scatta.
             routeSearch.execute {
-                val longer = soFar.extended(roadsOf(features), namesOf(named), 1500.0)
+                val longer = soFar.extended(Roundabouts.direct(roadsOf(features)), namesOf(named), 1500.0)
                 runOnUiThread {
                     searching = false
                     if (demo === this && longer.length - soFar.length >= 60) {

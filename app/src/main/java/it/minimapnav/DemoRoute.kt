@@ -24,6 +24,8 @@ object DemoRoute {
     private const val JOIN_M = 1.5
     private const val MAX_TURN = Math.PI * 0.55
     private const val MAX_GENERAL_TURN = Math.PI * 0.6
+    private const val STUB_M = 6.0
+    private const val MAX_STUB_TURN = Math.PI * 0.8
     /** Quante strade provare al massimo prima di accontentarsi del percorso più lungo trovato. */
     private const val MAX_TRIES = 600
     /** Metri di strada che devono esserci ancora oltre la fine del percorso, per non fermarsi in un vicolo cieco. */
@@ -128,11 +130,14 @@ object DemoRoute {
                 if (road.backward) options.add(index to (listOf(q) + l.subList(0, i).reversed()))
             }
         }
+        // Entrando in una rotonda il pezzo fino al prossimo punto può essere di pochi metri e puntare quasi all'indietro.
+        // A senso unico non è un'inversione.
+        fun stub(o: Pair<Int, List<LL>>) = roads[o.first].oneway != 0 && length(o.second) < STUB_M
         return options
             .filter { length(it.second) > 1.0 }
             .map { it to abs(Geo.angleDiff(startBearing(it.second), dir)) }
-            .filter { it.second < MAX_TURN }
-            .filter { o -> general == null || abs(Geo.angleDiff(startBearing(o.first.second), general)) < MAX_GENERAL_TURN }
+            .filter { it.second < if (stub(it.first)) MAX_STUB_TURN else MAX_TURN }
+            .filter { o -> general == null || stub(o.first) || abs(Geo.angleDiff(startBearing(o.first.second), general)) < MAX_GENERAL_TURN }
             .sortedBy { it.second }
             .map { it.first }
     }

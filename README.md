@@ -18,8 +18,13 @@ mappa e viaggio simulato.
 3. Ogni nuova versione si installa sopra la precedente. Fa eccezione la 0.2: prima va disinstallata, perché dalla
    versione dopo la firma dell'app è cambiata.
 
+## Licenza
+
+Il codice è distribuito con licenza [MIT](LICENSE). I dati delle mappe e le librerie hanno le loro licenze, elencate qui sotto.
+
 ## Dati
 
 © OpenFreeMap, © OpenMapTiles, strade © [OpenStreetMap](https://www.openstreetmap.org/copyright) e collaboratori (licenza ODbL).
 Le strade arrivano dalle tile vettoriali gratuite di [OpenFreeMap](https://openfreemap.org) (schema OpenMapTiles), disegnate con [MapLibre](https://maplibre.org).
 Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Licenze" del menu.
+Anche le strade usate nelle prove (`app/src/test/resources/strade-milano.txt.gz`) vengono da OpenStreetMap e restano sotto ODbL.

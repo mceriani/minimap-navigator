@@ -13,7 +13,7 @@ class DemoTrip private constructor(
     private val lightsNear: (LL, Double) -> List<LL>,
     private val before: List<Maneuver>,
 ) {
-    private val shaped = Roundabouts.shape(raw, rings)
+    private val shaped = Roundabouts.shape(DemoRoute.easeSteps(raw) { p -> rings.any { Roundabouts.onRing(p, it) } }, rings)
     val path: List<LL> = shaped.path
     val length = DemoRoute.length(path)
 

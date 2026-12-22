@@ -40,6 +40,35 @@ class TripTest {
     }
 
     @Test
+    fun aSmallStepBetweenTwoStreetsIsSmoothedOut() {
+        val path = listOf(p(0.0, 0.0), p(0.0, 100.0), p(4.0, 100.0), p(4.0, 200.0))
+        val eased = DemoRoute.easeSteps(path) { false }
+        val turns = eased.zipWithNext { a, b -> Geo.bearing(a.lat, a.lon, b.lat, b.lon) }.zipWithNext { a, b -> abs(Geo.angleDiff(b, a)) }
+        assertTrue("spigolo di ${Math.toDegrees(turns.max())} gradi", turns.max() < Math.toRadians(10.0))
+        assertTrue(worstOff(eased, listOf(Road(path))) < 2.6)
+        assertEquals(path.first(), eased.first())
+        assertEquals(path.last(), eased.last())
+        // Una svolta vera, anche doppia, e una rotonda non si toccano.
+        val turn = listOf(p(0.0, 0.0), p(0.0, 100.0), p(6.0, 100.0), p(100.0, 100.0))
+        assertEquals(turn, DemoRoute.easeSteps(turn) { false })
+        assertEquals(path, DemoRoute.easeSteps(path) { true })
+    }
+
+    /** Con le due metà di una strada divisa si entra e si esce sullo stesso lato: un quarto di giro, ma si va dritti. */
+    @Test
+    fun goingStraightThroughARoundaboutLooksStraight() {
+        val a = PI / 4
+        val into = road(8.0 to -200.0, 8.0 to -60.0, 20 * cos(a) to -20 * sin(a), oneway = 1)
+        val out = road(20 * cos(a) to 20 * sin(a), 8.0 to 60.0, 8.0 to 200.0, oneway = 1)
+        val roads = arms.filterIndexed { i, _ -> i == 2 } + ring + into + out
+        val rings = Roundabouts.find(roads)
+        val s = Roundabouts.shape(DemoRoute.build(roads, p(8.0, -200.0), 0.0), rings)
+        assertEquals(listOf(1), s.rings.map { it.exit })
+        assertEquals(0.0, s.rings[0].degrees, 20.0)
+        assertEquals(-90.0, s.rings[0].others.single(), 20.0)
+    }
+
+    @Test
     fun roundaboutIsOneManeuverWithItsExit() {
         val rings = Roundabouts.find(arms + ring)
         assertEquals(1, rings.size)

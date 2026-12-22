@@ -254,6 +254,71 @@ object DemoRoute {
         return s
     }
 
+    /** Un gradino è lungo al massimo così, e la strada prima e dopo va nella stessa direzione. */
+    private const val STEP_MAX_M = 8.0
+    private const val STEP_SAME_WAY = 0.35
+    private const val STEP_BEND = 0.5
+    /** Su quanti metri prima e dopo si addolcisce, provando dal più lungo, e quanto può allontanarsi dalla strada. */
+    private val STEP_EASE_M = listOf(20.0, 14.0, 9.0)
+    private const val STEP_AWAY_M = 2.6
+
+    /**
+     * Toglie i gradini: dove due vie si incontrano sfalsate di pochi metri il percorso farebbe destra e subito sinistra. Chi
+     * guida va dritto, e la linea ci passa con una curva appena accennata. [keep] = punti da non toccare (le rotonde).
+     */
+    fun easeSteps(path: List<LL>, keep: (LL) -> Boolean): List<LL> {
+        var out = path
+        var i = 1
+        while (i < out.size - 2) {
+            val a = out[i - 1]; val p = out[i]
+            val dir = Geo.bearing(a.lat, a.lon, p.lat, p.lon)
+            var j = i
+            var m = 0.0
+            var eased: Pair<List<LL>, Int>? = null
+            while (j + 2 < out.size && eased == null) {
+                m += Geo.distance(out[j].lat, out[j].lon, out[j + 1].lat, out[j + 1].lon)
+                if (m > STEP_MAX_M) break
+                j++
+                eased = ease(out, i, j, dir, keep)
+            }
+            if (eased == null) i++ else { out = eased.first; i = eased.second }
+        }
+        return out
+    }
+
+    /** Il percorso con il gradino tra i punti [i] e [j] addolcito e il punto da cui proseguire, o null se non è un gradino. */
+    private fun ease(path: List<LL>, i: Int, j: Int, dir: Double, keep: (LL) -> Boolean): Pair<List<LL>, Int>? {
+        val dirAfter = Geo.bearing(path[j].lat, path[j].lon, path[j + 1].lat, path[j + 1].lon)
+        val dirStep = Geo.bearing(path[i].lat, path[i].lon, path[j].lat, path[j].lon)
+        if (abs(Geo.angleDiff(dirAfter, dir)) > STEP_SAME_WAY || abs(Geo.angleDiff(dirStep, dir)) < STEP_BEND) return null
+        val from = length(path.subList(0, i + 1))
+        val to = from + length(path.subList(i, j + 1))
+        val total = length(path)
+        for (l in STEP_EASE_M) {
+            if (from - l < 0 || to + l > total) continue
+            val (p0, d0) = at(path, from - l)
+            val (p1, d1) = at(path, to + l)
+            val old = cut(remaining(path, from - l), to - from + 2 * l)
+            if (old.any(keep)) return null
+            val span = Geo.distance(p0.lat, p0.lon, p1.lat, p1.lon)
+            val k = Math.cos(Math.toRadians(p0.lat))
+            // Curva di Hermite: parte e arriva nella direzione della strada.
+            val curve = (0..12).map { n ->
+                val t = n / 12.0
+                val h1 = t * t * t - 2 * t * t + t
+                val h3 = t * t * t - t * t
+                val h2 = -2 * t * t * t + 3 * t * t
+                val north = (h1 * Math.cos(d0) + h3 * Math.cos(d1)) * span / 111_320.0
+                val east = (h1 * Math.sin(d0) + h3 * Math.sin(d1)) * span / 111_320.0 / k
+                LL(p0.lat + (p1.lat - p0.lat) * h2 + north, p0.lon + (p1.lon - p0.lon) * h2 + east)
+            }
+            if (curve.any { c -> old.zipWithNext().minOf { (a, b) -> project(c, a, b).second } > STEP_AWAY_M }) continue
+            val before = cut(path, from - l).dropLast(1)
+            return before + curve + remaining(path, to + l).drop(1) to before.size + curve.size - 1
+        }
+        return null
+    }
+
     /**
      * Direzione in cui girare la mappa a [d] metri: da poco dietro l'auto a poco davanti. Così la mappa comincia a girare
      * appena prima della curva, e non dà uno strattone dove due vie si incontrano sfalsate di pochi metri.

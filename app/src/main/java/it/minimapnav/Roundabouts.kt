@@ -6,12 +6,13 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 
-/**
- * L'anello di una rotonda: i punti nel verso di marcia (l'ultimo è uguale al primo) e dove partono le strade in uscita,
- * in metri lungo l'anello dal primo punto.
- */
-class Ring(val points: List<LL>, val exits: List<Double>) {
+/** Una strada in uscita: a quanti metri lungo l'anello dal primo punto, e verso dove va vista dal centro (radianti dal nord). */
+class RingExit(val m: Double, val bearing: Double)
+
+/** L'anello di una rotonda: i punti nel verso di marcia (l'ultimo è uguale al primo) e le strade in uscita. */
+class Ring(val points: List<LL>, val exits: List<RingExit>) {
     val length = DemoRoute.length(points)
+    val center = LL((points.minOf { it.lat } + points.maxOf { it.lat }) / 2, (points.minOf { it.lon } + points.maxOf { it.lon }) / 2)
 }
 
 /**
@@ -48,6 +49,8 @@ object Roundabouts {
     private const val MAX_BOW_M = 1.5
     /** Due strade più vicine di così lungo l'anello sono la stessa uscita. */
     private const val SAME_EXIT_M = 6.0
+    /** A quanti metri dall'anello guardare da che parte va una strada: più vicino le due metà divise ingannano. */
+    private const val ARM_M = 45.0
 
     fun find(roads: List<Road>): List<Ring> {
         val (oneWay, both) = DemoRoute.splitAtCrossings(roads).filter { DemoRoute.length(it.points) in 0.5..MAX_M }.partition { it.oneway != 0 }
@@ -177,27 +180,31 @@ object Roundabouts {
     fun onRing(p: LL, r: Ring) = along(p, r.points).second < JOIN_M
 
     /** Dove partono le strade in cui si può uscire. Le due metà di una strada divisa contano una volta: una entra soltanto. */
-    private fun exits(loop: List<LL>, roads: List<Road>): List<Double> {
+    private fun exits(loop: List<LL>, roads: List<Road>): List<RingExit> {
         val box = box(loop)
-        val found = ArrayList<Double>()
+        val center = Ring(loop, emptyList()).center
+        val found = ArrayList<RingExit>()
         for (r in roads) {
             for ((i, p) in r.points.withIndex()) {
                 if (p !in box) continue
                 val (m, d) = along(p, loop)
                 if (d > JOIN_M) continue
-                val leaves = listOf(i + 1 to r.forward, i - 1 to r.backward).any { (n, allowed) ->
-                    allowed && n in r.points.indices && r.points[n].let { q ->
+                val after = r.points.subList(i, r.points.size).takeIf { r.forward }
+                val before = r.points.subList(0, i + 1).takeIf { r.backward }?.reversed()
+                val out = listOfNotNull(after, before).firstOrNull { l ->
+                    l.size > 1 && l[1].let { q ->
                         val mid = LL((p.lat + q.lat) / 2, (p.lon + q.lon) / 2)
                         along(q, loop).second > JOIN_M || along(mid, loop).second > 3.0
-                    } && !inside(r.points[n], loop)
-                }
-                if (leaves) found.add(m)
+                    } && !inside(l[1], loop)
+                } ?: continue
+                val far = DemoRoute.at(out, ARM_M).first
+                found.add(RingExit(m, Geo.bearing(center.lat, center.lon, far.lat, far.lon)))
             }
         }
         val length = DemoRoute.length(loop)
-        val out = ArrayList<Double>()
-        for (m in found.sorted()) if (out.isEmpty() || m - out.last() > SAME_EXIT_M) out.add(m)
-        if (out.size > 1 && out.first() + length - out.last() < SAME_EXIT_M) out.removeAt(out.size - 1)
+        val out = ArrayList<RingExit>()
+        for (e in found.sortedBy { it.m }) if (out.isEmpty() || e.m - out.last().m > SAME_EXIT_M) out.add(e)
+        if (out.size > 1 && out.first().m + length - out.last().m < SAME_EXIT_M) out.removeAt(out.size - 1)
         return out
     }
 
@@ -216,12 +223,15 @@ object Roundabouts {
         val out = arrayListOf(path[0])
         val passes = ArrayList<RingPass>()
         var i = 0
+        /** Metri fatti fino al punto [i] sul percorso di partenza. */
+        var done = 0.0
         while (i < path.size - 1) {
             val ring = ringOf[i]
             var j = i
             while (ring != null && j + 1 < path.size && ringOf[j + 1] === ring) j++
             if (ring == null || j == i) {
                 out.add(path[i + 1])
+                done += Geo.distance(path[i].lat, path[i].lon, path[i + 1].lat, path[i + 1].lon)
                 i++
                 continue
             }
@@ -229,13 +239,19 @@ object Roundabouts {
             val inside = path.subList(i, j + 1)
             val m = DemoRoute.length(inside)
             val start = along(path[i], ring.points).first
-            fun fromStart(e: Double) = (e - start + ring.length) % ring.length
+            fun fromStart(e: RingExit) = (e.m - start + ring.length) % ring.length
             val exit = ring.exits.count { e -> fromStart(e).let { it > 2.0 && it < m - 2.0 } } + 1
-            // Si gira in senso antiorario partendo dal basso: a metà giro si esce dritti.
-            fun degrees(e: Double) = 180 - fromStart(e) / ring.length * 360
+            // Direzioni viste arrivando, misurate dal centro verso le strade e non lungo l'anello: con le strade divise si entra
+            // e si esce sullo stesso lato, e andando dritti si percorre solo un quarto di giro.
+            val enters = DemoRoute.at(path, (done - ARM_M).coerceAtLeast(0.0)).first
+            val leaves = DemoRoute.at(path, done + m + ARM_M).first
+            val c = ring.center
+            val dir = Geo.bearing(enters.lat, enters.lon, c.lat, c.lon)
+            fun degrees(b: Double) = Math.toDegrees(Geo.angleDiff(b, dir)).let { if (it > 150) it - 360 else it }
             out.addAll(curve(inside, ring).drop(1))
-            passes.add(RingPass(from, DemoRoute.length(out), exit, degrees(start + m),
-                ring.exits.filter { e -> fromStart(e).let { it > 2.0 && it < ring.length - 2.0 && abs(it - m) > 2.0 } }.map(::degrees)))
+            passes.add(RingPass(from, DemoRoute.length(out), exit, degrees(Geo.bearing(c.lat, c.lon, leaves.lat, leaves.lon)),
+                ring.exits.filter { e -> fromStart(e).let { it > 2.0 && it < ring.length - 2.0 && abs(it - m) > 2.0 } }.map { degrees(it.bearing) }))
+            done += m
             i = j
         }
         return Shaped(out, passes)

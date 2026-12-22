@@ -155,6 +155,24 @@ class TripTest {
         assertEquals(30.0, turned(listOf(p(0.0, 0.0), p(0.0, 200.0), p(100.0, 373.0))), 1.0)
     }
 
+    /** Nell'anello si piega a destra, a sinistra e di nuovo a destra: si rallenta una volta sola e si riparte uscendo. */
+    @Test
+    fun aRoundaboutSlowsTheCarOnlyOnce() {
+        val r = 14.0
+        val ring = (-60..60 step 10).map { Math.toRadians(it.toDouble()) }.map { p(r * Math.cos(it), 100 + r * Math.sin(it)) }
+        val path = listOf(p(0.0, 0.0), p(0.0, 80.0)) + ring + listOf(p(0.0, 120.0), p(0.0, 260.0))
+        val bends = DemoRoute.bends(path, 5.0).toList()
+        assertEquals(0.0, bends.first(), 0.01)
+        assertEquals(0.0, bends.last(), 0.01)
+        val slow = bends.indices.filter { bends[it] > 0.4 }
+        assertEquals((slow.first()..slow.last()).toList(), slow)
+        // Un angolo retto conta tutto, e solo lì intorno.
+        val corner = DemoRoute.bends(listOf(p(0.0, 0.0), p(0.0, 100.0), p(100.0, 100.0)), 5.0)
+        assertEquals(1.0, corner.max(), 0.01)
+        assertEquals(0.0, corner[(100 - 40) / 5], 0.01)
+        assertEquals(0.0, corner[(100 + 20) / 5], 0.01)
+    }
+
     @Test
     fun longStreetNamesKeepTheSurname() {
         assertEquals(listOf("Via Monsignor Giovanni Battista Montini", "Via Mons. Giovanni Battista Montini", "Via Mons. G. B. Montini"),

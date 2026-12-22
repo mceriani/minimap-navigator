@@ -80,7 +80,14 @@ class MapTest {
             if (ids.contains("edifici-3d")) assertTrue(ids.indexOf("edifici-3d") > ids.indexOf("autostrade"))
             assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
             assertTrue(ids.contains("vie"))
-            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("servizio"))
+            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("private"))
+            // Le stradine dove si abita non spariscono mai, nemmeno con "Minimo".
+            assertEquals(!tilt, ids.contains("stradine"))
+            // "Verde" spento toglie prati e parchi; acqua e strade restano a ogni dettaglio.
+            val green = MapStyle.Option.GREEN in opts && (d != MapStyle.Detail.MIN || tilt)
+            assertEquals(green, ids.contains("verde"))
+            assertEquals(green, ids.contains("parchi"))
+            assertTrue(ids.contains("acqua"))
             assertTrue(ids.contains("principali"))
             assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
@@ -115,8 +122,8 @@ class MapTest {
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))

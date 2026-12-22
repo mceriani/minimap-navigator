@@ -362,6 +362,25 @@ object DemoRoute {
         return out
     }
 
+    /** La curva si misura su questi metri, e si guarda da un po' prima a un po' dopo l'auto. */
+    private const val BEND_M = 20.0
+    private const val BEND_AROUND_M = 10.0
+
+    /**
+     * Quanto è stretta la curva più stretta attorno a ogni punto, ogni [step] metri: 0 dritto, 1 un angolo retto o di più. Non basta guardare
+     * il punto dove sta l'auto: nelle rotonde si piega a destra, poi a sinistra, poi a destra, e tra una piega e l'altra sembrerebbe dritto.
+     */
+    fun bends(path: List<LL>, step: Double): DoubleArray {
+        val dir = DoubleArray((length(path) / step).toInt() + 1) { at(path, it * step).second }
+        val span = (BEND_M / step).toInt()
+        val around = (BEND_AROUND_M / step).toInt()
+        fun bend(i: Int): Double {
+            val a = i.coerceIn(0, dir.size - 1)
+            return (abs(Geo.angleDiff(dir[(i + span).coerceIn(a, dir.size - 1)], dir[a])) / (Math.PI / 2)).coerceAtMost(1.0)
+        }
+        return DoubleArray(dir.size) { i -> (i - around..i + around).maxOf(::bend) }
+    }
+
     /** Punto e direzione a [d] metri dall'inizio del percorso. */
     fun at(path: List<LL>, d: Double): Pair<LL, Double> {
         var left = d

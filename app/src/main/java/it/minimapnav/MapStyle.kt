@@ -16,6 +16,17 @@ object MapStyle {
 
     private val STREETS = listOf("minor")
     private val SERVICE = listOf("service")
+
+    /**
+     * Le stradine che nei dati sono "di servizio" ma dove si passa e si abita: vicoli, vie senza nome tra le case, traverse. In paese sono
+     * tante (circa 210 km su 144 km² a nord ovest di Milano), perciò si disegnano sempre. [invert] dà tutte le altre: private, passi carrai,
+     * corsie dei parcheggi.
+     */
+    private fun localRoads(invert: Boolean): JSONArray {
+        fun not(key: String, v: String) = JSONArray(listOf("!=", JSONArray(listOf("get", key)), v))
+        val local = JSONArray(listOf("all", not("service", "driveway"), not("service", "parking_aisle"), not("access", "no")))
+        return JSONArray(listOf("all", inClass(SERVICE), if (invert) JSONArray(listOf("!", local)) else local))
+    }
     private val MAINS = listOf("primary", "secondary", "tertiary")
     private val HIGHWAYS = listOf("motorway", "trunk")
 
@@ -31,6 +42,9 @@ object MapStyle {
     const val ARROW_MIN_ZOOM = 15.0
     private const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
+    /** I due gruppi di stradine. Le loro "gallerie" sono passaggi sotto le case: sbiadite sembrerebbero strade interrotte. */
+    private val SMALL = setOf("private", "stradine")
+
     /** Livelli di dettaglio della mappa, scelti dall'utente con il tasto "Dettaglio". */
     enum class Detail(val label: String) { MIN("Minimo"), MED("Completo") }
 
@@ -39,8 +53,10 @@ object MapStyle {
         FOCUS("Percorso in risalto", false),
         BUILDINGS("Palazzi", true),
         HEIGHTS("Altezza dei palazzi", true),
-        /** Solo stradine di servizio, private e dei parcheggi: le vie normali ci sono sempre. */
-        MINOR_ROADS("Strade secondarie", false),
+        /** Prati, parchi, campi e boschi. Spento prendono il colore del terreno; l'acqua resta. */
+        GREEN("Verde", true),
+        /** Accessi privati, passi carrai e corsie dei parcheggi. Le stradine dove si abita ci sono sempre, vedi [localRoads]. */
+        MINOR_ROADS("Strade private e accessi", true),
         ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
         LIGHTS("Semafori", true),
@@ -105,8 +121,10 @@ object MapStyle {
 
         layers.put(fill("acqua", "water", s.water, null))
         if (detail != Detail.MIN) {
-            layers.put(fill("verde", "landcover", s.park, inClass(listOf("grass", "wood", "farmland"))))
-            layers.put(fill("parchi", "park", s.park, null))
+            if (Option.GREEN in options) {
+                layers.put(fill("verde", "landcover", s.park, inClass(listOf("grass", "wood", "farmland"))))
+                layers.put(fill("parchi", "park", s.park, null))
+            }
             if (!tilted && Option.BUILDINGS in options) {
                 if (Option.HEIGHTS in options) shadows(s).forEach { layers.put(it) }
                 val b = fill("edifici", "building", s.building, null).put("minzoom", 14)
@@ -116,16 +134,23 @@ object MapStyle {
         }
 
         val groups = listOf(
-            Triple("servizio", SERVICE, blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
-            Triple("vie", STREETS, s.street) to floatArrayOf(1.5f, 7f),
-            Triple("principali", MAINS, s.main) to floatArrayOf(2.5f, 10f),
-            Triple("autostrade", HIGHWAYS, s.highway) to floatArrayOf(3.5f, 13f),
-        ).filter { (g, _) -> g.first != "servizio" || (Option.MINOR_ROADS in options && !tilted) }
+            Triple("private", localRoads(invert = true), blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
+            Triple("stradine", localRoads(invert = false), blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
+            Triple("vie", inClass(STREETS), s.street) to floatArrayOf(1.5f, 7f),
+            Triple("principali", inClass(MAINS), s.main) to floatArrayOf(2.5f, 10f),
+            Triple("autostrade", inClass(HIGHWAYS), s.highway) to floatArrayOf(3.5f, 13f),
+        ).filter { (g, _) ->
+            when (g.first) {
+                "private" -> Option.MINOR_ROADS in options && !tilted
+                "stradine" -> !tilted
+                else -> true
+            }
+        }
         // Prima tutti i bordi scuri, poi le strade sopra: così gli incroci restano puliti.
         // Nella vista inclinata niente bordi: strade e isolati si toccano morbidi, come in GTA 6.
         val bridges = Option.BRIDGES in options
         if (!tilted) for ((g, w) in groups) {
-            layers.put(line(g.first + "-bordo", g.second, s.roadOutline, w[0] + 2f, w[1] + 4f, 0f, tunnelFade = bridges))
+            layers.put(line(g.first + "-bordo", g.second, s.roadOutline, w[0] + 2f, w[1] + 4f, 0f, tunnelFade = bridges && g.first !in SMALL))
         }
         if (s.glow > 0f) {
             for ((g, w) in groups) {
@@ -135,7 +160,7 @@ object MapStyle {
             }
         }
         for ((g, w) in groups) {
-            val l = line(g.first, g.second, g.third, w[0], w[1], 0f, tunnelFade = bridges)
+            val l = line(g.first, g.second, g.third, w[0], w[1], 0f, tunnelFade = bridges && g.first !in SMALL)
             // Vista inclinata: strade larghe "vere", in metri, che si allargano avvicinandosi come in GTA 6
             // (in pixel fissi resterebbero fili sottili anche davanti all'auto).
             if (tilted) l.getJSONObject("paint").put("line-width", metersWide(TILT_ROAD_M.getValue(g.first), w[0], narrowOneWay = true))
@@ -490,7 +515,7 @@ object MapStyle {
     const val ONEWAY_FACTOR = 0.6
 
     private fun line(
-        id: String, classes: List<String>, color: Int, wLow: Float, wHigh: Float, blur: Float, opacity: Float = 1f,
+        id: String, roads: JSONArray, color: Int, wLow: Float, wHigh: Float, blur: Float, opacity: Float = 1f,
         tunnelFade: Boolean = false, brunnel: String? = null,
     ): JSONObject {
         // Con "Gallerie e ponti" le strade in galleria sono più trasparenti.
@@ -504,7 +529,7 @@ object MapStyle {
         if (blur > 0f) paint.put("line-blur", blur.toDouble())
         return JSONObject().put("id", id).put("type", "line").put("source", SOURCE)
             .put("source-layer", "transportation")
-            .put("filter", if (brunnel == null) inClass(classes) else JSONArray(listOf("all", inClass(classes),
+            .put("filter", if (brunnel == null) roads else JSONArray(listOf("all", roads,
                 JSONArray(listOf("==", JSONArray(listOf("get", "brunnel")), brunnel)))))
             // I ponti hanno le estremità dritte: tonde, un ponte corto sembrerebbe una pillola appoggiata sulla strada.
             .put("layout", JSONObject().put("line-cap", if (brunnel == null) "round" else "butt").put("line-join", "round"))

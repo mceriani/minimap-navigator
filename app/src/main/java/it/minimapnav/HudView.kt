@@ -828,8 +828,9 @@ class HudView(context: Context) : View(context) {
             val note = when {
                 o !in options -> ""
                 o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
-                o == MapStyle.Option.BUILDINGS && detailLabel == MapStyle.Detail.MIN.label && MapStyle.Option.TILT !in options ->
-                    " (spenti da \"Minimo\")"
+                detailLabel != MapStyle.Detail.MIN.label || MapStyle.Option.TILT in options -> ""
+                o == MapStyle.Option.BUILDINGS -> " (spenti da \"Minimo\")"
+                o == MapStyle.Option.GREEN -> " (spento da \"Minimo\")"
                 else -> ""
             }
             canvas.drawText(fit(o.label + note, pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)

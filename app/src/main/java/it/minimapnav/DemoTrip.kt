@@ -17,6 +17,7 @@ class DemoTrip private constructor(
     val path: List<LL> = shaped.path
     val length = DemoRoute.length(path)
     private val bearings = DemoRoute.mapBearings(path, BEARING_STEP_M)
+    private val bends = DemoRoute.bends(path, BEND_STEP_M)
 
     /** I semafori lungo la linea, in metri dall'inizio. */
     val lights: List<Double> = TrafficLights.along(path, path.filterIndexed { i, _ -> i % 10 == 0 }.plus(path.takeLast(1))
@@ -29,6 +30,10 @@ class DemoTrip private constructor(
         val i = x.toInt().coerceAtMost(bearings.size - 2).coerceAtLeast(0)
         return bearings[i] + (bearings.getOrElse(i + 1) { bearings[i] } - bearings[i]) * (x - i)
     }
+
+    /** Velocità (m/s) per la curva più stretta qui intorno: il [limit] sul dritto, 18 km/h a un angolo retto. */
+    fun curveSpeed(done: Double, limit: Double): Double =
+        limit - (limit - CORNER_MS) * bends[(done / BEND_STEP_M).toInt().coerceIn(0, bends.size - 1)]
 
     /** Quelli ancora da incontrare: il semaforo appena passato vale finché non è alle spalle dell'auto. */
     fun lightsAhead(done: Double): List<Double> = lights.filter { it > done - LIGHT_PASSED_M }
@@ -52,6 +57,9 @@ class DemoTrip private constructor(
     companion object {
         private const val LIGHT_PASSED_M = 15.0
         private const val BEARING_STEP_M = 2.0
+        private const val BEND_STEP_M = 5.0
+        /** Velocità in un angolo retto, in metri al secondo. */
+        private const val CORNER_MS = 5.0
 
         /** [lightsNear] dà i semafori entro una distanza da un punto. */
         fun of(raw: List<LL>, map: Directed, names: List<NamedLine>, tripM: Double, lightsNear: (LL, Double) -> List<LL> = { _, _ -> emptyList() }) =

@@ -302,7 +302,8 @@ WAIT=700 PAUSA=1 WAIT_FOR="simulazione arrivata" REQUIRE="simulazione allungata|
 if [ -n "${COMPLETA:-}" ]; then
   # Giro completo, prima di pubblicare: tutte le opzioni e gli altri stili.
   shot_retry 2-tutto-acceso "--ez round false --ei style 0 --ei detail 1 --es options all --ez demo true" || ok=1
-  shot_retry 2b-strade-secondarie "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,LIGHTS,MINOR_ROADS --ez demo true" || ok=1
+  shot_retry 2b-strade-secondarie "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,LIGHTS,MINOR_ROADS,GREEN --ez demo true" || ok=1
+  shot_retry 2c-senza-verde "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,LIGHTS,MINOR_ROADS --ez demo true" || ok=1
   shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
   REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
   REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1

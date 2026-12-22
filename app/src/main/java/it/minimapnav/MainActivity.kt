@@ -1148,11 +1148,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 map?.let { limit = speedLimitAt(it, DemoRoute.at(path, done).first, heading) }
             }
             // Velocità voluta: sale e scende da sola sotto il limite, e nelle curve strette rallenta.
-            val (_, hNow) = DemoRoute.at(path, done)
-            val (_, hAhead) = DemoRoute.at(path, (done + 25).coerceAtMost(total))
-            val curve = kotlin.math.abs(Geo.angleDiff(hAhead, hNow)) / (Math.PI / 2)
             val cruise = limit * (0.8 + 0.2 * kotlin.math.sin(time / 6.0 - Math.PI / 2))
-            val want = minOf(cruise, limit - (limit - 5.0) * curve.coerceIn(0.0, 1.0))
+            val want = minOf(cruise, trip.curveSpeed(done, limit))
             v += (want - v) * (1 - exp(-dt * 1.5))
             done += v * dt
             // Il viaggio si allunga da solo con le strade che compaiono davanti, fino a tripM metri.

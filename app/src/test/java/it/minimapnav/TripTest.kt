@@ -89,13 +89,13 @@ class TripTest {
 
     /**
      * La strada a destra parte un metro dopo l'entrata: ci si passa davanti, quindi conta. E due strade diverse a pochi metri
-     * una dall'altra sono due uscite, mentre la stessa strada arrivata in due pezzi è una sola.
+     * una dall'altra sono due uscite, anche se vanno nella stessa direzione, mentre la stessa strada arrivata in due pezzi è una sola.
      */
     @Test
     fun exitsVeryCloseToEachOtherAreAllCounted() {
         fun on(deg: Double) = p(20 * sin(Math.toRadians(deg)), 20 * cos(Math.toRadians(deg)))
         // L'anello in senso antiorario, con un punto in più dove si attacca ogni strada. Si entra dal basso (180 gradi).
-        val at = listOf(180.0, 177.0, 135.0, 92.0, 80.0, 45.0, 0.0, -45.0, -90.0, -135.0, -180.0)
+        val at = listOf(180.0, 177.0, 135.0, 92.0, 80.0, 45.0, 0.0, -20.0, -45.0, -90.0, -135.0, -180.0)
         val circle = Road(at.map(::on).let { it.dropLast(1) + it[0] }, 1)
         val into = Road(listOf(p(0.0, -200.0), on(180.0)), 1)
         val right = Road(listOf(on(177.0), p(60.0, -60.0), p(200.0, -80.0)), 1)
@@ -103,16 +103,18 @@ class TripTest {
         val eastAgain = Road(listOf(on(80.0), p(60.0, -2.0), p(200.0, -8.0)))
         val northEast = Road(listOf(on(80.0), p(120.0, 160.0)))
         val north = Road(listOf(on(0.0), p(0.0, 200.0)))
-        val roads = listOf(circle, into, right, east, eastAgain, northEast, north)
+        val beside = Road(listOf(on(-20.0), p(-9.0, 200.0)))
+        val roads = listOf(circle, into, right, east, eastAgain, northEast, north, beside)
         val rings = Roundabouts.find(roads)
         fun exitTo(end: LL, deg: Double): Int {
             val path = listOf(into.points[0]) + at.filter { it >= deg }.map(::on) + end
             return Roundabouts.shape(path, rings).rings.single().exit
         }
-        assertEquals(4, rings.single().exits.size)
+        assertEquals(5, rings.single().exits.size)
         assertEquals(2, exitTo(p(200.0, -10.0), 92.0))
         assertEquals(3, exitTo(p(120.0, 160.0), 80.0))
         assertEquals(4, exitTo(p(0.0, 200.0), 0.0))
+        assertEquals(5, exitTo(p(-9.0, 200.0), -20.0))
     }
 
     @Test

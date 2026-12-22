@@ -194,19 +194,24 @@ object Guidance {
     fun headline(m: Maneuver): String = when {
         m.turn == Turn.STRAIGHT -> words(m.turn)
         m.inside -> exitLabel(m)
+        // All'arrivo i metri contano fino in fondo: "Ora" vorrebbe dire che c'è qualcosa da fare.
+        m.turn == Turn.ARRIVE -> if (arrived(m)) "Arrivato!" else distanceLabel(m.distanceM)
         else -> turnLabel(m.distanceM)
     }
+
+    /** Arrivati: mancano così pochi metri che sarebbero "0 m". */
+    fun arrived(m: Maneuver) = m.turn == Turn.ARRIVE && m.distanceM < 5
 
     fun exitLabel(m: Maneuver) = "${m.exit}ª uscita"
 
     /** Distanza dalla manovra: "Ora" quando ci siamo, altrimenti i metri. */
     fun turnLabel(m: Double): String = if (m < NOW_M) "Ora" else distanceLabel(m)
 
-    /** Distanza arrotondata al valore più vicino: "80 m", "350 m", "1,2 km", "12 km", "1.204 km". */
+    /** Distanza arrotondata al valore più vicino: "80 m", "350 m", "1,2 km", "12,4 km", "1.204 km". */
     fun distanceLabel(m: Double): String = when {
         m < 95 -> "${Math.round(m / 10) * 10} m"
         m < 975 -> "${Math.round(m / 50) * 50} m"
-        m < 9_950 -> String.format(java.util.Locale.ITALY, "%.1f km", m / 1000)
+        m < 99_950 -> String.format(java.util.Locale.ITALY, "%.1f km", m / 1000)
         else -> String.format(java.util.Locale.ITALY, "%,d km", Math.round(m / 1000))
     }
 

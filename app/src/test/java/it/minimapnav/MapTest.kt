@@ -206,7 +206,7 @@ class MapTest {
         assertEquals("150 m", Guidance.distanceLabel(149.0))
         assertEquals("100 m", Guidance.distanceLabel(96.0))
         assertEquals("1,0 km", Guidance.distanceLabel(980.0))
-        assertEquals("10 km", Guidance.distanceLabel(9_960.0))
+        assertEquals("10,0 km", Guidance.distanceLabel(9_960.0))
         assertEquals("Ora", Guidance.turnLabel(19.0))
         assertEquals("20 m", Guidance.turnLabel(21.0))
         assertEquals("8 min", Guidance.timeLabel(421.0))

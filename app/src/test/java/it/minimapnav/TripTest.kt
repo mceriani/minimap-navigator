@@ -117,6 +117,23 @@ class TripTest {
         assertEquals(5, exitTo(p(-9.0, 200.0), -20.0))
     }
 
+    /** Chi arriva da una laterale vicina all'anello non conta come uscita la strada su cui si trova già. */
+    @Test
+    fun theRoadYouComeFromIsNotAnExit() {
+        val path = listOf(p(-100.0, -35.0), p(0.0, -35.0), p(0.0, -20.0), ring.points[7], p(20.0, 0.0), p(200.0, 0.0))
+        assertEquals(1, Roundabouts.shape(path, Roundabouts.find(arms + ring)).rings.single().exit)
+    }
+
+    /** Una carreggiata che attraversa la piazza non è un'uscita dove entra nell'anello, solo dove ne esce. */
+    @Test
+    fun aRoadCrossingTheRingIsNotAnExitWhereItEnters() {
+        val across = road(-8.0 to -200.0, -8.0 to -16.6, -8.0 to 17.0, -8.0 to 200.0, oneway = 1)
+        val rings = Roundabouts.find(arms + ring + across)
+        assertEquals(5, rings.single().exits.size)
+        val path = listOf(p(-200.0, 0.0)) + ring.points.subList(4, 8) + p(20.0, 0.0) + p(200.0, 0.0)
+        assertEquals(2, Roundabouts.shape(path, rings).rings.single().exit)
+    }
+
     @Test
     fun insideARoundaboutTheMetresDoNotGoUpAgain() {
         val straight = listOf(p(0.0, -200.0), p(0.0, -20.0)) + ring.points.subList(7, 8) + ring.points.subList(0, 3) + p(0.0, 200.0)
@@ -126,6 +143,36 @@ class TripTest {
         assertEquals("80 m", shown(100.0))
         assertEquals("Ora", shown(170.0))
         for (m in 0..(plan[0].lengthM - 7).toInt()) assertEquals("2ª uscita", shown(180.5 + m))
+    }
+
+    /** Una piega di pochi gradi che torna subito com'era non fa girare la mappa; una svolta vera sì. */
+    @Test
+    fun theMapDoesNotSwayAtAStaggeredCrossing() {
+        val sway = listOf(p(0.0, 0.0), p(0.0, 200.0), p(6.0, 218.0), p(6.0, 420.0))
+        fun turned(path: List<LL>) = DemoRoute.mapBearings(path, 2.0).let { b -> Math.toDegrees(b.max() - b.min()) }
+        assertTrue(turned(sway) < 2)
+        assertEquals(90.0, turned(listOf(p(0.0, 0.0), p(0.0, 200.0), p(200.0, 200.0))), 1.0)
+        assertEquals(30.0, turned(listOf(p(0.0, 0.0), p(0.0, 200.0), p(100.0, 373.0))), 1.0)
+    }
+
+    @Test
+    fun longStreetNamesKeepTheSurname() {
+        assertEquals(listOf("Via Monsignor Giovanni Battista Montini", "Via Mons. Giovanni Battista Montini", "Via Mons. G. B. Montini"),
+            StreetNames.shorter("Via Monsignor Giovanni Battista Montini"))
+        assertEquals("2ª uscita · V.le G. P. da Palestrina", StreetNames.shorter("2ª uscita · Viale Giovanni Pierluigi da Palestrina").last())
+        assertEquals("C.so V. Emanuele II", StreetNames.shorter("Corso Vittorio Emanuele II").last())
+        assertEquals("P.le Papa Giovanni XXIII", StreetNames.shorter("Piazzale Papa Giovanni XXIII").last())
+        assertEquals("SP ex SS 35 dei Giovi", StreetNames.shorter("Strada Provinciale ex Strada Statale 35 dei Giovi").last())
+        for (same in listOf("Via San Giovanni Battista", "Via Dante", "Via Sant'Antonio Maria Zaccaria", "Arrivo a destinazione"))
+            assertEquals(listOf(same), StreetNames.shorter(same))
+    }
+
+    @Test
+    fun atTheArrivalTheMetresCountDownToTheEnd() {
+        fun shown(m: Double) = Guidance.headline(Maneuver(Turn.ARRIVE, m, p(0.0, 0.0)))
+        assertEquals(listOf("20 m", "10 m", "Arrivato!"), listOf(18.0, 9.0, 3.0).map(::shown))
+        assertEquals("12,4 km", Guidance.distanceLabel(12_400.0))
+        assertEquals("1.204 km", Guidance.distanceLabel(1_204_000.0))
     }
 
     /** Un pezzo solo che fa un tratto di anello e poi esce: il tratto sull'anello va comunque percorso nel verso giusto. */

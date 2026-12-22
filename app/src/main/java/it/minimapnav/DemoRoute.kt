@@ -329,6 +329,39 @@ object DemoRoute {
         return if (Geo.distance(a.lat, a.lon, b.lat, b.lon) > 5) Geo.bearing(a.lat, a.lon, b.lat, b.lon) else at(path, d).second
     }
 
+    /** La mappa non segue una piega che finisce entro questi metri e si allontana al massimo di questi gradi. */
+    private const val SWAY_M = 64.0
+    private const val SWAY_DEG = 22.0
+    /** Quanto può restare girata dopo la piega: prima si cercano quelle che tornano giuste, poi le altre. */
+    private val SWAY_BACK_DEG = listOf(1.0, 4.0)
+
+    /**
+     * [mapBearing] ogni [step] metri per tutto il percorso, in radianti senza salti, ma ferma dove la strada piega appena e torna
+     * subito com'era (un incrocio sfalsato): la mappa altrimenti dondolerebbe di qua e di là mentre si va dritti.
+     */
+    fun mapBearings(path: List<LL>, step: Double): DoubleArray {
+        val out = DoubleArray((length(path) / step).toInt() + 1)
+        for (i in out.indices) {
+            val b = mapBearing(path, i * step)
+            out[i] = if (i == 0) b else out[i - 1] + Geo.angleDiff(b, out[i - 1])
+        }
+        val far = (SWAY_M / step).toInt()
+        val away = Math.toRadians(SWAY_DEG)
+        val road = out.copyOf()
+        for (back in SWAY_BACK_DEG.map(Math::toRadians)) {
+            var i = 0
+            while (i < out.size - 2) {
+                val j = (minOf(i + far, out.size - 1) downTo i + 2).firstOrNull { j ->
+                    abs(out[j] - out[i]) < back && (i..j).all { abs(road[it] - out[i]) < away }
+                }
+                if (j == null) { i++; continue }
+                for (k in i + 1 until j) out[k] = out[i] + (out[j] - out[i]) * (k - i) / (j - i)
+                i = j
+            }
+        }
+        return out
+    }
+
     /** Punto e direzione a [d] metri dall'inizio del percorso. */
     fun at(path: List<LL>, d: Double): Pair<LL, Double> {
         var left = d

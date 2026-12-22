@@ -737,11 +737,13 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val d = demo
         val m = map
         if (d == null || m == null) {
+            if (SystemClock.elapsedRealtime() < holdUntil) return
             hud.maneuver = null
             hud.maneuverThen = null
             hud.maneuverStreet = ""
             hud.remainingM = null
             hud.remainingS = null
+            hud.progress = null
             hud.arrival = null
             hud.northDir = null
             return
@@ -995,8 +997,19 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             route = emptyList()
             pushRoute()
             tSpeed = 0f
-            if (arrived) holdUntil = SystemClock.elapsedRealtime() + ARRIVED_MS
-            hud.showBanner(if (arrived) "Arrivato! Simulazione finita" else "Simulazione finita", ARRIVED_MS)
+            if (arrived) {
+                // "Arrivato!" al posto dell'indicazione, ancora per qualche secondo.
+                holdUntil = SystemClock.elapsedRealtime() + ARRIVED_MS
+                hud.maneuver = Maneuver(Turn.ARRIVE, 0.0, LL(lat, lon))
+                hud.maneuverThen = null
+                hud.maneuverStreet = ""
+                hud.lightsToTurn = 0
+                hud.remainingM = 0.0
+                hud.remainingS = 0.0
+                hud.progress = 1f
+            } else {
+                hud.showBanner("Simulazione finita", ARRIVED_MS)
+            }
             return
         }
         val m = map
@@ -1158,7 +1171,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 return
             }
             val (p, _) = DemoRoute.at(path, done)
-            setTarget(p.lat, p.lon, DemoRoute.mapBearing(path, done), v.toFloat())
+            setTarget(p.lat, p.lon, trip.mapBearing(done), v.toFloat())
             hud.progress = (done / tripM).toFloat()
             // Coloro solo la strada ancora da fare, aggiornata 10 volte al secondo.
             if (time - lastRouteUpdate > 0.1) {

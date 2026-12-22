@@ -16,11 +16,19 @@ class DemoTrip private constructor(
     private val shaped = Roundabouts.shape(DemoRoute.easeSteps(raw) { p -> rings.any { Roundabouts.onRing(p, it) } }, rings)
     val path: List<LL> = shaped.path
     val length = DemoRoute.length(path)
+    private val bearings = DemoRoute.mapBearings(path, BEARING_STEP_M)
 
     /** I semafori lungo la linea, in metri dall'inizio. */
     val lights: List<Double> = TrafficLights.along(path, path.filterIndexed { i, _ -> i % 10 == 0 }.plus(path.takeLast(1))
         .fold(ArrayList<LL>()) { l, p -> if (l.none { Geo.distance(it.lat, it.lon, p.lat, p.lon) < 500 }) l.add(p); l }
         .flatMap { lightsNear(it, 1200.0) }.distinct()).filter { it <= tripM + TrafficLights.AFTER_TURN_M }
+
+    /** Direzione in cui girare la mappa a [done] metri. */
+    fun mapBearing(done: Double): Double {
+        val x = (done / BEARING_STEP_M).coerceIn(0.0, bearings.size - 1.0)
+        val i = x.toInt().coerceAtMost(bearings.size - 2).coerceAtLeast(0)
+        return bearings[i] + (bearings.getOrElse(i + 1) { bearings[i] } - bearings[i]) * (x - i)
+    }
 
     /** Quelli ancora da incontrare: il semaforo appena passato vale finché non è alle spalle dell'auto. */
     fun lightsAhead(done: Double): List<Double> = lights.filter { it > done - LIGHT_PASSED_M }
@@ -43,6 +51,7 @@ class DemoTrip private constructor(
 
     companion object {
         private const val LIGHT_PASSED_M = 15.0
+        private const val BEARING_STEP_M = 2.0
 
         /** [lightsNear] dà i semafori entro una distanza da un punto. */
         fun of(raw: List<LL>, map: Directed, names: List<NamedLine>, tripM: Double, lightsNear: (LL, Double) -> List<LL> = { _, _ -> emptyList() }) =

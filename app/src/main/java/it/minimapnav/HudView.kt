@@ -266,12 +266,12 @@ class HudView(context: Context) : View(context) {
     private fun dialWithBars(canvas: Canvas) {
         dialBar(canvas, true, (speed * 3.6f / 130f).coerceIn(0f, 1f), GREEN)
         progress?.let { dialBar(canvas, false, it, BLUE) }
-        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h", bold, GREEN_TEXT)
+        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h", bold, GREEN_TEXT, small = BARS_UNIT, drop = BARS_DROP)
         val rm = remainingM ?: return
         val rs = remainingS ?: return
         val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
-        dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT, flag = true)
-        dialNumber(canvas, 360f, Geo.BARS_ARRIVAL_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT)
+        dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT, flag = true, small = BARS_UNIT, drop = BARS_DROP)
+        dialNumber(canvas, 360f, Geo.BARS_ARRIVAL_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT, small = BARS_MINUTES, drop = BARS_DROP)
     }
 
     /** Barra sul bordo, da 56,5 gradi sotto il centro a 5,5 sopra, a sinistra o a destra. */
@@ -339,27 +339,27 @@ class HudView(context: Context) : View(context) {
         return text.measureText(s).also { text.typeface = bold }
     }
 
-    /** "12,4 km" -> "12,4" e "km", "2ª uscita" -> "2ª" e "uscita". "Ora" non ha unità. */
+    /** "12,4 km" -> "12,4" e "km". "Ora" e "2ª uscita" non hanno unità: si scrivono tutte della stessa grandezza. */
     private fun splitUnit(s: String): Pair<String, String> =
-        if (' ' in s && s[0].isDigit()) s.substringBefore(' ') to s.substringAfter(' ') else s to ""
+        if (s.endsWith(" m") || s.endsWith(" km")) s.substringBefore(' ') to s.substringAfter(' ') else s to ""
 
     /**
      * Un numero in basso, centrato in [x], con la seconda riga sotto (unità o minuti). Attorno alle cifre c'è lo stesso
      * spazio su tutti i lati: conta la loro altezza vera, 0,711 del carattere. Un numero lungo come "1.204" ha le cifre
-     * un po' più piccole, centrate in altezza rispetto alle altre.
+     * un po' più piccole, centrate in altezza rispetto alle altre. [small] è la grandezza della seconda riga, [drop] quanto sta sotto.
      */
-    private fun dialNumber(canvas: Canvas, x: Float, y: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY, flag: Boolean = false) {
+    private fun dialNumber(canvas: Canvas, x: Float, y: Float, value: String, below: String, face: Typeface = bold, color: Int = SOFT_GREY, flag: Boolean = false,
+                           small: Float = 24f, drop: Float = 28f) {
         val size = 42f
-        val small = 24f
         val side = 11f
         val digits = if (value.length > 4 && ':' !in value) size * 0.84f else size
         val flagW = if (flag) small else 0f
         val w = max(widthOf(value, digits, bold), widthOf(below, small, face) + flagW)
         val top = y - size * 0.711f - side - 2
-        dialBox(canvas, x - w / 2 - side, top, w + 2 * side, size * 0.711f + small * 1.16f + 2 * side + 4, 14f)
+        dialBox(canvas, x - w / 2 - side, top, w + 2 * side, size * 0.711f + drop + 2 * side + 4, 14f)
         dialText(canvas, value, x, y - (size - digits) * 0.355f, digits, bold)
-        dialText(canvas, below, x + flagW / 2, y + small * 1.16f, small, face, color)
-        if (flag) checkers(canvas, x + flagW / 2 - widthOf(below, small, face) / 2 - flagW, y + small * 1.16f, small * 0.8f)
+        dialText(canvas, below, x + flagW / 2, y + drop, small, face, color)
+        if (flag) checkers(canvas, x + flagW / 2 - widthOf(below, small, face) / 2 - flagW, y + drop, small * 0.8f)
     }
 
     /** Prossima indicazione: freccia e distanza, sotto la via in cui si entra, e la svolta dopo se è vicina. */
@@ -386,7 +386,7 @@ class HudView(context: Context) : View(context) {
         text.textAlign = Paint.Align.CENTER
 
         val street = when {
-            m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
+            m.turn == Turn.ARRIVE -> if (Guidance.arrived(m)) "" else "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> streetName
             m.turn == Turn.ROUNDABOUT && !m.inside -> exitAndStreet(m)
             else -> maneuverStreet
@@ -402,8 +402,8 @@ class HudView(context: Context) : View(context) {
             text.typeface = medium
             val line = fit(street, maxW)
             val lw = widthOf(line, s, medium)
-            dialBox(canvas, 360 - lw / 2 - 12, 80.5f, lw + 24, 43.5f, 21.75f)
-            dialText(canvas, line, 360f, 112f, s, medium, SOFT_WHITE)
+            dialBox(canvas, 360 - lw / 2 - 12, 86f, lw + 24, 39.5f, 19.75f)
+            dialText(canvas, line, 360f, 115.5f, s, medium, SOFT_WHITE)
         }
         val then = maneuverThen
         dialLight(canvas, (if (then == null) 129f else 176f) - thenUp)
@@ -436,14 +436,16 @@ class HudView(context: Context) : View(context) {
 
     private fun lightLabel() = "$lightsToTurn° semaforo"
 
-    /** Semaforo alto [h] centrato in (cx, cy), come quello sulla mappa. */
+    /** Semaforo alto [h] centrato in (cx, cy), uguale a quello sulla mappa: cassa scura, bordo chiaro e le tre luci. */
     private fun lightIcon(canvas: Canvas, cx: Float, cy: Float, h: Float) {
-        val w = h * 0.5f
+        val u = h / 26f
         fill.color = SOFT_WHITE
-        canvas.drawRoundRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, w * 0.33f, w * 0.33f, fill)
+        canvas.drawRoundRect(cx - 6 * u, cy - 13 * u, cx + 6 * u, cy + 13 * u, 4 * u, 4 * u, fill)
+        fill.color = LIGHT_CASE
+        canvas.drawRoundRect(cx - 4.8f * u, cy - 11.8f * u, cx + 4.8f * u, cy + 11.8f * u, 3 * u, 3 * u, fill)
         for ((i, c) in LIGHTS.withIndex()) {
             fill.color = c
-            canvas.drawCircle(cx, cy + (i - 1) * h * 0.29f, h * 0.12f, fill)
+            canvas.drawCircle(cx, cy + (i - 1) * 7 * u, 2.8f * u, fill)
         }
     }
 
@@ -479,6 +481,8 @@ class HudView(context: Context) : View(context) {
             shade(canvas, 0f, insetTop + 96 * dp, w, true)
         }
         shade(canvas, bottom - 170 * dp, h, w, false)
+        // Il pannello delle opzioni è quasi alto come lo schermo: riquadro e barra spunterebbero a metà.
+        if (panelOpen) return
 
         // In alto: riquadro della prossima indicazione (o un avviso, se c'è un problema).
         val cardTop = insetTop + 10 * dp
@@ -512,7 +516,7 @@ class HudView(context: Context) : View(context) {
         val maxW = w - 24 * dp - textLeft - textRight
         val distance = Guidance.headline(m)
         val line = when {
-            m.turn == Turn.ARRIVE -> "Arrivo a destinazione"
+            m.turn == Turn.ARRIVE -> if (Guidance.arrived(m)) "" else "Arrivo a destinazione"
             m.turn == Turn.STRAIGHT -> if (streetName.isNotEmpty()) "su $streetName" else "dritto"
             m.turn == Turn.ROUNDABOUT && !m.inside -> exitAndStreet(m)
             maneuverStreet.isNotEmpty() -> maneuverStreet
@@ -546,7 +550,7 @@ class HudView(context: Context) : View(context) {
         val x = r.left + textLeft
         text.textAlign = Paint.Align.LEFT
         big()
-        canvas.drawText(distance, x, r.top + 38.5f * dp, text)
+        canvas.drawText(distance, x, r.top + (if (streetLine.isEmpty()) 52.5f else 38.5f) * dp, text)
         street()
         canvas.drawText(streetLine, x, r.top + 67 * dp, text)
         text.color = Color.WHITE
@@ -738,7 +742,7 @@ class HudView(context: Context) : View(context) {
             val label = when (b) {
                 Button.STYLE -> "Stile mappa: " + style.name
                 Button.DETAIL -> "Dettaglio: $detailLabel"
-                Button.VIEW -> if (round) "Passa alla vista intera" else "Passa alla vista tonda"
+                Button.VIEW -> if (round) "Passa alla vista intera" else "Passa alla mappa rotonda"
                 Button.BARS -> "Barre colorate ai lati: " + if (sideBars) "sì" else "no"
                 Button.LABELS -> "Sfondo delle scritte: " + if (solidLabels) "nero" else "trasparente"
                 Button.OPTIONS -> "Opzioni mappa ›"
@@ -848,10 +852,11 @@ class HudView(context: Context) : View(context) {
         text.color = Color.WHITE
     }
 
-    /** Accorcia un testo con "…" finché sta nella larghezza data. */
+    /** Accorcia un testo finché sta nella larghezza data: prima titoli e nomi propri delle vie, e solo se non basta con "…". */
     private fun fit(s: String, maxW: Float): String {
-        if (text.measureText(s) <= maxW) return s
-        var t = s
+        val shorter = StreetNames.shorter(s)
+        shorter.firstOrNull { text.measureText(it) <= maxW }?.let { return it }
+        var t = shorter.last()
         while (t.length > 1 && text.measureText("$t…") > maxW) t = t.dropLast(1)
         return "$t…"
     }
@@ -985,6 +990,10 @@ class HudView(context: Context) : View(context) {
     }
 
     companion object {
+        /** Con le barre, dalla prova scelta da Marco: unità più piccole e minuti più grandi. */
+        private const val BARS_UNIT = 22f
+        private const val BARS_MINUTES = 27f
+        private const val BARS_DROP = 29.4f
         /** Lato del quadrato che contiene la bandierina di [drawFlag] a grandezza 1. */
         private const val FLAG_SIDE = 41.6f
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */
@@ -995,7 +1004,8 @@ class HudView(context: Context) : View(context) {
         private val SOFT_WHITE = Color.parseColor("#eef0f3")
         private val SOFT_GREY = Color.parseColor("#cfd4da")
         private val GREEN = Color.parseColor("#5cbf4a")
-        private val LIGHTS = listOf(Color.rgb(255, 77, 66), Color.rgb(224, 160, 0), Color.rgb(61, 220, 106))
+        private val LIGHTS = listOf(Color.rgb(255, 77, 66), Color.rgb(255, 194, 51), Color.rgb(61, 220, 106))
+        private val LIGHT_CASE = Color.rgb(21, 24, 28)
         private val GREEN_TEXT = Color.parseColor("#7fdc6c")
         private val BLUE = Color.parseColor("#46a3e0")
         private val BLUE_TEXT = Color.parseColor("#6fc0f5")

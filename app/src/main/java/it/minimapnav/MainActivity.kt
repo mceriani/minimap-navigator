@@ -900,7 +900,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         lastRoadCheck = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
         val n = try {
-            m.queryRenderedFeatures(box, "autostrade", "principali", "vie").size
+            // Le strade secondarie si possono spegnere, ma il viaggio ci passa lo stesso: allora si guarda nei dati.
+            if (MapStyle.Option.MINOR_ROADS in options) m.queryRenderedFeatures(box, "autostrade", "principali", "vie").size
+            else roadFeatures(m).size
         } catch (e: Exception) {
             0
         }

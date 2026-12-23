@@ -19,6 +19,7 @@ import traceback
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 APP = "it.minimapnav"
+OPZIONI = "FOCUS,BUILDINGS,HEIGHTS,GREEN,MINOR_ROADS,ONEWAY,BRIDGES,LIGHTS,FUEL,PARKING,NAMES"
 DATI = json.load(gzip.open(os.path.join(QUI, "prova-navigazione.json.gz")))
 CADUTA = re.compile(r"Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)|>>> it\.minimapnav <<<|ANR in it\.minimapnav")
 # Quanto ci mette a rispondere un server vero: prima dell'altra strada si deve vedere che l'app la sta cercando.
@@ -174,12 +175,12 @@ def aspetta_calma():
     return carico()
 
 
-def apri():
+def apri(*altro):
     """Apre l'app e aspetta le strade. Se Android la chiude perché l'emulatore era ancora troppo lento, riprova."""
     for prova in range(3):
         adb("shell", "am", "force-stop", APP)
         adb("logcat", "-c")
-        adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--ez", "round", "false", "--ei", "style", "0", "--ez", "diag", "true")
+        adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--ez", "round", "false", "--ei", "style", "0", "--ez", "diag", "true", *altro)
         time.sleep(5)
         aspetta(lambda: "strade visibili" in registro() or not adb("shell", "pidof", APP).strip(), 120)
         r = registro()
@@ -205,13 +206,6 @@ def viaggio():
 
     traccia, segni = DATI["traccia"], DATI["segni"]
     partenza = traccia[0][:3] + [0.0]
-    # La domanda sugli avvisi si prova a parte: qui coprirebbe la partenza.
-    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
-    adb("shell", "am", "force-stop", APP)
-    # I controlli finali leggono tutto il viaggio: con il registro normale le prime righe a quel punto sarebbero già uscite.
-    adb("logcat", "-G", "16M")
-    print("carico dell'emulatore prima di partire:", aspetta_calma())
-
     fermo = threading.Event()
 
     def resta():
@@ -324,7 +318,8 @@ def simulazione():
     sosta.start()
     schermo = Schermo()
     try:
-        if not serve(apri(), "la mappa si vede prima della simulazione"):
+        # Con altezza dei palazzi e percorso in risalto, le due opzioni più pesanti: i tempi del disegno restano nel registro.
+        if not serve(apri("--es", "options", OPZIONI), "la mappa si vede prima della simulazione"):
             return errori
         time.sleep(3)
         schermo.menu()
@@ -375,13 +370,23 @@ def main():
     os.makedirs("schermate", exist_ok=True)
     for porta in (8002, 8003):
         threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", porta), Server).serve_forever, daemon=True).start()
-    try:
-        errori = viaggio()
-    except Exception:
-        # Il registro si salva lo stesso: è l'unico modo per capire cos'è successo.
-        traceback.print_exc()
-        errori = ["il viaggio di prova si è interrotto"]
-    errori += controlla("n-viaggio-logcat.txt")
+    # La domanda sugli avvisi si prova a parte: qui coprirebbe la partenza.
+    adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+    adb("shell", "am", "force-stop", APP)
+    # I controlli finali leggono tutto il viaggio: con il registro normale le prime righe a quel punto sarebbero già uscite.
+    adb("logcat", "-G", "16M")
+    print("carico dell'emulatore prima di partire:", aspetta_calma())
+
+    errori = []
+    # Con SOLO=simulazione si salta il viaggio vero.
+    if os.environ.get("SOLO") != "simulazione":
+        try:
+            errori += viaggio()
+        except Exception:
+            # Il registro si salva lo stesso: è l'unico modo per capire cos'è successo.
+            traceback.print_exc()
+            errori.append("il viaggio di prova si è interrotto")
+        errori += controlla("n-viaggio-logcat.txt")
     try:
         errori += simulazione()
     except Exception:

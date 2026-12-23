@@ -294,6 +294,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 return true
             }
         })
+        // Non c'è nessun comando a pressione lunga: senza questo, un dito tenuto mezzo secondo su un tasto non farebbe niente.
+        gestures.setIsLongpressEnabled(false)
         hud.setOnTouchListener { _, ev -> gestures.onTouchEvent(ev) }
     }
 

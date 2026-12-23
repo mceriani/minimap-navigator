@@ -45,6 +45,8 @@ class Navigator(
     private val listener: NavigationListener,
     /** I semafori lungo una linea, in metri dall'inizio. */
     private val lightsOn: (List<LL>) -> List<Double> = { emptyList() },
+    /** La strada della mappa più vicina a un punto, per una direzione: vedi [RouteFollower]. */
+    private val otherRoad: (LL, Double) -> Double? = { _, _ -> null },
 ) {
     var follower: RouteFollower? = null
         private set
@@ -336,7 +338,7 @@ class Navigator(
         asking = null
         failures = 0
         guessedFromM = -1.0
-        follower = RouteFollower(r).also { f -> fix?.let { f.update(it) } }
+        follower = RouteFollower(r, otherRoad).also { f -> fix?.let { f.update(it) } }
         // Il distacco conta finché il percorso nuovo ripassa dalla strada lasciata, e in ogni caso per un pezzo: chi preme il tasto
         // subito dopo parla di quella. Se intanto si è rientrati più avanti, il tasto riguarda di nuovo la strada davanti.
         leftUntilM = left.maxOfOrNull { max(it.lastUse(r), min(it.rejoins(r) ?: LEFT_MEMORY_M, LEFT_MEMORY_M)) } ?: Double.MAX_VALUE

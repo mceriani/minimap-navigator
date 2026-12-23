@@ -812,7 +812,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         demoSearch = null
         live = null
         // Il viaggio può andare avanti senza schermo: non deve tenere in vita questo.
-        Journey.running()?.let { if (it.screen === onJourney) { it.screen = null; it.ended = null } }
+        Journey.running()?.let { if (it.screen === onJourney) { it.screen = null; it.ended = null; it.roadsNear = null } }
         search.shutdown()
         voicePanel.shutdown()
         licenses?.dismiss()
@@ -1312,6 +1312,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         live = LiveDrive()
         journey.screen = onJourney
         journey.ended = ::hideJourney
+        journey.roadsNear = { p -> nearTiles.get(Geo.tilesAround(p, 50.0)).values.flatMap { it.roads } }
         hud.traveling = true
         hud.closedRoads = journey.closedCount
         hud.offerUndo = false
@@ -1386,7 +1387,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val t = j.trip
         val what = when {
             t == null -> "Calcolo il percorso…"
-            t.blind -> return "GPS perso" to "Aspetto che torni il segnale"
+            t.blind -> return "GPS perso" to if (pendingPlace == null) "Aspetto che torni il segnale" else "Aspetto il GPS per cambiare meta"
             // Senza rete si torna alle indicazioni di prima, che valgono ancora oltre la strada chiusa: lo dice [journeyNote].
             j.wanted == Ask.CLOSED && (t.offRoute || failed != Why.NO_ANSWER) -> "Cerco un'altra strada…"
             t.offRoute && !j.arrived -> "Ricalcolo…"

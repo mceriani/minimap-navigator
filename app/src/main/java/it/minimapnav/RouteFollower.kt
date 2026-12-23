@@ -7,8 +7,11 @@ import kotlin.math.max
 /** Una posizione del GPS. [heading] in radianti, null se il telefono non lo sa (da fermi). [timeMs] è un orologio che non torna indietro. */
 class Fix(val at: LL, val heading: Double?, val speed: Double, val accuracyM: Double, val timeMs: Long)
 
-/** Segue l'auto lungo un percorso: a che punto è, e quando lo ha lasciato. */
-class RouteFollower(val route: Route) {
+/**
+ * Segue l'auto lungo un percorso: a che punto è, e quando lo ha lasciato. [otherRoad] dice quanto è lontana, in metri, la strada della mappa
+ * più vicina che va in una certa direzione: null se non ce n'è o non si sa.
+ */
+class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Double? = { _, _ -> null }) {
     /** Metri percorsi lungo la linea. */
     var done = 0.0
         private set
@@ -25,6 +28,7 @@ class RouteFollower(val route: Route) {
     private var joined = false
     private var doubtSince = -1L
     private var backSince = -1L
+    private var besideSince = -1L
     private var lastTime = -1L
     /** Fin quando il GPS è appena tornato dopo una galleria: lì dentro si può aver preso un'altra uscita, e basta poco per dirlo. */
     private var freshUntil = -1L
@@ -55,6 +59,14 @@ class RouteFollower(val route: Route) {
         val far = m.aside > max(FAR_M, 2.5 * f.accuracyM)
         val turned = moving && m.aside > max(SURE_M, f.accuracyM) && m.turned > TURNED
         val wrongWay = moving && m.turned > WRONG_WAY
+        if (!off && joined && moving && beside(f, m)) {
+            if (besideSince < 0) besideSince = f.timeMs
+            if (f.timeMs - besideSince >= BESIDE_MS) {
+                off = true
+                backSince = -1L
+                return
+            }
+        } else besideSince = -1L
         if (!off) {
             if (joined && (far || turned || wrongWay)) {
                 if (doubtSince < 0) doubtSince = f.timeMs
@@ -72,6 +84,16 @@ class RouteFollower(val route: Route) {
         } else backSince = -1L
     }
 
+    /**
+     * L'auto è su un'altra strada che corre accanto alla linea: la rampa di un'uscita, o la complanare di una tangenziale. Restano a meno di
+     * [FAR_M] anche per chilometri, e senza la mappa non si distinguerebbero. Vale solo dove si va veloci: in città il GPS sbaglia di più.
+     */
+    private fun beside(f: Fix, m: Match): Boolean {
+        if (m.aside <= max(BESIDE_M, 2.5 * f.accuracyM) || !route.fastAfter(route.crossingAt(m.m))) return false
+        val other = otherRoad(f.at, f.heading ?: return false) ?: return false
+        return other < ON_OTHER_M && m.aside - other > BETTER_M
+    }
+
     /** Il GPS è tornato dopo una galleria. */
     fun gpsBack(timeMs: Long) {
         freshUntil = timeMs + FRESH_MS
@@ -82,6 +104,7 @@ class RouteFollower(val route: Route) {
         done = m.coerceIn(0.0, route.length)
         lastOnM = done
         doubtSince = -1L
+        besideSince = -1L
     }
 
     private fun best(f: Fix, from: Double, to: Double): Match? {
@@ -112,6 +135,11 @@ class RouteFollower(val route: Route) {
         /** Di sicuro sulla linea fin qui, di sicuro fuori da qui. */
         const val SURE_M = 12.0
         const val FAR_M = 30.0
+        /** Di quanto deve essere più lontana la linea, e più vicina l'altra strada, per dire che si è su quella. Provato su 300 bivi. */
+        private const val BESIDE_M = 20.0
+        private const val ON_OTHER_M = 8.0
+        private const val BETTER_M = 10.0
+        private const val BESIDE_MS = 3000L
         private const val BACK_M = 40.0
         private const val AHEAD_M = 150.0
         private const val NEAR_DEG = 0.02
@@ -126,5 +154,22 @@ class RouteFollower(val route: Route) {
         private const val WRONG_WAY_MS = 5000L
         private const val FRESH_MS = 10_000L
         private const val FRESH_DOUBT_MS = 1000L
+
+        /** Quanto è lontana da [p] la più vicina delle strade [roads] su cui si può andare nella direzione [heading]. */
+        fun nearest(roads: List<Road>, p: LL, heading: Double): Double? {
+            var best = Double.MAX_VALUE
+            for (r in roads) for (i in 0 until r.points.size - 1) {
+                val a = r.points[i]
+                val b = r.points[i + 1]
+                if (max(a.lat, b.lat) < p.lat - CLOSE_DEG || minOf(a.lat, b.lat) > p.lat + CLOSE_DEG || max(a.lon, b.lon) < p.lon - CLOSE_DEG || minOf(a.lon, b.lon) > p.lon + CLOSE_DEG) continue
+                val d = DemoRoute.project(p, a, b).second
+                if (d >= best) continue
+                val turned = abs(Geo.angleDiff(Geo.bearing(a.lat, a.lon, b.lat, b.lon), heading))
+                if (r.forward && turned < SAME_WAY || r.backward && PI - turned < SAME_WAY) best = d
+            }
+            return best.takeIf { it < Double.MAX_VALUE }
+        }
+
+        private const val CLOSE_DEG = 0.0005
     }
 }

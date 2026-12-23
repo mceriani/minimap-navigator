@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 APP = "it.minimapnav"
@@ -64,7 +65,12 @@ class Server(http.server.BaseHTTPRequestHandler):
 
 
 def adb(*a, **k):
-    return subprocess.run(["adb", *a], capture_output=True, text=True, timeout=60, **k).stdout
+    """Quello che risponde adb. Se l'emulatore è così lento da non rispondere, niente: il viaggio va avanti lo stesso."""
+    try:
+        return subprocess.run(["adb", *a], capture_output=True, text=True, timeout=60, **k).stdout
+    except subprocess.TimeoutExpired:
+        print("adb non risponde:", *a[:4], flush=True)
+        return ""
 
 
 def nmea(lat, lon, gradi, ms):
@@ -161,6 +167,8 @@ def viaggio():
     # La domanda sugli avvisi si prova a parte: qui coprirebbe la partenza.
     adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
     adb("shell", "am", "force-stop", APP)
+    # I controlli finali leggono tutto il viaggio: con il registro normale le prime righe a quel punto sarebbero già uscite.
+    adb("logcat", "-G", "16M")
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--ez", "round", "false", "--ei", "style", "0", "--ez", "diag", "true")
 
@@ -256,7 +264,12 @@ def main():
     os.makedirs("schermate", exist_ok=True)
     for porta in (8002, 8003):
         threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", porta), Server).serve_forever, daemon=True).start()
-    errori = viaggio()
+    try:
+        errori = viaggio()
+    except Exception:
+        # Il registro si salva lo stesso: è l'unico modo per capire cos'è successo.
+        traceback.print_exc()
+        errori = ["il viaggio di prova si è interrotto"]
     r = registro()
     tenere = re.compile(r"minimapnav|WATCHDOG|/(MinimapNav|Mbgl[^ (:]*|AndroidRuntime|ActivityManager|libc|DEBUG) *\(")
     with open("schermate/n-viaggio-logcat.txt", "w") as f:

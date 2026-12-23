@@ -291,6 +291,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     HudView.Button.CLOSED -> closeRoad()
                     HudView.Button.REOPEN -> undoClosed()
                     HudView.Button.PAUSE -> togglePause()
+                    HudView.Button.FASTER -> journey.faster()
                     // Fuori dal menu è l'"Annulla" della destinazione che aspetta il GPS.
                     HudView.Button.END -> pendingPlace = null
                     null -> return false
@@ -1019,7 +1020,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val dt = if (lastFrameNanos == 0L) 0.0 else min(0.1, (frameTimeNanos - lastFrameNanos) / 1e9)
         lastFrameNanos = frameTimeNanos
         // Quanto va avanti il viaggio in questo fotogramma. In pausa niente, ma si disegna lo stesso: stile e vista si possono cambiare.
-        val go = if (paused) 0.0 else dt
+        val go = if (paused) 0.0 else dt * if (journey.simulated) journey.times else 1
         demo?.step(go)
         live?.step(go)
         if (hasFix && dt > 0) {
@@ -1051,6 +1052,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.simulating = simulating
         hud.canPause = demo != null || journey.simulated
         hud.paused = paused
+        offerClosed()
+        hud.times = if (journey.simulated) journey.times else 0
+        hud.silenced = journey.voice.silent && journey.voice.on
         checkRoads()
         wantTiles()
         updateArrows()
@@ -1509,6 +1513,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     private val hideUndo = Runnable { hud.offerUndo = false }
+    private val closedOffer = ClosedOffer()
+
+    /** Solo sulla vista tonda: a tutto schermo il tasto c'è sempre. */
+    private fun offerClosed() {
+        val t = Journey.running()?.trip
+        if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.offRoute, t.route.number, t.now?.turn, journey.clock())
+        hud.closedSide = if (hud.round) closedOffer.side else 0
+    }
 
     /** Quello che chi guida deve sapere anche senza la voce. */
     private val onJourney = object : NavigationListener {
@@ -1528,6 +1540,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         override fun closedNoted(closed: ClosedRoad) {
             // Un tentativo andato male prima non dice niente di questo.
             failed = null
+            closedOffer.taken()
             closing = closed.name
             hud.closedRoads = journey.closedCount
             hud.offerUndo = true

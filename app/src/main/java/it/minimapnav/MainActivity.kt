@@ -726,6 +726,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Percorso da colorare sulla mappa, diviso per grandezza della strada sotto. */
     private var route: List<TripLine.Part> = emptyList()
 
+    /** C'è un percorso disegnato, o dopo un ricalcolo sta per tornare: in quell'attimo il resto della mappa non deve cambiare. */
+    private val hasLine: Boolean get() = route.isNotEmpty() || live?.lineComing == true
+
     /** Mappa a cui è già stato applicato il velo di "Percorso in risalto", e se era acceso. */
     private var focusStyle: Style? = null
     private var focusOn = false
@@ -733,7 +736,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** "Percorso in risalto": scurisce tutto tranne il percorso, ma solo se un percorso c'è. */
     private fun pushFocus() {
         val st = map?.style ?: return
-        hud.hasRoute = route.isNotEmpty()
+        hud.hasRoute = hasLine
         val on = MapStyle.Option.FOCUS in options && hud.hasRoute
         // Il percorso si aggiorna di continuo mentre si viaggia: il velo si tocca solo quando cambia qualcosa.
         if (focusStyle === st && focusOn == on) return
@@ -757,7 +760,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Dice alla mappa dove passa tutto il viaggio, per non scriverci sopra: solo quando il viaggio cambia, non a ogni passo. */
     private fun pushClearLine() {
         val st = map?.style ?: return
-        val line = if (route.isEmpty()) null else ride?.current()?.line
+        val line = if (!hasLine) null else ride?.current()?.line
         if (clearStyle === st && clearLine === line) return
         val src = st.getSourceAs<GeoJsonSource>(MapStyle.CLEAR_SOURCE) ?: return
         clearStyle = st
@@ -1526,6 +1529,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** L'ultimo percorso arrivato, e da quando la sua linea si sta preparando. */
         private var wanted: Route? = null
         private var wantedAt = 0L
+        /** La linea vecchia è già stata tolta e quella nuova non è ancora pronta. */
+        var lineComing = false
+            private set
         /** Quanto è spostata la freccia dalla linea, in gradi, mentre ci entra: sparisce in un secondo. */
         private var asideLat = 0.0
         private var asideLon = 0.0
@@ -1549,6 +1555,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 onLine = false
                 // Le indicazioni sono già quelle del percorso nuovo: quella vecchia non può restare disegnata, manderebbe da un'altra parte.
                 if (s?.route !== t.route && route.isNotEmpty()) {
+                    lineComing = true
+                    lastRouteUpdate = 0L
                     route = emptyList()
                     pushRoute()
                 }
@@ -1578,6 +1586,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 lastRouteUpdate = now
                 val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
                 route = s.line.glow(done + hidden, s.shownTo(done, ROUTE_SHOWN_M))
+                lineComing = false
                 pushRoute()
             }
         }

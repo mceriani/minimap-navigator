@@ -19,6 +19,7 @@ import traceback
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 APP = "it.minimapnav"
+# Quelle di base più altezza dei palazzi e percorso in risalto, le due più pesanti: i tempi del disegno restano nel registro.
 OPZIONI = "FOCUS,BUILDINGS,HEIGHTS,GREEN,MINOR_ROADS,ONEWAY,BRIDGES,LIGHTS,FUEL,PARKING,NAMES"
 DATI = json.load(gzip.open(os.path.join(QUI, "prova-navigazione.json.gz")))
 CADUTA = re.compile(r"Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)|>>> it\.minimapnav <<<|ANR in it\.minimapnav")
@@ -195,6 +196,14 @@ def apri(*altro):
     return False
 
 
+def dopo_i_ricalcoli(r):
+    """Cosa dice il registro tra ogni percorso ricalcolato e la sua linea. La linea arriva sempre, e intanto il risalto non si spegne."""
+    pezzi = re.split(r"percorso pronto \((?:CLOSED|OFF_ROUTE)\)", r)[1:]
+    attese = [re.search(r"linea nuova dopo (\d+) ms", p) for p in pezzi]
+    print("linea nuova dopo un ricalcolo, ms:", [int(m.group(1)) if m else None for m in attese], flush=True)
+    return bool(pezzi) and all(m and "percorso in risalto: spento" not in p[:m.end()] for m, p in zip(attese, pezzi))
+
+
 def viaggio():
     errori = []
 
@@ -216,7 +225,7 @@ def viaggio():
     sosta.start()
     schermo = Schermo()
     try:
-        if not serve(apri(), "la mappa si vede"):
+        if not serve(apri("--es", "options", OPZIONI), "la mappa si vede"):
             return errori
         # Se l'emulatore ripete da solo una posizione vecchia, l'auto salterebbe avanti e indietro: meglio saperlo subito.
         visti = set()
@@ -287,6 +296,7 @@ def viaggio():
     serve(r.count("percorso pronto (OFF_ROUTE)") == 2, f"due ricalcoli, uno a schermo spento (visti {r.count('percorso pronto (OFF_ROUTE)')})")
     ore = re.findall(r"^\S+ (\S+?)\.\d+ .*percorso pronto \((\w+)\)", r, re.M)
     print("percorsi:", ore)
+    serve(dopo_i_ricalcoli(r), "dopo ogni ricalcolo arriva la linea nuova, e il risalto resta acceso")
     serve("arrivati" in r, "arriva a destinazione")
     serve("viaggio finito" in r, "alla fine il viaggio si chiude da solo")
     serve(davanti(), "l'app resta davanti")
@@ -318,7 +328,6 @@ def simulazione():
     sosta.start()
     schermo = Schermo()
     try:
-        # Con altezza dei palazzi e percorso in risalto, le due opzioni più pesanti: i tempi del disegno restano nel registro.
         if not serve(apri("--es", "options", OPZIONI), "la mappa si vede prima della simulazione"):
             return errori
         time.sleep(3)

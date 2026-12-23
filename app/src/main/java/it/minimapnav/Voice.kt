@@ -94,7 +94,7 @@ class Voice(context: Context, private val key: () -> String?) {
     }
 
     companion object {
-        /** Da decidere con Marco: le frasi dentro l'app devono essere registrate con la stessa. */
+        /** Ancora da scegliere: le frasi dentro l'app devono essere registrate con la stessa. */
         const val VOICE = "it-IT-Chirp3-HD-Callirrhoe"
     }
 }

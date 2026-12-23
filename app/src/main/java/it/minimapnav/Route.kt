@@ -78,6 +78,29 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
         return s > 0 && (end - c.m) / s > FAST_MS
     }
 
+    /**
+     * Si arriva veloci all'incrocio [i]: conta la strada prima, non quella in cui si entra, perché dopo l'uscita da una superstrada c'è una rampa
+     * lenta.
+     */
+    fun fastBefore(i: Int): Boolean {
+        if (i < 1) return false
+        if (crossings[i - 1].motorway) return true
+        var j = i
+        var s = 0.0
+        while (j > 0 && crossings[i].m - crossings[j].m < FAST_OVER_M) s += crossings[--j].seconds
+        return s > 0 && (crossings[i].m - crossings[j].m) / s > FAST_MS
+    }
+
+    /**
+     * La manovra [turn] all'incrocio [i] va annunciata presto, come in autostrada. "Gira a destra" detto così lontano, con un altro bivio in
+     * mezzo, manderebbe nella via sbagliata: lì si aspetta di averlo passato.
+     */
+    private fun early(turn: Turn, i: Int): Boolean {
+        if (!fastBefore(i)) return false
+        val m = crossings[i].m
+        return turn !in SQUARE || crossings.subList(0, i).none { it.ways > 1 && m - it.m in SAME_PLACE_M..EARLY_M }
+    }
+
     /** Il punto a [m] metri e la direzione della linea lì, in radianti. */
     fun at(m: Double): Pair<LL, Double> {
         val i = segmentAt(m)
@@ -102,6 +125,10 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
     companion object {
         private val EUROPE = Regex("E\\s?\\d+")
         private val RAMPS = setOf(Turn.EXIT_LEFT, Turn.EXIT_RIGHT, Turn.FORK_LEFT, Turn.FORK_RIGHT)
+        private val SQUARE = setOf(Turn.LEFT, Turn.RIGHT, Turn.SHARP_LEFT, Turn.SHARP_RIGHT, Turn.UTURN_LEFT)
+        /** Dove si dice "gira adesso" arrivando veloci. Un incrocio più vicino del primo valore è un pezzo di quello della svolta. */
+        private const val EARLY_M = 300.0
+        private const val SAME_PLACE_M = 15.0
         private const val TUNNEL_GAP_M = 200.0
         private const val FAST_OVER_M = 200.0
         /** Fin dove si allargano e si richiudono le corsie di un casello. */
@@ -178,7 +205,6 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                     val ramp = turn in RAMPS || type == "on ramp"
                     val ref = if (own.isEmpty() || EUROPE.matches(own)) (if (ramp) signRef(signs) else "").ifEmpty { own } else own
                     val street = into.optString("name").ifEmpty { ref }
-                    val before = if (first > 0) first - 1 else 0
                     val entry = route.at(max(0.0, c.m - RING_LOOK_M / 2)).second
                     out.add(Maneuver(
                         turn, if (turn == Turn.ARRIVE) route.length else c.m, route.points[c.index],
@@ -187,7 +213,7 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                         lengthM = if (ring) end - c.m else 0.0,
                         degrees = if (ring) side(route.at(end + RING_LOOK_M / 2).second, entry) else 0.0,
                         others = if (ring) others(list, entry) else emptyList(),
-                        ref = ref, toward = toward(signs, ref, street), fast = route.fastAfter(before), key = number * 1000 + out.size + 1))
+                        ref = ref, toward = toward(signs, ref, street), fast = route.early(turn, first), key = number * 1000 + out.size + 1))
                 }
                 first += list.size
             }

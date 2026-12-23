@@ -888,7 +888,8 @@ class HudView(context: Context) : View(context) {
         val half = widthOf(CLOSED_ASK, 24f, bold) / 2 + 10
         dialBox(canvas, x - half, SIDE_Y + SIDE_R + 4, 2 * half, 32f, 14f)
         dialText(canvas, CLOSED_ASK, x, SIDE_Y + SIDE_R + 28, 24f, bold)
-        sideTap(Button.CLOSED, x - half, SIDE_Y - SIDE_R, x + half, SIDE_Y + SIDE_R + 36)
+        val wide = max(half, SIDE_R)
+        sideTap(Button.CLOSED, x - wide, SIDE_Y - SIDE_R, x + wide, SIDE_Y + SIDE_R + 36)
     }
 
     private fun dialUndo(canvas: Canvas) {

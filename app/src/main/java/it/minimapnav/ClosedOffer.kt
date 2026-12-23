@@ -13,6 +13,8 @@ class ClosedOffer {
     private var until = 0L
     private var route = 0
     private var pressed = false
+    /** Era già comparso prima di quest'uscita: chi trova chiuso ignora il percorso nuovo ed esce di nuovo. */
+    private var kept = false
 
     /** [off] = l'auto è fuori dal percorso numero [route]. [turn] = la prossima svolta, che il tasto non deve coprire. */
     fun tick(off: Boolean, route: Int, turn: Turn?, timeMs: Long) {
@@ -21,13 +23,15 @@ class ClosedOffer {
                 since = timeMs
                 this.route = route
                 pressed = false
+                kept = side != 0
             }
             until = timeMs + SHOWN_MS
             // Il percorso nuovo di solito arriva in un paio di secondi, e dice da che parte si gira: lo si aspetta, ma non troppo.
-            if (timeMs - since in WAIT_MS until MOST_MS) show(turn) else side = 0
+            // Se c'era già resta dov'è.
+            if (timeMs - since < MOST_MS && (kept || timeMs - since >= WAIT_MS)) show(turn) else side = 0
         } else if (this.off) {
             // Rientrata da sola sul percorso di prima: la strada non era chiusa.
-            if (route != this.route) show(turn) else side = 0
+            if (route != this.route) show(turn) else if (!kept) side = 0
         } else if (timeMs >= until) side = 0
         this.off = off
     }

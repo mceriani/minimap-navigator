@@ -818,6 +818,22 @@ class MapTest {
     }
 
     @Test
+    fun shadowsAreMadeAgainOnlyWhenNeeded() {
+        val house = Building(listOf(listOf(at(0.0, 0.0), at(0.0, 10.0), at(10.0, 10.0), at(10.0, 0.0), at(0.0, 0.0))), 9.0)
+        val tiles = listOf(RoadTile(emptyList(), emptyList(), emptyList()) { listOf(house) })
+        fun picture(north: Double, zoom: Double, heights: Boolean = true, before: RoadPicture? = null) = RoadPicture.of(RoadPicture.View(at(0.0, north), 0.0, zoom, 170.0, round = true),
+            tiles, null, 0.0, 0.0, true, emptyList(), emptyList(), emptyList(), heights, before)
+        val first = picture(0.0, 16.0)
+        assertEquals(1, first.shadows.shapes.size)
+        // Poco più avanti sono le stesse, e non vanno rimandate alla mappa; lontano no.
+        assertTrue(picture(60.0, 16.15, before = first).shadows === first.shadows)
+        assertFalse(picture(200.0, 16.0, before = first).shadows === first.shadows)
+        // Da lontano non si vedrebbero.
+        assertTrue(picture(0.0, MapStyle.SHADOW_MIN_ZOOM - 0.2).shadows.shapes.isEmpty())
+        assertTrue(picture(0.0, 16.0, heights = false).shadows.shapes.isEmpty())
+    }
+
+    @Test
     fun iconsStayPutWhileTheMapZooms() {
         val roads = listOf(street(at(-100.0, 0.0), at(100.0, 0.0), size = RoadWidths.MAIN))
         val icon = at(0.0, 2.0)

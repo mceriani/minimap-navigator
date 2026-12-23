@@ -583,7 +583,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         pictureTrip = trip
         pictureMinor = minor
         pictureHeights = heights
-        val before = picture?.made
+        val before = picture
         val done = ride?.done ?: 0.0
         val lights = lightIcons.map { it.at to it.onRoute }
         val picked = parkingsPicked
@@ -591,8 +591,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val t0 = System.nanoTime()
             // Senza questo disegno la mappa funziona lo stesso: un errore qui non deve chiudere l'app.
             val features = try {
-                PictureFeatures(RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
-                    tiles.values.flatMap { it.fuels }.distinct(), lights, heights, before))
+                PictureFeatures(before, RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
+                    tiles.values.flatMap { it.fuels }.distinct(), lights, heights, before?.made))
             } catch (e: Exception) {
                 Log.e(TAG, "disegno strade saltato", e)
                 null
@@ -611,11 +611,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     /** Il disegno già nella forma che vuole la mappa: si prepara insieme al calcolo, perché anche questo prende tempo. */
-    private class PictureFeatures(val made: RoadPicture) {
+    private class PictureFeatures(before: PictureFeatures?, val made: RoadPicture) {
         private fun line(p: List<LL>) = LineString.fromLngLats(p.map { Point.fromLngLat(it.lon, it.lat) })
         private fun ring(p: List<LL>) = Polygon.fromLngLats(listOf((p + p[0]).map { Point.fromLngLat(it.lon, it.lat) }))
         private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(ring(s.points))
         private fun points(p: List<LL>) = FeatureCollection.fromFeatures(p.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
+
+        private val shadows: FeatureCollection = before?.takeIf { it.made.shadows === made.shadows }?.shadows
+            ?: FeatureCollection.fromFeatures(made.shadows.shapes.map { Feature.fromGeometry(ring(it)) })
 
         /** Per ogni sorgente dello stile, cosa metterci. */
         val sources = listOf(
@@ -629,13 +632,20 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
             MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
-            MapStyle.SHADOW_SOURCE to FeatureCollection.fromFeatures(made.shadows.map { Feature.fromGeometry(ring(it)) }),
+            MapStyle.SHADOW_SOURCE to shadows,
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
     }
 
+    /** L'ultimo disegno mandato alla mappa, e a quale stile. */
+    private var pushed: PictureFeatures? = null
+    private var pushedStyle: Style? = null
+
     private fun pushPicture(style: Style, p: PictureFeatures) {
-        for ((id, data) in p.sources) style.getSourceAs<GeoJsonSource>(id)?.setGeoJson(data)
+        val had = if (pushedStyle === style) pushed?.sources?.toMap().orEmpty() else emptyMap()
+        for ((id, data) in p.sources) if (had[id] !== data) style.getSourceAs<GeoJsonSource>(id)?.setGeoJson(data)
+        pushedStyle = style
+        pushed = p
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */

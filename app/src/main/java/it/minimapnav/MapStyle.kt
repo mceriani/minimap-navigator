@@ -63,6 +63,8 @@ object MapStyle {
     const val RAIL_SOURCE = "sponde"
     const val ISLAND_SOURCE = "isole"
     const val SHADOW_SOURCE = "ombre"
+    /** Da più lontano le ombre sono lunghe un punto o due: non si vedono, e in centro a Milano sono migliaia. */
+    const val SHADOW_MIN_ZOOM = 15.0
     /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
     const val PASSAGE_SOURCE = "passaggi"
     const val FUEL_SOURCE = "benzinai"
@@ -158,8 +160,9 @@ object MapStyle {
             if (heights) {
                 // Le ombre le calcola l'app (vedi Building.shadow). Tinta piena: dove due si sovrappongono non si deve vedere.
                 val shade = hex(blend(s.ground, 0, 0.42f))
-                put("ombre-corpo", "line", SHADOW_SOURCE, obj("line-color" to shade, "line-opacity" to fade, "line-width" to body), obj("line-join" to "miter"), minzoom = 14.0)
-                put("ombre", "fill", SHADOW_SOURCE, obj("fill-color" to shade, "fill-opacity" to fade), minzoom = 14.0)
+                val near = byZoom(SHADOW_MIN_ZOOM to 0, SHADOW_MIN_ZOOM + 0.3 to 1)
+                put("ombre-corpo", "line", SHADOW_SOURCE, obj("line-color" to shade, "line-opacity" to near, "line-width" to body), obj("line-join" to "miter"), minzoom = SHADOW_MIN_ZOOM)
+                put("ombre", "fill", SHADOW_SOURCE, obj("fill-color" to shade, "fill-opacity" to near), minzoom = SHADOW_MIN_ZOOM)
             }
             put("palazzi-corpo", "line", SOURCE, obj("line-color" to color, "line-opacity" to fade, "line-width" to body),
                 obj("line-join" to "miter"), minzoom = 14.0, sourceLayer = "building")
@@ -224,6 +227,9 @@ object MapStyle {
             put(g.id + suffix, "line", SOURCE, paint, ends("round"), ex("all", all, ONE_WAY), sourceLayer = "transportation")
         }
         fun bySize(color: (Group) -> Int) = ex("match", get("tipo"), RoadWidths.FAST, hex(color(groups[2])), RoadWidths.MAIN, hex(color(groups[1])), hex(color(groups[0])))
+        /** Come [bySize] per la linea del percorso, dove "tipo" ha i decimali: tra una strada e l'altra la tinta passa piano. */
+        fun bySizeEased(color: (Group) -> Int) = ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(color(groups[0])),
+            RoadWidths.MAIN, hex(color(groups[1])), RoadWidths.FAST, hex(color(groups[2])))
         val ridden = obj("line-cap" to "round", "line-join" to "round", "line-sort-key" to get("tipo"))
         for (rim in if (s.glow > 0) GLOW else EDGE) {
             fun color(g: Group) = if (rim.tint == 0f) s.roadOutline else blend(if (rim.outer) band else s.roadOutline, g.color, rim.tint * s.glow / GLOW_FULL)
@@ -291,16 +297,14 @@ object MapStyle {
         // La strada sotto il percorso resta del suo colore: ridisegnata sopra il velo.
         if (Option.FOCUS in options) {
             put(VEIL_LAYER, "background", null, obj("background-color" to hex(VEIL_COLOR), "background-opacity" to 0))
-            put("strada-risalto", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden, ex("!", ex("has", "k")))
+            put("strada-risalto", "line", ROUTE_SOURCE, obj("line-color" to bySizeEased { it.color }, "line-width" to riddenWidth()), ridden)
         }
 
         // Il percorso sta dentro la strada. Attorno un bagliore che non ne esce: gradini di tinta piena, dal colore della strada al suo.
-        // "tipo" qui ha i decimali: dove il viaggio cambia grandezza di strada la tinta passa piano.
         for ((i, step) in ROUTE_GLOW.withIndex()) {
             val (wide, tint) = step
             put("percorso-alone-${i + 1}", "line", ROUTE_SOURCE, obj(
-                "line-color" to ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(blend(s.street, s.route, tint)),
-                    RoadWidths.MAIN, hex(blend(s.main, s.route, tint)), RoadWidths.FAST, hex(blend(s.highway, s.route, tint))),
+                "line-color" to bySizeEased { blend(it.color, s.route, tint) },
                 "line-width" to byZoom(RoadWidths.route.times(wide))), ridden)
         }
         islands(dim = Option.FOCUS in options)

@@ -83,6 +83,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val NO_GPS_NOTE_MS = 3000L
         /** Una simulazione lasciata indietro per così tanto non si riprende: riaprendo l'app in auto non deve sembrare un viaggio vero. */
         private const val AWAY_MS = 10 * 60_000L
+        /** Messa in pausa apposta, invece, si aspetta di più: si può essere usciti per scrivere quello che si è visto. */
+        private const val AWAY_PAUSED_MS = 60 * 60_000L
         /** Semafori: quanti metri attorno all'auto, ogni quanti rifare la ricerca, e quanto stanno di fianco alla linea. */
         private const val LIGHTS_M = 2500.0
         private const val LIGHTS_EVERY_M = 500.0
@@ -143,6 +145,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private val onLine get() = demo != null || live?.onLine == true
     /** Si guarda un viaggio finto: il GPS vero non serve, e non deve spostare niente. */
     private val simulating get() = hud.demoRunning || journey.simulated
+    /** C'è un viaggio vero: nessuna simulazione può cominciare. */
+    private val traveling get() = Journey.running()?.simulated == false
     private var demoPaused = false
     /** La simulazione è ferma: niente si muove, nemmeno lo zoom, per guardare con calma. */
     private val paused get() = demoPaused || journey.paused
@@ -175,7 +179,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         root.setBackgroundColor(HudView.BACKGROUND)
         root.addView(mapView)
         root.addView(hud)
-        search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo, ::simulate) { toggleDemo() }
+        search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo, ::simulate) { if (!traveling) toggleDemo() }
         root.addView(search)
         voicePanel = VoicePanel(this, journey.voice, journey.googleKey) { journey.place != null }
         root.addView(voicePanel)
@@ -779,7 +783,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     override fun onStart() {
         super.onStart()
         mapView.onStart()
-        if (simulating && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > AWAY_MS) stopSimulation()
+        val away = if (paused && !resumeLater) AWAY_PAUSED_MS else AWAY_MS
+        if (simulating && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > away) stopSimulation()
         if (resumeLater) journey.pause(false)
         resumeLater = false
     }
@@ -817,7 +822,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             hud.panelOpen -> hud.panelOpen = false
             hud.menuOpen -> { hud.menuOpen = false; Log.i(TAG, "menu chiuso con il tasto indietro") }
             // Durante un viaggio si esce senza chiudere niente: la voce e il percorso vanno avanti.
-            Journey.running()?.simulated == false -> moveTaskToBack(true)
+            traveling -> moveTaskToBack(true)
             else -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
@@ -1332,6 +1337,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Un viaggio finto verso [place]: percorso, indicazioni e voce sono quelli veri, l'auto va da sola. */
     private fun simulate(place: Place) {
+        if (traveling) return
         pendingPlace = null
         if (simulating) stopSimulation()
         holdUntil = 0L
@@ -1367,6 +1373,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             return
         }
         pendingPlace = null
+        // Scelto prima e partito adesso, mentre si stava per simulare altro: il viaggio vero viene prima.
+        if (search.isSimulating) search.close()
         holdUntil = 0L
         remember(place)
         journey.start(place, hud.tolls, from)

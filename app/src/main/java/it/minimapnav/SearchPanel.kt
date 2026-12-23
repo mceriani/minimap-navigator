@@ -40,9 +40,11 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     private var recents = emptyList<Place>()
     private var near: LL? = null
+    /** Quello che si sceglie fa partire una simulazione. */
     private var simulated = false
 
     val isOpen get() = visibility == VISIBLE
+    val isSimulating get() = isOpen && simulated
 
     init {
         orientation = VERTICAL

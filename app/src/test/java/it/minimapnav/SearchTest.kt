@@ -146,8 +146,8 @@ class SearchTest {
         val lodi = street + mapOf("city" to "Lodi", "county" to "Lodi")
         assertEquals(false, Photon.hasStreet(answer(old), "via Roma 12 Lodi"))
         assertEquals("è a Lodi Vecchio", Photon.read(answer(old), "via Roma 12 Lodi").single().warning)
-        assertEquals(listOf("manca il 12", "è a Lodi Vecchio"), Photon.read(answer(old, lodi), "via Roma 12 Lodi").map { it.warning })
-        assertEquals("è a Lodi, manca il 12", Photon.read(answer(lodi), "via Roma 12 Lodi Vecchio").single().warning)
+        assertEquals(listOf("il numero 12 non c'è, si arriva nella via", "è a Lodi Vecchio"), Photon.read(answer(old, lodi), "via Roma 12 Lodi").map { it.warning })
+        assertEquals("è a Lodi, il numero 12 non c'è, si arriva nella via", Photon.read(answer(lodi), "via Roma 12 Lodi Vecchio").single().warning)
         assertEquals("è a Sesto San Giovanni", Photon.read(answer(house), "via Roma 12 Sesto").single().warning)
         assertEquals("senza numero conta lo stesso", "Lodi", Photon.read(answer(old, lodi), "via Roma, Lodi", LL(45.47, 9.19)).first().where)
     }
@@ -159,9 +159,9 @@ class SearchTest {
         val angelo = house + mapOf("city" to "Sant'Angelo Lodigiano", "housenumber" to "14")
         for (q in listOf("via Roma 12 S. Donato Milanese", "via Roma 12 S.Donato Milanese", "via Roma 12, San Donato Milanese").map(Photon::spelled))
             assertEquals(q, listOf("", "non è a"), Photon.read(answer(lodi, donato), q).map { it.warning.take(7) })
-        assertEquals("manca il 12", Photon.read(answer(lodi, angelo), "via Roma 12 S. Angelo Lodigiano").first().warning)
+        assertEquals("il numero 12 non c'è, si arriva al 14", Photon.read(answer(lodi, angelo), "via Roma 12 S. Angelo Lodigiano").first().warning)
         val francis = street + ("name" to "Via San Francesco")
-        assertEquals("manca il 3", Photon.read(answer(francis), Photon.spelled("via S.Francesco 3 Lodi")).single().warning)
+        assertEquals("il numero 3 non c'è, si arriva nella via", Photon.read(answer(francis), Photon.spelled("via S.Francesco 3 Lodi")).single().warning)
     }
 
     @Test
@@ -170,7 +170,7 @@ class SearchTest {
         val right = street + mapOf("name" to "Via Giuseppe Mazzini", "city" to "Monza")
         val r = Photon.read(answer(other, right), "via Mazzini 5 Monza")
         assertEquals(listOf("Via Giuseppe Mazzini", "Via Mazzini 5"), r.map { it.name })
-        assertEquals(listOf("manca il 5", "non è a Monza"), r.map { it.warning })
+        assertEquals(listOf("il numero 5 non c'è, si arriva nella via", "non è a Monza"), r.map { it.warning })
         // Il comune non si cerca nel nome della via.
         val inMilan = house + mapOf("street" to "Via Milano", "housenumber" to "3", "city" to "Milano")
         assertEquals("Como", Photon.read(answer(inMilan, inMilan + ("city" to "Como") + ("county" to "Como")), "via Milano 3 Como").first().where)
@@ -184,7 +184,7 @@ class SearchTest {
             "Garibaldi 5 Lodi" to "Via Giuseppe Garibaldi", "via Giuseppe Garibaldi 5 Lodi" to "Via Garibaldi")) {
             val p = Photon.read(answer(wrong, street + ("name" to name)), asked).single()
             assertEquals(name, p.name)
-            assertEquals("manca il 5", p.warning)
+            assertEquals("il numero 5 non c'è, si arriva nella via", p.warning)
         }
     }
 
@@ -192,7 +192,7 @@ class SearchTest {
     fun aNumberCanBeInTheNameOfThePlace() {
         val noise = street + mapOf("name" to "Viale 20", "city" to "Milano")
         val near = house + mapOf("street" to "Viale Lombardia", "housenumber" to "22", "city" to "Milano")
-        assertEquals("manca il 20", Photon.read(answer(noise, near), "viale Lombardia 20").single().warning)
+        assertEquals("il numero 20 non c'è, si arriva al 22", Photon.read(answer(noise, near), "viale Lombardia 20").single().warning)
         val apostles = mapOf("osm_key" to "amenity", "type" to "house", "name" to "12 Apostoli", "street" to "Vicolo San Marco", "housenumber" to "3", "city" to "Verona")
         val other = apostles + mapOf("name" to "Ristorante Roma", "housenumber" to "12")
         assertEquals("12 Apostoli", Photon.read(answer(apostles, other), "ristorante 12 Apostoli").first().name)
@@ -207,6 +207,85 @@ class SearchTest {
         assertEquals("via Leonardo 3", Photon.spelled("v.Leonardo 3"))
         assertEquals("viale Zara 9 Milano", Photon.spelled("v.le Zara 9 int 2 Milano"))
         assertEquals("largo Augusto 2", Photon.spelled("l.go Augusto 2"))
+    }
+
+    @Test
+    fun theHamletIsShownOnlyToTellTwoStreetsApart() {
+        // Il servizio scrive la frazione che gli sembra vicina, anche per una via del centro.
+        val center = street + mapOf("district" to "Cascina Nuova", "city" to "Lodi")
+        assertEquals("Lodi", Photon.read(answer(center), "via Roma 3 Lodi").single().where)
+        assertEquals("Lodi", Photon.read(answer(center), "via Roma Lodi").single().where)
+        val other = center + mapOf("district" to "Cascina Vecchia", "lat" to 45.48)
+        for (q in listOf("via Roma 3 Lodi", "via Roma Lodi"))
+            assertEquals(q, listOf("Lodi, zona Cascina Nuova", "Lodi, zona Cascina Vecchia"), Photon.read(answer(center, other), q).map { it.where })
+        assertEquals("due pezzi attaccati sono la stessa via", "Lodi", Photon.read(answer(center, other + ("lat" to 45.461)), "via Roma Lodi").single().where)
+        assertEquals("il quartiere scritto conta anche se non si mostra", 45.48, Photon.read(answer(center, other), "via Roma Cascina Vecchia Lodi", here).first().at.lat, 1e-9)
+        // C'è solo un numero, con la lettera: ci si arriva, e si dice.
+        val only = house + mapOf("housenumber" to "7/B", "city" to "Lodi", "county" to "Lodi")
+        assertEquals(listOf("il numero 3 non c'è, si arriva al 7/B", "il numero 3 non c'è, si arriva nella via"), Photon.read(answer(center, only), "via Roma 3 Lodi").map { it.warning })
+    }
+
+    @Test
+    fun saysWhereItGoesInOneShortLine() {
+        fun p(missing: String?, reached: String? = null, notIn: String? = null) = Place("Via Roma", "Lodi", LL(45.0, 9.0), missing, notIn, reached = reached).notice
+        assertEquals("", p(null))
+        assertEquals("Si arriva nella via, non al 12", p("12"))
+        assertEquals("Si arriva all'8, non all'11", p("11", "8"))
+        assertEquals("Si arriva all'84a, non al 110", p("110", "84a"))
+        assertEquals("Non è a Lodi, si arriva al 14, non al 12", p("12", "14", "Lodi"))
+    }
+
+    private val here = LL(45.47, 9.19)
+    private fun far(n: String) = house + mapOf("street" to "Via Garibaldi", "housenumber" to n, "city" to "Genova", "county" to "Genova", "lat" to 44.41, "lon" to 8.93)
+    private val garibaldi = street + mapOf("name" to "Via Garibaldi", "city" to "Milano", "county" to "Milano", "lat" to 45.48)
+
+    @Test
+    fun theStreetNearbyIsShownEvenIfOnlyFarOnesHaveThatNumber() {
+        // Senza il comune: la via è qui vicino ma senza quel numero, che c'è solo in un'altra città.
+        assertEquals("si chiede ancora, senza numero", false, Photon.hasStreet(answer(far("12")), "via Garibaldi 12", here))
+        val r = Photon.read(listOf(answer(far("12")), answer(garibaldi)), "via Garibaldi 12", here)
+        assertEquals(listOf("Milano", "Genova"), r.map { it.where })
+        assertEquals(listOf("il numero 12 non c'è, si arriva nella via", ""), r.map { it.warning })
+        // Il numero giusto nel paese accanto viene prima della via senza numero.
+        val next = far("12") + mapOf("city" to "Sesto San Giovanni", "county" to "Milano", "lat" to 45.50, "lon" to 9.19)
+        assertEquals(listOf("Sesto San Giovanni (prov. Milano)", "Milano"), Photon.read(answer(garibaldi, next), "via Garibaldi 12", here).map { it.where })
+        // Tante vie vicine senza il numero non nascondono quella che ce l'ha.
+        val many = (1..10).map { garibaldi + mapOf("city" to "Paese $it", "lat" to 45.48 + it / 100.0) }.toTypedArray()
+        assertEquals(listOf("Paese 1 (prov. Milano)", "Genova"), Photon.read(answer(*many, far("12")), "via Garibaldi 12", here).take(2).map { it.where })
+        // Il comune può essere finito tra le parole della via.
+        assertEquals("Genova", Photon.read(answer(garibaldi, far("12")), "via Garibaldi Genova 12", here).first().where)
+        assertEquals(true, Photon.hasStreet(answer(garibaldi, far("12")), "via Garibaldi Genova 12", here))
+        assertEquals(false, Photon.hasStreet(answer(garibaldi), "via Garibaldi Genova 12", here))
+    }
+
+    @Test
+    fun aStreetWithoutTheNumberGivesTheNearestOneAndNotItsShops() {
+        val shops = (1..15).map { garibaldi + mapOf("osm_key" to "shop", "type" to "house", "name" to "Negozio $it", "street" to "Via Garibaldi", "housenumber" to "${it * 2}") }
+        val r = Photon.read(answer(*shops.toTypedArray(), garibaldi, far("41")), "via Garibaldi 41", here)
+        assertEquals(listOf("Via Garibaldi 30", "Via Garibaldi", "Via Garibaldi 41"), r.map { it.name })
+        assertEquals(listOf("il numero 41 non c'è, si arriva al 30", "il numero 41 non c'è, si arriva nella via", ""), r.map { it.warning })
+    }
+
+    @Test
+    fun aMistypedStreetIsStillFound() {
+        val noise = (1..15).map { house + mapOf("street" to "Via Numero $it", "housenumber" to "12", "city" to "Milano") }.toTypedArray()
+        for (q in listOf("via Garibladi 12", "via Garibaldo 12", "via Garbaldi 12", "via Garibbaldi 12")) {
+            val r = Photon.read(listOf(answer(*noise), answer(garibaldi)), q, here).single()
+            assertEquals(q, "Via Garibaldi: il numero 12 non c'è, si arriva nella via", "${r.name}: ${r.warning}")
+        }
+        // Se quella scritta esiste, una che ci somiglia non conta.
+        val like = garibaldi + ("name" to "Via Garibaldo")
+        assertEquals(listOf("Via Garibaldi"), Photon.read(answer(like, garibaldi), "via Garibaldi 12", here).map { it.name })
+        assertEquals("le parole corte devono essere uguali", false, Photon.read(answer(house + ("street" to "Via Toma")), "via Roma 12", here).single().warning.isNotEmpty())
+        // Nessuna somiglia: la via trovata senza numero si vede lo stesso, tra le prime.
+        val other = Photon.read(listOf(answer(*noise), answer(garibaldi)), "via dei Mille 12", here)[1]
+        assertEquals("Via Garibaldi: il numero 12 non c'è, si arriva nella via", "${other.name}: ${other.warning}")
+    }
+
+    @Test
+    fun datesInStreetNamesCanBeWrittenInAnyWay() {
+        for ((asked, name) in listOf("via 4 Novembre 12" to "Via IV Novembre", "via IV Novembre 12" to "Via Quattro Novembre", "via XXV Aprile 12" to "Via 25 Aprile", "via Venti Settembre 12" to "Via XX Settembre"))
+            assertEquals(asked, "il numero 12 non c'è, si arriva nella via", Photon.read(answer(house, street + ("name" to name)), asked).single().warning)
     }
 
     @Test

@@ -1449,7 +1449,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         journey.start(place, hud.tolls, from)
         showJourney()
         askForNotes()
-        if (place.warning.isNotEmpty()) hud.showBanner("${place.name}: ${place.warning}", 6000)
+        if (place.notice.isNotEmpty()) hud.showBanner(place.notice, 6000)
     }
 
     /** Una volta sola, al primo viaggio: serve all'avviso "Viaggio in corso", da cui si torna qui o si finisce il viaggio. */

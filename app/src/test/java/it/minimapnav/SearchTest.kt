@@ -226,13 +226,46 @@ class SearchTest {
     }
 
     @Test
+    fun twoStreetsWithTheSameNameInOneTownAreBothShown() {
+        fun at(p: Map<String, Any>, zone: String, lat: Double) = p + mapOf("city" to "Lodi", "county" to "Lodi", "district" to zone, "lat" to lat)
+        val high = at(house, "Alta", 45.46)
+        val low = at(street, "Bassa", 45.48)
+        val r = Photon.read(answer(high, at(street, "Alta", 45.46), low), "via Roma 12 Lodi", here)
+        assertEquals("il numero c'è in una sola", listOf("Via Roma 12: Lodi, zona Alta", "Via Roma: Lodi, zona Bassa"), r.map { "${it.name}: ${it.where}" })
+        assertEquals("c'è in tutte e due", listOf("Lodi, zona Alta", "Lodi, zona Bassa"), Photon.read(answer(high, at(house, "Bassa", 45.48)), "via Roma 12 Lodi", here).map { it.where })
+        assertEquals("due pezzi attaccati sono la stessa via", listOf("Lodi"), Photon.read(answer(high, at(street, "Bassa", 45.463)), "via Roma 12 Lodi", here).map { it.where })
+    }
+
+    @Test
+    fun aPlaceWrittenWithItsAddressKeepsItsName() {
+        val theatre = house + mapOf("osm_key" to "amenity", "name" to "Teatro Verdi", "city" to "Lodi", "county" to "Lodi")
+        val q = "Teatro Verdi, Via Roma 12, Lodi"
+        val r = Photon.read(answer(theatre + ("name" to "Panificio"), theatre), q)
+        assertEquals(listOf("Teatro Verdi: Via Roma 12, Lodi", "Via Roma 12: Lodi"), r.map { "${it.name}: ${it.where}" })
+        assertEquals("il nome non è un comune", listOf("", ""), r.map { it.warning })
+        assertEquals(true, Photon.hasStreet(answer(theatre), q))
+        assertEquals("il numero 14 non c'è, si arriva al 12", Photon.read(answer(theatre), "Teatro Verdi via Roma 14 Lodi").first().warning)
+        assertEquals("senza il suo nome conta l'indirizzo", "Via Roma 12", Photon.read(answer(theatre), "via Roma 12 Lodi").single().name)
+        // Un comune davanti alla via resta un comune, anche se un negozio lontano si chiama così.
+        assertEquals("non è a Lecco", Photon.read(answer(theatre + ("name" to "Bar Lecco")), "Lecco via Roma 12").first().warning)
+    }
+
+    @Test
+    fun aDateInTheStreetNameIsNotTheHouseNumber() {
+        val november = street + ("name" to "Via 4 Novembre")
+        assertEquals("il numero 4 non c'è, si arriva nella via", Photon.read(answer(november), "via 4 Novembre 4 Lodi").single().warning)
+        assertEquals("", Photon.read(answer(november), "via 4 Novembre Lodi").single().warning)
+    }
+
+    @Test
     fun saysWhereItGoesInOneShortLine() {
         fun p(missing: String?, reached: String? = null, notIn: String? = null) = Place("Via Roma", "Lodi", LL(45.0, 9.0), missing, notIn, reached = reached).notice
         assertEquals("", p(null))
         assertEquals("Si arriva nella via, non al 12", p("12"))
         assertEquals("Si arriva all'8, non all'11", p("11", "8"))
+        assertEquals("Si arriva all'1, non al 100", p("100", "1"))
         assertEquals("Si arriva all'84a, non al 110", p("110", "84a"))
-        assertEquals("Non è a Lodi, si arriva al 14, non al 12", p("12", "14", "Lodi"))
+        assertEquals("Si arriva al 14, non al 12, non è a Lodi", p("12", "14", "Lodi"))
     }
 
     private val here = LL(45.47, 9.19)

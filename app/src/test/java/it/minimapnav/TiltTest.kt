@@ -106,6 +106,22 @@ class TiltTest {
     }
 
     @Test
+    fun lightsStayOutOfTheLabels() {
+        val trip = trip()
+        fun view(m: Double) = TiltView(trip.at(m), trip.mapBearing(m), 0.4, 720.0, 720.0, 360.0, 498.0)
+        fun lights(areas: List<FloatArray>) = TiltSigns(trip, listOf(300.0), emptyList())
+            .step(200.0, view(200.0), TiltSigns.Screen(true, 1.0, areas, 0.0), true, emptySet(), { 100.0 }, 22.0, 0.0, ::view)
+            .filter { it.icon == TiltStyle.LIGHT_ICON }
+        val seen = lights(emptyList())
+        assertEquals(1, seen.size)
+        val p = view(200.0).spot(seen[0].at)!!
+        val (x, y) = (p.x - 360).toFloat() to (p.y - 498).toFloat()
+        // Una scritta sopra il semaforo, vista dall'auto: sparisce. Una più in là non lo tocca.
+        assertEquals(0, lights(listOf(floatArrayOf(x - 80, y - 30, x + 80, y - 5))).size)
+        assertEquals(1, lights(listOf(floatArrayOf(x + 100, y - 30, x + 200, y - 5))).size)
+    }
+
+    @Test
     fun viewLooksAhead() {
         val v = TiltView(plane.toLL(0.0, 0.0), .5, 1.0, 412.0, 915.0, 206.0, 640.0)
         assertNotNull(v.spot(v.car))

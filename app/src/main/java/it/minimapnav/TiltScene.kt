@@ -238,13 +238,17 @@ class TiltSigns(private val trip: TiltTrip, lights: List<Double>, private val pl
         taken.add(doubleArrayOf(view.carX - disc, view.carY - disc, view.carX + disc, view.carY + disc))
         val line = generateSequence(10.0) { it + 6 }.takeWhile { it < 700 && done + it <= trip.lengthM }.mapNotNull { view.spot(trip.at(done + it)) }.toList()
 
+        // Le righe in alto sono una, due o tre (indicazione, "Poi", semafori): un semaforo che ci finisce sotto aspetta, e ricompare più in basso.
+        val labels = taken.take(screen.areas.size)
+        fun underLabel(p: TiltView.Spot, h: Double) = labels.any { p.x - h * .3 < it[2] && it[0] < p.x + h * .3 && p.y - h < it[3] && it[1] < p.y }
+
         if (showLights) for (m in lights.filter { it >= done + 4 && it <= done + SEEN_M && trip.ready(it) }.take(3)) {
             val s = sideOf(m, screen, viewAt).let { if (m - done > it.switchM) it.far else it.near }
             for (side in listOf(1, -1)) {
                 val at = baseOf(m, side)
                 val p = view.spot(at) ?: continue
                 val h = heightOf(p, screen)
-                val fits = p.y - h >= screen.topLimit - (if (screen.round) 2 * k else 0.0) &&
+                val fits = !underLabel(p, h) && p.y - h >= screen.topLimit - (if (screen.round) 2 * k else 0.0) &&
                     if (screen.round) hypot(p.x - view.width / 2, p.y - h / 2 - view.height / 2) <= 330 * k else p.x > 17 && p.x < view.width - 17
                 val v = fade("$m/$side", side == s && fits, dt)
                 if (v > .02) out.add(TiltShapes.Sign(at, TiltStyle.LIGHT_ICON, "bottom", h / LIGHT_DP / perspective(p), v))

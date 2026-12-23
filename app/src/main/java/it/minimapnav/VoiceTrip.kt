@@ -9,6 +9,8 @@ class VoiceTrip(private val say: (Phrase) -> Unit, private val prepare: (List<Wo
     private var off = false
     /** Strada segnalata chiusa e percorso nuovo non ancora arrivato: le indicazioni vecchie porterebbero proprio lì. */
     private var closing = false
+    /** Quel percorso non arriva perché manca la rete: finché manca si torna a guidare su quello di prima, meglio che tacere per chilometri. */
+    private var asBefore = false
     private var arrived = false
     /** Cose già dette, che non vanno ripetute a ogni tentativo finché non arriva un percorso. */
     private val told = HashSet<VoiceEvent>()
@@ -22,6 +24,7 @@ class VoiceTrip(private val say: (Phrase) -> Unit, private val prepare: (List<Wo
         guide.reset()
         off = false
         closing = false
+        asBefore = false
         arrived = false
         told.clear()
         waiting.clear()
@@ -36,17 +39,19 @@ class VoiceTrip(private val say: (Phrase) -> Unit, private val prepare: (List<Wo
         // Dopo un ricalcolo la strada resta quella chiusa, ma è già stato detto quando è stato premuto il tasto.
         if (closedAnyway && closing) waiting.add(VoiceEvent.CLOSED_ANYWAY)
         closing = false
+        asBefore = false
         off = false
         told.clear()
     }
 
     override fun routeFailed(why: Why, ask: Ask) {
-        if (why == Why.NO_ROUTE) closing = false
+        if (why == Why.NO_ROUTE) closing = false else asBefore = true
         once(if (why == Why.NO_ANSWER) VoiceEvent.NO_ANSWER else if (ask == Ask.START) VoiceEvent.NO_WAY else VoiceEvent.NO_ROUTE)
     }
 
     override fun closedNoted(closed: ClosedRoad) {
         closing = true
+        asBefore = false
         told.clear()
         waiting.add(VoiceEvent.ROAD_CLOSED)
     }
@@ -71,7 +76,7 @@ class VoiceTrip(private val say: (Phrase) -> Unit, private val prepare: (List<Wo
         off = trip != null && trip.offRoute
         waiting.forEach { e -> guide.event(e, timeMs)?.let(say) }
         waiting.clear()
-        if (trip == null || off || closing || arrived) return
+        if (trip == null || off || closing && !asBefore || arrived) return
         val now = trip.now?.cue()
         val then = trip.then?.cue()
         guide.update(now, then, trip.speed, timeMs)?.let(say)

@@ -115,7 +115,11 @@ class Journey private constructor(private val app: Context) : NavigationListener
         voice.stop()
         // Se non è ancora partito si ferma da solo: fermarlo prima farebbe chiudere l'app.
         JourneyService.up?.stopSelf()
-        ended?.invoke()
+        // Lo schermo di questo viaggio può essere chiuso da un pezzo quando ne parte un altro: non lo si tiene.
+        val tellEnded = ended
+        screen = null
+        ended = null
+        tellEnded?.invoke()
         Log.i(TAG, "viaggio finito")
     }
 

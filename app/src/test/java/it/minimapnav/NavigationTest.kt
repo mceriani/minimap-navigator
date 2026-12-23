@@ -351,6 +351,24 @@ class NavigationTest {
         assertTrue("in galleria sbaglia di $worst m", worst < 45)
     }
 
+    /** Fuori dalle gallerie senza GPS non si sa più niente: va detto finché dura, e non solo quando comincia. */
+    @Test
+    fun withoutGpsInTheOpenTheTripSaysItIsBlindUntilItReturns() {
+        val d = Drive(Town { a, _ -> a.first == 2 && a.second in 4..5 })
+        d.start(d.town.at(2 to 0), north, d.town.at(2 to 8))
+        d.drive((0..8).map { 2 to it }) { (d.trip?.done ?: 0.0) > 1.5 * STEP }
+        val m = d.trip!!.done
+        assertFalse(d.nav.tick(d.t + 4_000)!!.blind)
+        for (s in listOf(6, 60, 900)) d.nav.tick(d.t + s * 1000L)!!.let { assertTrue(it.blind); assertEquals(m, it.done, 1.0) }
+        d.t += 901_000
+        d.nav.onFix(Fix(d.town.at(2 to 2), north, SPEED, 5.0, d.t))
+        assertFalse(d.nav.tick(d.t)!!.blind)
+        // In galleria invece si va avanti a stima.
+        d.drive((2..8).map { 2 to it }, gps = { it.lat < d.town.at(2 to 4).lat }) { (d.trip?.done ?: 0.0) > 4.8 * STEP }
+        assertTrue(d.trip!!.guessed)
+        assertFalse(d.trip!!.blind)
+    }
+
     @Test
     fun aFixFromPhoneMastsInsideATunnelIsIgnored() {
         val d = Drive(Town { a, _ -> a.first == 2 && a.second in 2..3 })

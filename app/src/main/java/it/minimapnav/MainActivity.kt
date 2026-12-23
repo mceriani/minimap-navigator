@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -65,6 +66,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val START_AGE_MS = 15_000L
         private const val START_ACCURACY_M = 60.0
         /** Per quanto resta il tasto "Annulla" dopo aver segnalato una strada chiusa. */
+        /** Quanto una destinazione aspetta il GPS prima che si rinunci. */
+        private const val PENDING_MS = 5 * 60_000L
+        private const val ASK_NOTES = 2
         private const val UNDO_MS = 12_000L
         private const val ROADS_WAIT_MS = 12_000L
         /** Quanto davanti al centro della freccia comincia la linea del percorso: sotto la sua punta, che arriva a 18. */
@@ -249,7 +253,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                         HudView.Button.DEMO -> { hud.menuOpen = false; toggleDemo() }
                         HudView.Button.LICENSES -> showLicenses()
                         HudView.Button.SEARCH -> { hud.menuOpen = false; openSearch() }
-                        HudView.Button.END -> { hud.menuOpen = false; journey.stop() }
+                        HudView.Button.END -> { hud.menuOpen = false; endTrip() }
                         HudView.Button.REOPEN -> { hud.menuOpen = false; undoClosed() }
                         HudView.Button.TOLLS -> toggleTolls()
                         else -> hud.menuOpen = false
@@ -261,6 +265,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     HudView.Button.SEARCH -> openSearch()
                     HudView.Button.CLOSED -> closeRoad()
                     HudView.Button.REOPEN -> undoClosed()
+                    // Fuori dal menu è l'"Annulla" della destinazione che aspetta il GPS.
+                    HudView.Button.END -> pendingPlace = null
                     null -> return false
                     else -> {}
                 }
@@ -818,6 +824,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == ASK_NOTES) {
+            if (Journey.running() != null) JourneyService.up?.showNote()
+            return
+        }
         if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) startGps() else permissionMissing()
     }
 
@@ -839,6 +849,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Durante la simulazione, e finché c'è scritto "Arrivato!", la mappa non segue il GPS vero.
         if (demo != null || SystemClock.elapsedRealtime() < holdUntil) return
         lastReal = Journey.fix(loc)
+        dropOldPending()
         pendingPlace?.let { goTo(it) }
         savePosition(loc)
         // Con un viaggio vero l'auto sta sulla linea; quando la lascia si torna a seguire il GPS.
@@ -1147,6 +1158,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Sceglie il messaggio in alto in base allo stato attuale; se va tutto bene non c'è messaggio. */
     private fun updateStatus() {
         val now = SystemClock.elapsedRealtime()
+        dropOldPending()
         val travel = journeyStatus()
         // Le indicazioni valgono anche se la mappa sotto non è arrivata: un avviso al loro posto le nasconderebbe.
         val guided = travel == null && live != null && journey.trip != null
@@ -1160,7 +1172,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             onlyApproximate -> "Serve la posizione precisa" to "Attivala dalle impostazioni dell'app"
             styleError != null && !guided -> "Mappa non caricata" to (styleError ?: "")
             gpsDisabled -> "GPS spento" to "Attiva la posizione dalle impostazioni rapide"
-            !hasFix -> "In attesa del GPS…" to ""
+            !hasFix -> "In attesa del GPS…" to pendingPlace?.let { "Poi parto per ${it.name}" }.orEmpty()
             travel != null -> travel
             noRoads && !guided -> "Strade non arrivate" to (if (isOnline()) "Internet c'è, ma OpenFreeMap non risponde; riprovo"
                 else "Nessuna connessione a internet")
@@ -1168,6 +1180,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
         hud.status = status
         hud.statusDetail = detail
+        hud.note = if (status.isEmpty()) journeyNote() else ""
+        hud.waiting = pendingPlace != null
         // Se le strade non arrivano ricarico lo stile, a intervalli crescenti (1, 2, 4 minuti, poi ogni 5):
         // non troppo spesso, perché la ricarica interrompe gli scaricamenti in corso.
         if (noRoads) {
@@ -1233,6 +1247,18 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Dove si vuole andare, se si aspetta ancora il GPS per partire. */
     private var pendingPlace: Place? = null
+        set(value) {
+            if (value != null && field != value) pendingSince = SystemClock.elapsedRealtime()
+            field = value
+        }
+    private var pendingSince = 0L
+
+    /** Una destinazione scelta e poi dimenticata non deve far partire un viaggio mezz'ora dopo. */
+    private fun dropOldPending() {
+        if (pendingPlace == null || SystemClock.elapsedRealtime() - pendingSince < PENDING_MS) return
+        pendingPlace = null
+        hud.showBanner("Posizione non trovata: scegli di nuovo dove andare", 6000)
+    }
     /** Perché l'ultimo percorso chiesto non è arrivato, null se è arrivato. */
     private var failed: Why? = null
     private var closing = ""
@@ -1254,7 +1280,21 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         prefs.edit().putString("recents", Recents.write(Recents.with(Recents.read(prefs.getString("recents", null)), place))).apply()
         journey.start(place, hud.tolls, from)
         showJourney()
+        askForNotes()
         if (place.warning.isNotEmpty()) hud.showBanner("${place.name}: ${place.warning}", 6000)
+    }
+
+    /** Una volta sola, al primo viaggio: serve all'avviso "Viaggio in corso", da cui si torna qui o si finisce il viaggio. */
+    private fun askForNotes() {
+        if (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS) || prefs.getBoolean("notesAsked", false)) return
+        prefs.edit().putBoolean("notesAsked", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTES)
+    }
+
+    /** "Fine del viaggio" nel menu, o la rinuncia a una destinazione che aspetta il GPS. */
+    private fun endTrip() {
+        pendingPlace = null
+        journey.stop()
     }
 
     /** Mostra il viaggio in corso, appena partito o già avviato prima di aprire questo schermo. */
@@ -1285,6 +1325,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     private fun undoClosed() {
+        failed = null
         journey.undoClosed()
         hud.closedRoads = journey.closedCount
         hud.offerUndo = false
@@ -1292,6 +1333,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     private fun toggleTolls() {
+        failed = null
         hud.tolls = !hud.tolls
         prefs.edit().putBoolean("tolls", hud.tolls).apply()
         Journey.running()?.setTolls(hud.tolls)
@@ -1315,6 +1357,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
 
         override fun closedNoted(closed: ClosedRoad) {
+            // Un tentativo andato male prima non dice niente di questo.
+            failed = null
             closing = closed.name
             hud.closedRoads = journey.closedCount
             hud.offerUndo = true
@@ -1323,17 +1367,19 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
 
         override fun closedCorrected(closed: ClosedRoad) { closing = closed.name }
-        override fun gpsLost(inTunnel: Boolean) = hud.showBanner(if (inTunnel) "Galleria: vado avanti a stima" else "GPS perso", 4000)
+        /** Fuori dalle gallerie resta scritto finché dura: vedi [journeyStatus]. */
+        override fun gpsLost(inTunnel: Boolean) { if (inTunnel) hud.showBanner("Galleria: vado avanti a stima", 4000) }
     }
 
     /** Cosa si sta aspettando durante il viaggio, da scrivere al posto dell'indicazione. Null se non manca niente. */
     private fun journeyStatus(): Pair<String, String>? {
-        pendingPlace?.let { return "Aspetto una posizione precisa" to "Poi parto per ${it.name}" }
-        val j = Journey.running() ?: return null
+        val j = Journey.running() ?: return pendingPlace?.let { "GPS impreciso" to "Poi parto per ${it.name}" }
         val t = j.trip
         val what = when {
             t == null -> "Calcolo il percorso…"
-            j.wanted == Ask.CLOSED -> "Cerco un'altra strada…"
+            t.blind -> return "GPS perso" to "Aspetto che torni il segnale"
+            // Senza rete si torna alle indicazioni di prima, che valgono ancora oltre la strada chiusa: lo dice [journeyNote].
+            j.wanted == Ask.CLOSED && (t.offRoute || failed != Why.NO_ANSWER) -> "Cerco un'altra strada…"
             t.offRoute && !j.arrived -> "Ricalcolo…"
             else -> return null
         }
@@ -1341,6 +1387,17 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             failed == Why.NO_ANSWER -> if (isOnline()) "Il servizio non risponde: riprovo da solo" else "Manca internet: riprovo da solo"
             j.wanted == Ask.CLOSED && closing.isNotEmpty() -> "Evito $closing"
             else -> ""
+        }
+    }
+
+    /** Quello che è bene sapere mentre le indicazioni vanno avanti. */
+    private fun journeyNote(): String {
+        val j = Journey.running() ?: return ""
+        return when {
+            pendingPlace != null -> "Aspetto il GPS per cambiare meta"
+            j.trip == null || j.wanted == null || failed != Why.NO_ANSWER -> ""
+            isOnline() -> "Nessuna risposta: percorso di prima"
+            else -> "Manca internet: percorso di prima"
         }
     }
 
@@ -1390,7 +1447,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val k = Glide.fade(dt)
             asideLat *= k
             asideLon *= k
-            setTarget(p.lat + asideLat, p.lon + asideLon, s.mapBearing(done), t.speed.toFloat())
+            setTarget(p.lat + asideLat, p.lon + asideLon, s.mapBearing(done), if (t.blind) 0f else t.speed.toFloat())
             if (now - lastRouteUpdate >= 100) {
                 lastRouteUpdate = now
                 val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
@@ -1465,6 +1522,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             }
             return
         }
+        pendingPlace = null
         val m = map
         if (m == null) {
             hud.showBanner("Aspetta che compaia la mappa")

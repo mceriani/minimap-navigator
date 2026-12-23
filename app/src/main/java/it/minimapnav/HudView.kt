@@ -37,6 +37,10 @@ class HudView(context: Context) : View(context) {
     var status = ""
     /** Dettaglio tecnico sotto lo stato (per esempio il motivo di un errore), in piccolo. */
     var statusDetail = ""
+    /** Un avviso piccolo sotto l'indicazione, che resta com'è: per esempio che manca internet. */
+    var note = ""
+    /** Una destinazione aspetta il GPS per partire: si può annullare. */
+    var waiting = false
     /** Versione e commit, in piccolo, per sapere quale versione è installata. */
     var version = ""
     /** Spazio occupato da barra di stato (in alto) e tasti di Android (in basso), in pixel. */
@@ -266,7 +270,8 @@ class HudView(context: Context) : View(context) {
         canvas.scale(radius / 360f, radius / 360f)
         if (sideBars) dialWithBars(canvas) else dialInLine(canvas)
         val m = maneuver
-        if (status.isEmpty() && m != null) dialManeuver(canvas, m)
+        val under = if (status.isEmpty() && m != null) dialManeuver(canvas, m) else 80f
+        if (note.isNotEmpty()) dialNote(canvas, under + 8f)
         canvas.restore()
 
         // Senza indicazione in alto ci va l'avviso, se c'è, oppure il nome della via.
@@ -274,6 +279,8 @@ class HudView(context: Context) : View(context) {
             val t = topText()
             if (t.isNotEmpty()) pill(canvas, cx, cy - radius + 42 * dp, t, 18f, w - 180 * dp)
         }
+
+        if (waiting) undoButton(canvas, RectF(cx - 56 * dp, cy - 36 * dp, cx + 56 * dp, cy + 12 * dp), Button.END)
 
         // Sotto il cerchio due tasti: dove andare, o la strada chiusa durante il viaggio, e il menu.
         val by = min(cy + radius + 48 * dp, h - insetBottom - 70 * dp)
@@ -423,8 +430,8 @@ class HudView(context: Context) : View(context) {
         if (flag) checkers(canvas, x + flagW / 2 - widthOf(below, small, face) / 2 - flagW, y + drop, small * 0.8f)
     }
 
-    /** Prossima indicazione: freccia e distanza, sotto la via in cui si entra, e la svolta dopo se è vicina. */
-    private fun dialManeuver(canvas: Canvas, m: Maneuver) {
+    /** Prossima indicazione: freccia e distanza, sotto la via in cui si entra, e la svolta dopo se è vicina. Ritorna il bordo basso. */
+    private fun dialManeuver(canvas: Canvas, m: Maneuver): Float {
         val side = 58f
         val cy = 48f
         val (value, unit) = splitUnit(Guidance.headline(m))
@@ -468,7 +475,7 @@ class HudView(context: Context) : View(context) {
         }
         val then = maneuverThen
         dialLight(canvas, (if (then == null) 129f else 176f) - thenUp)
-        if (then == null) return
+        if (then == null) return 129f - thenUp + if (lightsToTurn == 0) 0f else 42f
         val gap = Guidance.distanceLabel(Guidance.gap(m, then))
         val poi = widthOf("Poi", 26f, medium)
         val tw = poi + 44 + widthOf(gap, 26f, medium)
@@ -479,6 +486,15 @@ class HudView(context: Context) : View(context) {
         dialText(canvas, gap, x + poi + 44, 159f - thenUp, 26f, medium)
         text.textAlign = Paint.Align.CENTER
         maneuverIcon(canvas, then, x + poi + 22, 150f - thenUp, 30f)
+        return (if (lightsToTurn == 0) 171f else 218f) - thenUp
+    }
+
+    /** L'avviso piccolo [note], con il bordo alto a [top]. */
+    private fun dialNote(canvas: Canvas, top: Float) {
+        val lw = widthOf(note, 26f, medium)
+        dialBox(canvas, 360 - lw / 2 - 14, top, lw + 28, 42f, 21f)
+        text.textAlign = Paint.Align.CENTER
+        dialText(canvas, note, 360f, top + 30, 26f, medium, SOFT_WHITE)
     }
 
     /** "2° semaforo" su una fascetta, con il disegno del semaforo: si gira lì. [top] = bordo alto. */
@@ -551,6 +567,17 @@ class HudView(context: Context) : View(context) {
         } else if (status.isNotEmpty()) {
             pill(canvas, w / 2f, insetTop + 40 * dp, status, 19f, w - 32 * dp)
             cardBottom = insetTop + 62 * dp
+        }
+
+        if (note.isNotEmpty()) {
+            pill(canvas, w / 2f, cardBottom + 22 * dp, note, 15f)
+            cardBottom = rect.bottom
+            labelAreas.add(RectF(rect))
+        }
+        if (waiting) {
+            val top = if (status.isNotEmpty() && statusDetail.isNotEmpty()) insetTop + 118 * dp else cardBottom + 8 * dp
+            undoButton(canvas, RectF(w / 2f - 56 * dp, top, w / 2f + 56 * dp, top + 48 * dp), Button.END)
+            cardBottom = top + 48 * dp
         }
 
         // In basso: la barra del viaggio, e sopra il nome della via in cui sono.
@@ -803,8 +830,8 @@ class HudView(context: Context) : View(context) {
         canvas.drawRoundRect(cx - k * 0.5f, cy - k * 0.14f, cx + k * 0.5f, cy + k * 0.14f, k * 0.04f, k * 0.04f, fill)
     }
 
-    private fun undoButton(canvas: Canvas, r: RectF) {
-        buttons[Button.REOPEN] = r
+    private fun undoButton(canvas: Canvas, r: RectF, button: Button = Button.REOPEN) {
+        buttons[button] = r
         fill.color = CARD
         canvas.drawRoundRect(r, r.height() / 2, r.height() / 2, fill)
         labelAreas.add(r)
@@ -834,7 +861,7 @@ class HudView(context: Context) : View(context) {
             when (it) {
                 Button.MENU, Button.CLOSED -> false
                 Button.LABELS, Button.BARS -> round
-                Button.END -> traveling
+                Button.END -> traveling || waiting
                 Button.REOPEN -> traveling && closedRoads > 0
                 Button.SEARCH -> !demoRunning
                 Button.DEMO -> !traveling
@@ -866,7 +893,7 @@ class HudView(context: Context) : View(context) {
                 Button.DEMO -> if (demoRunning) "■  Ferma la simulazione" else "▶  Simula un viaggio"
                 Button.LICENSES -> "Licenze"
                 Button.SEARCH -> if (traveling) "Cambia destinazione" else "Dove andiamo?"
-                Button.END -> "■  Fine del viaggio"
+                Button.END -> if (traveling) "■  Fine del viaggio" else "Annulla la destinazione"
                 Button.REOPEN -> "Annulla l'ultima strada chiusa"
                 Button.TOLLS -> "Strade a pedaggio: " + if (tolls) "sì" else "no"
                 Button.MENU, Button.CLOSED -> ""

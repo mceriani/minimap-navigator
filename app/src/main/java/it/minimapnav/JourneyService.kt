@@ -18,7 +18,7 @@ class JourneyService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Android vuole l'avviso anche se nel frattempo il viaggio è già finito.
-        startForeground(1, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        showNote()
         up = this
         when {
             intent?.action == END -> Journey.running()?.stop()
@@ -35,6 +35,9 @@ class JourneyService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         Journey.running()?.stop() ?: stopSelf()
     }
+
+    /** L'avviso "Viaggio in corso". Va rifatto se il permesso delle notifiche arriva dopo la partenza. */
+    fun showNote() = startForeground(1, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
 
     private fun note(): Notification {
         getSystemService(NotificationManager::class.java)

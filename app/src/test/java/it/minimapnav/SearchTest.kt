@@ -133,6 +133,8 @@ class SearchTest {
         assertEquals("Comazzo (prov. Lodi)", p.where)
         assertEquals("non è a Lodi", p.warning)
         assertEquals("non è a Lodi", Photon.read(answer(village), "via Roma, Lodi").single().warning)
+        for ((typed, shown) in listOf("lodi" to "Lodi", "CASSANO D'ADDA" to "Cassano d'Adda", "reggio nell'emilia" to "Reggio nell'Emilia", "san donato" to "San Donato", "l'aquila" to "L'Aquila"))
+            assertEquals(typed, "non è a $shown", Photon.read(answer(village), "via roma 12 $typed").single().warning)
         assertEquals("", Photon.read(answer(village), "via Roma 12, 26833 Comazzo LO").single().warning)
         assertEquals("", Photon.read(answer(village), "via Roma 12 Comazzo, Italia").single().warning)
     }

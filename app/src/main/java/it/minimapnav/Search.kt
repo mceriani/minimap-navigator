@@ -52,7 +52,7 @@ private class Asked(text: String) {
         val before = Regex("\\S+").findAll(text.substring(0, end)).toList()
         val kind = if (end == text.length) 0 else before.indexOfFirst { words(it.value).firstOrNull() in KINDS }.coerceAtLeast(0)
         street = before.drop(kind).flatMap { words(it.value) }
-        townText = place((before.take(kind).map { it.value } + rest).joinToString(" "))
+        townText = capitals(place((before.take(kind).map { it.value } + rest).joinToString(" ")))
         town = words(townText)
     }
 
@@ -79,7 +79,7 @@ private class Asked(text: String) {
         private val KINDS = setOf("via", "viale", "corso", "piazza", "piazzale", "largo", "vicolo", "strada", "alzaia", "ripa", "lungarno", "lungolago", "contrada", "localita", "frazione", "statale", "provinciale")
         /** Un numero dopo una parola, e non subito dopo "via" o "corso": lì è il nome. Di "12/14" conta il primo. Dopo può esserci il CAP. */
         private val HOUSE = Regex("(?i)(?<!\\p{L})(?!(?:via|viale|corso|piazza|piazzale|largo|vicolo|strada|ss|sp|sr)\\.?,?\\s)\\p{L}[\\p{L}.']*\\.?,?\\s+" +
-            "(\\d{1,4}(?:\\s?[/ -]?\\s?(?:[a-zA-Z]|bis|ter))?)(?:\\s?[/-]\\s?\\d{1,4})?(?=\\s*(?:,|$)|\\s+(?:-\\s+)?(?:\\d{5}(?!\\d)|\\p{L}{2,}|s\\.))")
+            "(\\d{1,4}(?:\\s?[/ -]?\\s?(?:[a-zA-Z]|bis|ter))?)(?:\\s?[/-]\\s?\\d{1,4})?(?=\\s*(?:,|$)|\\s+(?:-\\s+)?(?:\\d{5}(?!\\d)|\\p{L}{2,}|\\p{L}['’]|s\\.))")
         private val HOUSE_SIGN = Regex("(?i)(?<=\\p{L}|,)\\s+n(?:umero\\s|r?[.°º])\\s*(?=\\d)")
         /** "v.Roma", senza lo spazio. */
         private val GLUED = Regex("(?i)(?<![\\p{L}\\d])((?:s|v|v\\.?le|c\\.?so|p\\.?z?za|p\\.?le|l\\.?go)\\.)(?=\\p{L}{3,})")
@@ -95,6 +95,14 @@ private class Asked(text: String) {
 
         /** Il servizio non conosce le abbreviazioni: "v.le Lombardia n. 3" diventa "viale Lombardia 3". */
         fun spelled(q: String): String = ABBREVIATION.replace(HOUSE_SIGN.replace(GLUED.replace(INSIDE.replace(q, ""), "$1 "), " ")) { SHORT[it.value.lowercase().replace(".", "")] ?: it.value }
+
+        private val SMALL = setOf("d", "di", "de", "del", "dell", "della", "dei", "degli", "delle", "in", "nel", "nell", "nella", "al", "all", "alla", "con", "e", "su", "sul", "sull", "sulla")
+
+        /** Un luogo scritto in fretta, come si scrive: "cassano d'adda" diventa "Cassano d'Adda". */
+        fun capitals(t: String): String = Regex("\\p{L}+").replace(t) { w ->
+            val s = w.value.lowercase()
+            if (w.range.first > 0 && s in SMALL) s else s.replaceFirstChar(Char::uppercase)
+        }
 
         /** Il luogo senza CAP, sigla della provincia e segni attorno: "- 20099 Sesto San Giovanni MI" dà "Sesto San Giovanni". */
         private fun place(t: String): String = t.replace(Regex("(?<!\\d)\\d{5}(?!\\d)"), " ").replace(Regex("(?i)[,\\s]+\\(?[a-z]{2}\\)?\\s*$"), "")

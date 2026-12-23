@@ -118,15 +118,20 @@ class VoiceTripTest {
         c.nav.closeRoad(c.t)
         c.second(c.line.at(714.0).first, c.line.at(714.0).second)
         assertEquals(listOf(VoiceGuide.CLOSED, VoiceGuide.CLOSED_ANYWAY), c.text.take(2))
-        // Finché il percorso nuovo non arriva, quello vecchio non parla: porterebbe alla strada chiusa.
+        // Senza rete il percorso nuovo non arriva: lo si dice una volta e si torna a guidare su quello di prima, per tutto il tempo che manca.
         c.said.clear()
         c.fails = Why.NO_ANSWER
         c.nav.closeRoad(c.t)
-        c.drive(714.0, 1_300.0)
-        assertEquals(listOf(VoiceGuide.CLOSED, VoiceGuide.NO_ANSWER), c.text)
+        c.drive(714.0, 2_500.0)
+        assertEquals(listOf(VoiceGuide.CLOSED, VoiceGuide.NO_ANSWER), c.text.take(2))
+        assertEquals(1, c.text.count { it == VoiceGuide.NO_ANSWER })
+        val turns = c.line.plan.count { it.distanceM in 730.0..2_480.0 }
+        assertTrue("servono svolte", turns > 0)
+        assertEquals("${c.text}", turns, c.said.count { it.urgent && it.words.plain != VoiceGuide.CLOSED && it.words.plain != VoiceGuide.NO_ANSWER })
+        // Quando la rete torna e si passa lo stesso dalla strada chiusa, va ancora detto.
         c.fails = null
-        c.drive(1_300.0, 1_500.0)
-        assertTrue("${c.text}", c.text.size > 2)
+        c.drive(2_500.0, 2_800.0)
+        assertTrue("${c.text}", VoiceGuide.CLOSED_ANYWAY in c.text)
     }
 
     @Test fun senzaGpsFuoriDalleGallerie() {

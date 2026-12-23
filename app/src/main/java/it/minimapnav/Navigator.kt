@@ -31,6 +31,8 @@ class Trip(
     val offRoute: Boolean,
     /** Posizione stimata, senza GPS. */
     val guessed: Boolean,
+    /** Fuori dalle gallerie il GPS manca da un po': non si sa dove sia l'auto né a che velocità vada, e distanze e indicazioni sono ferme. */
+    val blind: Boolean = false,
 )
 
 /**
@@ -267,9 +269,10 @@ class Navigator(
                 listener.gpsLost(false)
             }
         }
+        val blind = quiet > LOST_OUTSIDE_MS && !arrived && (f.off || tunnelAt(r, f.done) == null)
         val (now, then) = Guidance.upcoming(r.plan, f.done)
         val (at, dir) = r.at(f.done)
-        return Trip(r, f.done, at, dir, speed, now?.let { counted(it, f.done) }, then, r.length - f.done, r.timeLeft(f.done), f.off, guessed || gpsLost)
+        return Trip(r, f.done, at, dir, speed, now?.let { counted(it, f.done) }, then, r.length - f.done, r.timeLeft(f.done), f.off, guessed || gpsLost, blind)
     }
 
     /** Quando si è stimata la posizione l'ultima volta, e il pezzo di percorso fatto senza vedere dove si era. */

@@ -64,6 +64,8 @@ dependencies {
     // Motore che disegna la mappa (libero, licenza BSD). Le strade arrivano da OpenFreeMap (dati OpenStreetMap).
     // Variante OpenGL: la revisione ha segnalato problemi della variante Vulkan su GPU PowerVR (Pixel 10).
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.0")
+    // Conti sulle aree (unire strade, arrotondare isolati) per la vista inclinata. Java puro, licenza EPL 2.0 oppure EDL 1.0.
+    implementation("org.locationtech.jts:jts-core:1.20.0")
     testImplementation("junit:junit:4.13.2")
     // Versione vera di org.json per le prove sul computer (quella di Android lì non funziona).
     testImplementation("org.json:json:20240303")

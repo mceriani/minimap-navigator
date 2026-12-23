@@ -1,5 +1,6 @@
 package it.minimapnav
 
+import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.Collections
@@ -121,6 +122,19 @@ class VoiceTest {
     }
 
     private val recorded = VoicePhrases.all().toSet()
+
+    /** Se una frase cambia di una parola la sua registrazione non si trova più, e l'app resterebbe zitta senza dirlo. */
+    @Test fun ogniRegistrazioneENellApp() {
+        val assets = listOf("src/main/assets", "app/src/main/assets").map(::File).first { it.isDirectory }
+        val want = VoicePhrases.all().associateBy { VoicePhrases.file(it) }
+        for (folder in listOf("voce/1", "voce/2")) {
+            val files = File(assets, folder).listFiles().orEmpty().associateBy { it.name }
+            assertEquals("mancano in $folder", emptyList<String>(), want.filterKeys { it !in files }.values.toList())
+            assertEquals("di troppo in $folder", emptySet<String>(), files.keys - want.keys)
+            // Meno di così è un file rotto o muto: "Ricalcolo." pesa più di 2.000 byte.
+            for (f in files.values) assertTrue("$folder/${f.name}: ${want[f.name]}", f.length() > 2_000 && f.readBytes().take(4) == "OggS".toByteArray().toList())
+        }
+    }
 
     /** Tutte le manovre possibili, anche quelle rare che i viaggi di prova non fanno. */
     @Test fun ogniFraseSenzaNomiERegistrata() {

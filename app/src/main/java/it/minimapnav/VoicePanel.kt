@@ -124,7 +124,7 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
             button(if (trying) "Provo…" else "Prova e salva") { save() }
         }
         if (note.isNotEmpty()) rows.addView(text(note, 16f, if (note.endsWith(GOOD)) Color.WHITE else WARNING).apply { setPadding(px(8), px(14), px(8), 0) })
-        rows.addView(text("Le frasi con i nomi le crea Google: riceve i nomi delle vie e delle uscite del tuo percorso. L'app si ferma prima di finire quelle gratis del mese.", 13f, FAINT)
+        rows.addView(text("Le frasi con i nomi le crea Google: riceve i nomi delle vie e delle uscite del tuo percorso. Ogni mese un milione di caratteri è gratis: l'app si ferma a metà.", 13f, FAINT)
             .apply { setPadding(px(8), px(18), px(8), px(18)) })
     }
 

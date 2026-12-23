@@ -24,3 +24,8 @@ I semafori d'Italia (`app/src/main/assets/semafori.bin`) sono un estratto di Ope
 "Semafori d'Italia" con [scripts/semafori.py](scripts/semafori.py), dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
 Anche le strade e il percorso usati nelle prove (`strade-milano.txt.gz`, `percorso-vero.json` e `rotonde-vere.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`) vengono da OpenStreetMap e
 restano sotto ODbL.
+
+## Voce
+
+Le frasi in `app/src/main/assets/voce` sono create con Google Cloud Text-to-Speech, voci Chirp 3 HD Callirrhoe (`1`) e Despina (`2`). Il nome di ogni
+file viene dalle parole della frase (`VoicePhrases.file`): se una frase cambia va creata di nuovo, e una prova controlla che non ne manchi nessuna.

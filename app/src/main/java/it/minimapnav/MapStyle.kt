@@ -34,6 +34,8 @@ object MapStyle {
     /** Tutta la linea del viaggio, anche già fatta: serve solo a tenere lontane scritte e icone (vedi KEEP_CLEAR). */
     const val CLEAR_SOURCE = "percorso-libero"
     const val LIGHT_SOURCE = "semafori"
+    /** A parte, perché quelli sul percorso si aggiornano mentre si spengono vicino alle scritte. */
+    const val ROUTE_LIGHT_SOURCE = "semafori-percorso"
     const val PARKING_SOURCE = "parcheggi"
     private const val PARKING_MIN_ZOOM = 14.7
     /** Dove l'app ha scritto numeri e indicazioni sopra la mappa, per non metterci sotto altre scritte (vedi [hudOffsets]). */
@@ -227,7 +229,7 @@ object MapStyle {
 
         // I semafori fuori dal percorso: piccoli, e sotto il velo di "Percorso in risalto" come il resto della mappa.
         if (Option.LIGHTS in options) {
-            layers.put(lights("semafori", false, 14.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
+            layers.put(lights("semafori", LIGHT_SOURCE, 14.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
                 .put("icon-size", 0.6).put("icon-padding", 3)))
         }
 
@@ -340,8 +342,8 @@ object MapStyle {
 
         // I semafori sul percorso vengono prima di nomi e simboli, di fianco alla linea: servono per contarli.
         if (Option.LIGHTS in options) {
-            layers.put(lights("semafori-percorso", true, 13.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
-                .put("icon-padding", 1)))
+            layers.put(lights("semafori-percorso", ROUTE_LIGHT_SOURCE, 13.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
+                .put("icon-padding", 1)).put("paint", JSONObject().put("icon-opacity", JSONArray(listOf("get", "visibile")))))
         }
         // Nella vista tonda i numeri hanno lo sfondo trasparente: sotto deve restare solo la mappa, senza icone e nomi.
         layers.put(JSONObject().put("id", "tieni-libero-app").put("type", "symbol").put("source", HUD_SOURCE)
@@ -359,6 +361,8 @@ object MapStyle {
                 .put(ARROW_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(LIGHT_SOURCE, JSONObject().put("type", "geojson")
+                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+                .put(ROUTE_LIGHT_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(PARKING_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
@@ -507,9 +511,8 @@ object MapStyle {
     fun needsGlyphs(options: Set<Option>) =
         options.any { it == Option.NAMES || it == Option.SHIELDS }
 
-    private fun lights(id: String, onRoute: Boolean, minZoom: Double) = JSONObject().put("id", id).put("type", "symbol")
-        .put("source", LIGHT_SOURCE).put("minzoom", minZoom)
-        .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "percorso")), onRoute)))
+    private fun lights(id: String, source: String, minZoom: Double) =
+        JSONObject().put("id", id).put("type", "symbol").put("source", source).put("minzoom", minZoom)
 
     private fun fill(id: String, sourceLayer: String, color: Int, filter: JSONArray?): JSONObject {
         val o = JSONObject().put("id", id).put("type", "fill").put("source", SOURCE)

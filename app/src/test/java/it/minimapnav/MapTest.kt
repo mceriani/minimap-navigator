@@ -624,8 +624,8 @@ class MapTest {
     /** Una freccia che sfiora una scritta si spegne una volta e torna solo dopo due secondi lontano: non lampeggia. */
     @Test
     fun arrowsDoNotBlinkNearLabels() {
-        val a = listOf(OneWayArrow(LL(45.48, 9.2), 0.0, 100.0))
-        val fade = ArrowFade()
+        val a = listOf(LL(45.48, 9.2))
+        val fade = LabelFade(2.0)
         fun run(target: Double, frames: Int) = (1..frames).map { fade.step(a, listOf(target), 1 / 30.0)[0] }
         assertEquals("all'inizio è già come deve essere", 1.0, run(1.0, 1)[0], 0.0)
         val off = run(0.0, 10)

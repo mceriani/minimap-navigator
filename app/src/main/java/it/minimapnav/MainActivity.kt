@@ -398,7 +398,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Quanto si vedeva ogni freccia nell'ultimo disegno. */
     private var arrowsSeen = emptyList<Double>()
-    private val arrowFade = ArrowFade()
+    private val arrowFade = LabelFade(2.0)
     /** Le frecce mandate alla mappa, e dov'era l'auto quando sono state scelte. */
     private var arrowsNear = emptyList<OneWayArrow>()
     private var arrowsFrom = LL(0.0, 0.0)
@@ -418,7 +418,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Alla mappa vanno solo le frecce vicine allo schermo, con un margine per la strada fino al prossimo ridisegno.
         if (redraw) arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
         val areas = hud.areasFromCar(w, h)
-        val seen = arrowFade.step(arrowsNear, arrowsNear.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
+        val seen = arrowFade.step(arrowsNear.map { it.at }, arrowsNear.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
         if (!redraw && seen == arrowsSeen) return
         if (redraw) {
             arrowsZoom = zoom
@@ -527,9 +527,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val aside = LIGHT_ASIDE_DP * Geo.metersPerDp(z, lat)
         arrowSearch.execute {
             val icons = TrafficLights.icons(trafficLights.near(here, LIGHTS_M), trip?.path.orEmpty(), ahead, aside)
-            val features = icons.map { i ->
-                Feature.fromGeometry(Point.fromLngLat(i.at.lon, i.at.lat)).apply { addBooleanProperty("percorso", i.onRoute) }
-            }
+            val features = icons.filter { !it.onRoute }.map { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) }
             runOnUiThread {
                 lightsBusy = false
                 if (map?.style !== style) return@runOnUiThread
@@ -537,9 +535,37 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 if (lightsStyle !== style || lightsTrip !== trip)
                     Log.i(TAG, "semafori: ${icons.count { it.onRoute }} sul percorso, ${icons.count { !it.onRoute }} altri vicini")
                 source.setGeoJson(FeatureCollection.fromFeatures(features))
+                routeLights = icons.filter { it.onRoute }
                 lightsStyle = style; lightsTrip = trip; lightsLeft = ahead.size; lightsAround = here; lightsZoom = z
             }
         }
+    }
+
+    private var routeLights = emptyList<LightIcon>()
+    /** L'elenco disegnato per ultimo, e quanto si vedeva ognuno. */
+    private var routeLightsDrawn: List<LightIcon>? = null
+    private var routeLightsSeen = emptyList<Double>()
+    /** Meno attesa che per le frecce: un semaforo sul percorso serve appena si può vedere. */
+    private val lightFade = LabelFade(1.0)
+
+    /** Spegne poco a poco i semafori sul percorso che stanno per toccare una scritta o il bordo, e li riaccende quando sono lontani. */
+    private fun drawRouteLights(dt: Double) {
+        val style = map?.style ?: return
+        if (MapStyle.Option.LIGHTS !in options || lightsStyle !== style) return
+        val w = mapView.width.toFloat()
+        val h = mapView.height.toFloat()
+        val scale = Geo.metersPerDp(zoom, lat)
+        val car = LL(lat, lon)
+        val areas = hud.areasFromCar(w, h)
+        val border = hud.borderFromCar(w, h)
+        val seen = lightFade.step(routeLights.map { it.on }, routeLights.map { TrafficLights.visibility(it, car, heading, scale, areas, border) }, dt)
+        if (seen == routeLightsSeen && routeLightsDrawn === routeLights) return
+        val source = style.getSourceAs<GeoJsonSource>(MapStyle.ROUTE_LIGHT_SOURCE) ?: return
+        routeLightsSeen = seen
+        routeLightsDrawn = routeLights
+        source.setGeoJson(FeatureCollection.fromFeatures(routeLights.zip(seen).filter { it.second > 0 }.map { (l, visible) ->
+            Feature.fromGeometry(Point.fromLngLat(l.at.lon, l.at.lat)).apply { addNumberProperty("visibile", visible) }
+        }))
     }
 
     /** Percorso da colorare sulla mappa (per ora quello della simulazione). */
@@ -765,6 +791,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         updateArrows()
         drawArrows(dt)
         drawLights()
+        drawRouteLights(dt)
         drawParkings()
         pushHudAreas()
         confirmOptions()

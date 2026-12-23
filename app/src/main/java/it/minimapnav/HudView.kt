@@ -217,6 +217,12 @@ class HudView(context: Context) : View(context) {
             labelAreas.flatMap { MapStyle.hudOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
     }
 
+    /** Il bordo della vista tonda rispetto all'auto, in dp: centro e raggio. null a tutto schermo. */
+    fun borderFromCar(w: Float, h: Float): FloatArray? {
+        val car = carPoint(w, h)
+        return border(w, h)?.let { (cx, cy, r) -> floatArrayOf((cx - car.x) / dp, (cy - car.y) / dp, r / dp) }
+    }
+
     /** Quanto dista dall'auto l'angolo più lontano dello schermo, in dp. */
     fun reachDp(w: Float, h: Float): Double {
         val car = carPoint(w, h)
@@ -232,6 +238,7 @@ class HudView(context: Context) : View(context) {
     /** Vista tonda con le barre colorate sul bordo (velocità e viaggio), o con i tre numeri in linea. */
     var sideBars = false
     private val dialEdge = RectF(15f, 15f, 705f, 705f)
+    private val dialRim = RectF(2f, 2f, 718f, 718f)
     private val medium = Typeface.create(Typeface.DEFAULT, 500, false)
 
     /** Colore dietro numeri e scritte. Sulle mappe chiare o con strade bianche il velo è più scuro, altrimenti il bianco non si legge. */
@@ -310,6 +317,11 @@ class HudView(context: Context) : View(context) {
         stroke.color = CARD
         stroke.strokeWidth = 30f
         canvas.drawArc(dialEdge, start, sweep, false, stroke)
+        // Il nero esce di poco dal cerchio: finendo proprio sul bordo lascerebbe un filo di mappa tra la barra e il nero di fuori.
+        stroke.strokeCap = Paint.Cap.BUTT
+        stroke.strokeWidth = 8f
+        canvas.drawArc(dialRim, start, sweep, false, stroke)
+        stroke.strokeCap = Paint.Cap.ROUND
         stroke.color = Color.argb(51, 255, 255, 255)
         stroke.strokeWidth = 11f
         canvas.drawArc(dialEdge, start, sweep, false, stroke)

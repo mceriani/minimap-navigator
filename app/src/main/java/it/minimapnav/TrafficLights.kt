@@ -2,10 +2,12 @@ package it.minimapnav
 
 import java.nio.ByteBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 
-/** Un semaforo da disegnare: dove, e se è sul percorso (più grande, di fianco alla linea) o no. */
-class LightIcon(val at: LL, val onRoute: Boolean)
+/** Un semaforo da disegnare: dove, e se è sul percorso (più grande, di fianco alla linea) o no. [on]: il suo punto sulla strada, che non cambia con lo zoom. */
+class LightIcon(val at: LL, val onRoute: Boolean, val on: LL = at)
 
 /**
  * I semafori d'Italia, da OpenStreetMap. La mappa di OpenFreeMap non li ha, quindi stanno in un file dentro l'app, scritto
@@ -108,6 +110,23 @@ class TrafficLights(private val data: ByteArray) {
             return if (before.isEmpty() || before.last() < turnM - BEFORE_TURN_M) 0 else before.size
         }
 
+        /** Metà della larghezza e dell'altezza dell'icona grande, in dp. */
+        private const val HALF_W = 8.0
+        private const val HALF_H = 17.5
+
+        /**
+         * Quanto si vede un semaforo sul percorso, da 0 a 1: vicino a una scritta, o al bordo della mappa rotonda, si spegne prima di
+         * toccarlo. [areas]: i riquadri delle scritte; [border]: centro e raggio del cerchio. Tutto rispetto all'auto, in dp.
+         */
+        fun visibility(l: LightIcon, car: LL, heading: Double, metersPerDp: Double, areas: List<FloatArray>, border: FloatArray?): Double {
+            val (x, y) = LabelFade.onScreen(l.at, car, heading, metersPerDp)
+            val label = areas.minOfOrNull { r ->
+                hypot(maxOf(r[0] - x - HALF_W, x - HALF_W - r[2], 0.0), maxOf(r[1] - y - HALF_H, y - HALF_H - r[3], 0.0))
+            } ?: Double.MAX_VALUE
+            val edge = border?.let { (cx, cy, r) -> r - hypot(abs(x - cx) + HALF_W, abs(y - cy) + HALF_H) } ?: Double.MAX_VALUE
+            return LabelFade.near(minOf(label, edge))
+        }
+
         /**
          * Le icone: quelle dei semafori sul percorso stanno a destra della linea, alla distanza [asideM], così non la
          * coprono; degli altri una sola per incrocio.
@@ -118,7 +137,7 @@ class TrafficLights(private val data: ByteArray) {
             for (d in onRoute) {
                 val (p, dir) = DemoRoute.at(path, d)
                 taken.add(p)
-                out.add(LightIcon(Geo.move(p.lat, p.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true))
+                out.add(LightIcon(Geo.move(p.lat, p.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true, p))
             }
             for (p in all) if (taken.none { Geo.distance(it.lat, it.lon, p.lat, p.lon) < SAME_M }) {
                 taken.add(p)

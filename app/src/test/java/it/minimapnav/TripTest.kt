@@ -333,6 +333,23 @@ class TripTest {
         assertTrue(italy.near(LL(40.0, 12.0), 5000.0).isEmpty())
     }
 
+    /** Il semaforo sul percorso si spegne prima di toccare una scritta o il bordo della mappa rotonda, e non lampeggia. */
+    @Test
+    fun routeLightFadesNearLabelsAndBorder() {
+        val car = LL(45.48, 9.2)
+        val box = listOf(floatArrayOf(-60f, -150f, 60f, -120f))
+        fun seen(x: Double, y: Double, areas: List<FloatArray> = box, border: FloatArray? = floatArrayOf(0f, -75f, 192f)): Double {
+            val at = LL(car.lat - y / 111_320, car.lon + x / (111_320 * Math.cos(Math.toRadians(car.lat))))
+            return TrafficLights.visibility(LightIcon(at, true), car, 0.0, 1.0, areas, border)
+        }
+        assertEquals(1.0, seen(20.0, -80.0), 0.0)
+        assertEquals("a 3 dp dalla scritta", 0.0, seen(20.0, -99.5), 0.0)
+        assertTrue("a 8 dp si sta spegnendo", seen(20.0, -94.5) in 0.3..0.7)
+        assertEquals("di fianco alla scritta", 1.0, seen(82.0, -135.0), 0.0)
+        assertEquals("tagliato dal bordo", 0.0, seen(185.0, -75.0), 0.0)
+        assertEquals("sul telefono il cerchio non c'è", 1.0, seen(185.0, -75.0, border = null), 0.0)
+    }
+
     @Test
     fun lightsAreCountedOncePerCrossing() {
         val path = listOf(p(0.0, 0.0), p(0.0, 600.0), p(300.0, 600.0))

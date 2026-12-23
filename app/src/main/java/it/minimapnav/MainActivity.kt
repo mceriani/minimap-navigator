@@ -415,16 +415,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var hudAreas = emptyList<Pair<Float, Float>>()
     private var hudAt = LL(0.0, 0.0)
 
-    /** Dice alla mappa dove sono le scritte della vista tonda e dove finisce lo schermo. Le icone invisibili seguono l'auto, spostate ogni pochi dp. */
+    /** Dice alla mappa dove sono le scritte sopra la mappa e dove finisce lo schermo. Le icone invisibili seguono l'auto, spostate ogni pochi dp. */
     private fun pushHudAreas() {
         val st = map?.style ?: return
-        val dp = resources.displayMetrics.density
-        val car = hud.carPoint(mapView.width.toFloat(), mapView.height.toFloat())
-        val areas = hud.border(mapView.width.toFloat(), mapView.height.toFloat())?.let { (cx, cy, r) ->
-            MapStyle.borderOffsets((cx - car.x) / dp, (cy - car.y) / dp, r / dp) + hud.labelAreas.flatMap {
-                MapStyle.hudOffsets((it.left - car.x) / dp, (it.top - car.y) / dp, (it.right - car.x) / dp, (it.bottom - car.y) / dp)
-            }
-        } ?: MapStyle.sideOffsets(-car.x / dp, (mapView.width - car.x) / dp, -car.y / dp, (mapView.height - car.y) / dp)
+        val areas = hud.keepClear(mapView.width.toFloat(), mapView.height.toFloat())
         val moved = Geo.distance(lat, lon, hudAt.lat, hudAt.lon) > 4 * Geo.metersPerDp(zoom, lat)
         if (hudStyle === st && areas == hudAreas && (areas.isEmpty() || !moved)) return
         val source = st.getSourceAs<GeoJsonSource>(MapStyle.HUD_SOURCE) ?: return

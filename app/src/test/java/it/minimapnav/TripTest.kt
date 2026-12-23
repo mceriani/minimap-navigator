@@ -183,12 +183,21 @@ class TripTest {
         assertEquals("2ª uscita · Via F.lli Cervi", StreetNames.shorter("2ª uscita · Via Fratelli Cervi e Martiri della Libertà").last())
         assertEquals("P.za Dalla Chiesa", StreetNames.shorter("Piazza Generale Carlo Alberto Dalla Chiesa").last())
         assertEquals("Via Melzi d'Eril", StreetNames.shorter("Via Francesco Melzi d'Eril").last())
+        assertEquals("P.za de Biasio", StreetNames.shorter("Piazza Don Bruno de Biasio").last())
+        assertEquals("Via de la Barca", StreetNames.shorter("Via Pietro Calderon de la Barca").last())
+        assertEquals("Via della Torre", StreetNames.shorter("Via Don Francesco Beniamino della Torre").last())
+        assertEquals("Via Cuore Immacolato di Maria", StreetNames.shorter("Via Cuore Immacolato di Maria").last())
+        assertEquals("P.za Papa Giovanni XXIII", StreetNames.shorter("Piazza Papa Giovanni Ventitreesimo").last())
+        assertEquals("su Via Cavour", StreetNames.shorter("su Via Camillo Benso conte di Cavour").last())
+        assertEquals("Via Quarto", StreetNames.shorter("Via Quarto").last())
+        assertEquals("L.go Mozart", StreetNames.shorter("Largo Wolfgang Amadeus Mozart").last())
+        assertEquals("Via Sommacampagna", StreetNames.shorter("Via privata Sommacampagna").last())
         assertEquals("Via Martiri di Cefalonia", StreetNames.shorter("Via Martiri di Cefalonia e Corfù").last())
         assertEquals("Via G. e L. Rossi", StreetNames.shorter("Via Giuseppe e Luigi Rossi").last())
         assertEquals("2ª uscita · P.za S. Giovanni Bosco", StreetNames.shorter("2ª uscita · Piazza San Giovanni Bosco").last())
-        assertEquals("Via V. Emanuele Secondo", StreetNames.shorter("Via Vittorio Emanuele Secondo").last())
+        assertEquals("Via V. Emanuele II", StreetNames.shorter("Via Vittorio Emanuele Secondo").last())
         assertEquals(listOf("Via Primo Levi"), StreetNames.shorter("Via Primo Levi"))
-        assertEquals("Via Papa G. Paolo Secondo", StreetNames.shorter("Via Papa Giovanni Paolo Secondo").last())
+        assertEquals("Via Papa G. Paolo II", StreetNames.shorter("Via Papa Giovanni Paolo Secondo").last())
         assertEquals("P.le Papa Giovanni XXIII", StreetNames.shorter("Piazzale Papa Giovanni XXIII").last())
         assertEquals("SP ex SS 35 dei Giovi", StreetNames.shorter("Strada Provinciale ex Strada Statale 35 dei Giovi").last())
         assertEquals("Via S. Giovanni Battista", StreetNames.shorter("Via San Giovanni Battista").last())
@@ -290,7 +299,7 @@ class TripTest {
         val all = List(400) { Parking(LL(45.55 + rnd.nextDouble() * 0.01, 9.07 + rnd.nextDouble() * 0.014), 1 + rnd.nextInt(90)) }
         for (z in listOf(14.0, 15.5, 16.2)) {
             val shown = Parkings.pick(all, z)
-            val room = 140 * Geo.metersPerDp(Parkings.step(z), 45.55)
+            val room = 200 * Geo.metersPerDp(Parkings.step(z), 45.55)
             assertTrue("$z: ${shown.size}", shown.isNotEmpty() && shown.size < all.size / 2)
             for ((i, a) in shown.withIndex()) for (b in shown.drop(i + 1))
                 assertTrue(Geo.distance(a.at.lat, a.at.lon, b.at.lat, b.at.lon) > room * 0.7)
@@ -339,5 +348,9 @@ class TripTest {
         val o = MapStyle.hudOffsets(-50f, 10f, 50f, 40f)
         val half = MapStyle.EMPTY_DP / 2f
         for (x in -50..50) for (y in 10..40) assertTrue(o.any { abs(it.first - x) <= half && abs(it.second - y) <= half })
+        // Quelle distanziate del telefono: un simbolo largo 20 dp che tocca il rettangolo per più di 2 dp ne incontra sempre una.
+        val c = MapStyle.coarseOffsets(-160f, 0f, 160f, 83f)
+        assertTrue("${c.size}", c.size < 45)
+        for (x in -168..168 step 2) for (y in -8..91) assertTrue("$x $y", c.any { abs(it.first - x) <= half + 10 && abs(it.second - y) <= half + 10 })
     }
 }

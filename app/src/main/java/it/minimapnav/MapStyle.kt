@@ -35,6 +35,7 @@ object MapStyle {
     const val CLEAR_SOURCE = "percorso-libero"
     const val LIGHT_SOURCE = "semafori"
     const val PARKING_SOURCE = "parcheggi"
+    private const val PARKING_MIN_ZOOM = 14.7
     /** Dove l'app ha scritto numeri e indicazioni sopra la mappa, per non metterci sotto altre scritte (vedi [hudOffsets]). */
     const val HUD_SOURCE = "scritte-app"
     private const val KEEP_CLEAR = "tieni-libero"
@@ -281,7 +282,9 @@ object MapStyle {
         }
         // I parcheggi li sceglie l'app, uno per zona (vedi Parkings).
         if (Option.PARKING in options) {
-            layers.put(JSONObject().put("id", "poi-parking").put("type", "symbol").put("source", PARKING_SOURCE).put("minzoom", 13)
+            layers.put(JSONObject().put("id", "poi-parking").put("type", "symbol").put("source", PARKING_SOURCE)
+                // In velocità la mappa si allarga e i parcheggi non servono.
+                .put("minzoom", PARKING_MIN_ZOOM)
                 .put("layout", JSONObject().put("icon-image", ICON_PARKING).put("icon-padding", 4)))
         }
 
@@ -395,7 +398,23 @@ object MapStyle {
 
     /** Lo stesso lungo i due lati dello schermo nella vista telefono: [left] e [right] sono i bordi rispetto all'auto, in dp. */
     fun sideOffsets(left: Float, right: Float, top: Float, bottom: Float): List<Pair<Float, Float>> =
-        listOf(left - EMPTY_DP * 0.3f, right + EMPTY_DP * 0.3f).flatMap { x -> hudOffsets(x - EMPTY_DP / 2f, top, x + EMPTY_DP / 2f, bottom) }
+        listOf(left - EMPTY_DP * 0.3f, right + EMPTY_DP * 0.3f).flatMap { x -> coarseOffsets(x - EMPTY_DP / 2f, top, x + EMPTY_DP / 2f, bottom) }
+
+    /**
+     * Come [hudOffsets], ma con le icone invisibili distanziate: sui riquadri grandi del telefono ne bastano meno della metà, perché
+     * tra una e l'altra non passano né un simbolo né un nome. Quelle in fondo toccano i lati del rettangolo.
+     */
+    fun coarseOffsets(left: Float, top: Float, right: Float, bottom: Float): List<Pair<Float, Float>> {
+        fun centres(a: Float, b: Float): List<Float> {
+            val free = b - a - EMPTY_DP
+            if (free <= 0) return listOf((a + b) / 2)
+            val n = Math.ceil((free / COARSE_DP).toDouble()).toInt()
+            return List(n + 1) { a + EMPTY_DP / 2f + free * it / n }
+        }
+        return centres(top, bottom).flatMap { y -> centres(left, right).map { it to y } }
+    }
+
+    private const val COARSE_DP = 34
 
     const val VEIL_LAYER = "velo"
     const val VEIL_COLOR = 0xFF05070A.toInt()

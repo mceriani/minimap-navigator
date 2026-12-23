@@ -199,8 +199,23 @@ class HudView(context: Context) : View(context) {
     var solidLabels = false
     /** A quale semaforo si gira, contando da quello davanti; 0 = non si gira a un semaforo. */
     var lightsToTurn = 0
-    /** Vista tonda: i riquadri trasparenti disegnati nell'ultimo fotogramma, in pixel dello schermo. */
-    val labelAreas = ArrayList<RectF>()
+    /** I riquadri disegnati sopra la mappa nell'ultimo fotogramma, in pixel dello schermo. */
+    private val labelAreas = ArrayList<RectF>()
+
+    /**
+     * Dove la mappa non deve mettere nomi e icone, perché finirebbero sotto le scritte o tagliati dal bordo: posizioni rispetto
+     * all'auto, in dp, per le icone invisibili di [MapStyle.HUD_SOURCE].
+     */
+    fun keepClear(w: Float, h: Float): List<Pair<Float, Float>> {
+        val car = carPoint(w, h)
+        fun x(v: Float) = (v - car.x) / dp
+        fun y(v: Float) = (v - car.y) / dp
+        val (cx, cy, r) = border(w, h) ?: return MapStyle.sideOffsets(x(0f), x(w), y(0f), y(h)) +
+            labelAreas.flatMap { MapStyle.coarseOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
+        return MapStyle.borderOffsets(x(cx), y(cy), r / dp) +
+            labelAreas.flatMap { MapStyle.hudOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
+    }
+
     /** Vista tonda con le barre colorate sul bordo (velocità e viaggio), o con i tre numeri in linea. */
     var sideBars = false
     private val dialEdge = RectF(15f, 15f, 705f, 705f)
@@ -474,6 +489,7 @@ class HudView(context: Context) : View(context) {
      */
     private fun drawRect(canvas: Canvas, w: Float, h: Float) {
         val bottom = h - insetBottom
+        labelAreas.clear()
         if (tilted) {
             // Foschia verso l'orizzonte: in lontananza la mappa sfuma, l'occhio resta sulla strada vicina.
             haze(canvas, 0f, insetTop + (h - insetTop) * 0.26f, w)
@@ -486,6 +502,7 @@ class HudView(context: Context) : View(context) {
 
         // In alto: riquadro della prossima indicazione (o un avviso, se c'è un problema).
         val cardTop = insetTop + 10 * dp
+        labelAreas.add(RectF(0f, 0f, w, cardTop))
         var cardBottom = insetTop + 10 * dp
         val m = maneuver
         if (status.isEmpty() && m != null) {
@@ -499,7 +516,11 @@ class HudView(context: Context) : View(context) {
         val barBottom = bottom - 30 * dp
         val barTop = barBottom - 72 * dp
         drawTripBar(canvas, w, barTop, barBottom)
-        if (streetName.isNotEmpty()) pill(canvas, w / 2f, barTop - 26 * dp, streetName, 16f, w - 48 * dp)
+        labelAreas.add(RectF(0f, barTop, w, h))
+        if (streetName.isNotEmpty()) {
+            pill(canvas, w / 2f, barTop - 26 * dp, streetName, 16f, w - 48 * dp)
+            labelAreas.add(RectF(rect.left, rect.top, rect.right, rect.bottom))
+        }
         freeArea.set(18 * dp, cardBottom + 18 * dp, w - 18 * dp, barTop - 58 * dp)
     }
 
@@ -541,6 +562,7 @@ class HudView(context: Context) : View(context) {
         val r = RectF(left, top, left + cardW, main)
         fill.color = CARD
         canvas.drawRoundRect(r, 19 * dp, 19 * dp, fill)
+        labelAreas.add(r)
         // Quadrato colorato con la freccia, nel colore del percorso: si lega alla linea sulla mappa.
         val sq = RectF(r.left + pad, r.top + pad, r.left + pad + side, main - pad)
         fill.color = style.route
@@ -575,6 +597,7 @@ class HudView(context: Context) : View(context) {
             val left = cx + (thenW + between - lightW) / 2
             fill.color = CARD
             canvas.drawRoundRect(left, top, left + lightW, top + 34 * dp, 17 * dp, 17 * dp, fill)
+            labelAreas.add(RectF(left, top, left + lightW, top + 34 * dp))
             lightIcon(canvas, left + 21 * dp, top + 17 * dp, 20 * dp)
             text.textAlign = Paint.Align.LEFT
             text.textSize = 18 * dp
@@ -601,6 +624,7 @@ class HudView(context: Context) : View(context) {
         val bottom = top + 34 * dp
         fill.color = CARD
         canvas.drawRoundRect(left, top, left + pillW, bottom, 17 * dp, 17 * dp, fill)
+        labelAreas.add(RectF(left, top, left + pillW, bottom))
         val base = top + 23.4f * dp
         text.textAlign = Paint.Align.LEFT
         word()
@@ -831,6 +855,7 @@ class HudView(context: Context) : View(context) {
                 o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
                 detailLabel != MapStyle.Detail.MIN.label || MapStyle.Option.TILT in options -> ""
                 o == MapStyle.Option.BUILDINGS -> " (spenti da \"Minimo\")"
+                o == MapStyle.Option.HEIGHTS -> " (spenta da \"Minimo\")"
                 o == MapStyle.Option.GREEN -> " (spento da \"Minimo\")"
                 else -> ""
             }

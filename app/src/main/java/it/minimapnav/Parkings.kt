@@ -9,7 +9,7 @@ class Parking(val at: LL, val rank: Int)
  */
 object Parkings {
     /** Distanza sullo schermo tra un parcheggio e l'altro, in dp. */
-    private const val ROOM_DP = 140.0
+    private const val ROOM_DP = 200.0
 
     /** Lo zoom arrotondato per cui si scelgono i parcheggi: la scelta cambia solo ogni mezzo livello. */
     fun step(zoom: Double): Double = Math.floor(zoom * 2) / 2

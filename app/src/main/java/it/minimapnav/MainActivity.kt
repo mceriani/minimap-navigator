@@ -114,6 +114,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
     private val nearTiles by nearTilesMade
     private val routeSearch = Executors.newSingleThreadExecutor()
+    /** Solo per [routeSearch]. */
+    private val ringsAround = RingsAround()
     private val prefs by lazy { getSharedPreferences("impostazioni", MODE_PRIVATE) }
     private var styleIndex = 0
     private var detail = MapStyle.Detail.MED
@@ -1521,6 +1523,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private var checked = 0L
         private val glide = Glide()
         private var glideOn: Route? = null
+        /** L'ultimo percorso arrivato, e da quando la sua linea si sta preparando. */
+        private var wanted: Route? = null
+        private var wantedAt = 0L
         /** Quanto è spostata la freccia dalla linea, in gradi, mentre ci entra: sparisce in un secondo. */
         private var asideLat = 0.0
         private var asideLon = 0.0
@@ -1535,9 +1540,18 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (t == null) return
             prepare(t)
             val s = shown
+            if (wanted !== t.route) {
+                wanted = t.route
+                wantedAt = SystemClock.elapsedRealtime()
+            }
             val good = s != null && s.route === t.route && !t.offRoute
             if (!good) {
                 onLine = false
+                // Le indicazioni sono già quelle del percorso nuovo: quella vecchia non può restare disegnata, manderebbe da un'altra parte.
+                if (s?.route !== t.route && route.isNotEmpty()) {
+                    route = emptyList()
+                    pushRoute()
+                }
                 return
             }
             s!!
@@ -1582,12 +1596,15 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             tilesUsed = tiles.keys
             val lights = journey.routeLights
             routeSearch.execute {
-                val made = LiveTrip(t.route, t.done, Roundabouts.direct(tiles.values.flatMap { it.roads }).rings, tiles.values.flatMap { it.drawn }, lights)
+                val made = LiveTrip(t.route, t.done, ringsAround.of(tiles.values), tiles.values.flatMap { it.drawn }, lights)
                 runOnUiThread {
                     if (making !== mine) return@runOnUiThread
                     making = null
                     if (live !== this || journey.trip == null) return@runOnUiThread
-                    if (shown?.route !== made.route) arrowsZoom = 0.0
+                    if (shown?.route !== made.route) {
+                        arrowsZoom = 0.0
+                        if (made.route === wanted) Log.i(TAG, "linea nuova dopo ${SystemClock.elapsedRealtime() - wantedAt} ms")
+                    }
                     shown = made
                     pictureOld = true
                 }

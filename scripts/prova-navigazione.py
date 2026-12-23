@@ -353,6 +353,8 @@ def simulazione():
         foto("s4-in-pausa-altro-stile")
         time.sleep(3)
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(8)
+        foto("s4b-menu-chiuso")
         time.sleep(3)
         schermo.pausa()
         serve(scritto("simulazione ripresa"), "il tasto la fa ripartire")

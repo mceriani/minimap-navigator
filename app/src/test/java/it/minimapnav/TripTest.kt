@@ -534,6 +534,10 @@ class TripTest {
         // Dopo la prima svolta quella strada è di fianco, e ci si deve tornare: è colorata. Lo è anche mentre la si rifà.
         assertEquals(trip.length, trip.shownTo(400.0, 4000.0), 1.0)
         assertEquals(trip.length, trip.shownTo(950.0, 4000.0), 1.0)
+        // Se invece ci si torna molto più avanti, dopo la svolta resta spenta.
+        val far = DemoTrip.of(listOf(p(0.0, 0.0), p(0.0, 300.0), p(900.0, 300.0), p(900.0, 100.0), p(0.0, 100.0), p(0.0, 900.0)),
+            Directed(emptyList(), emptyList()), emptyList(), 3000.0)
+        assertEquals(2300.0, far.shownTo(400.0, 4000.0), 15.0)
         // All'inizio non c'è ancora strada fatta: si vede tutto. Attraversarla di traverso non conta.
         assertEquals(trip.length, trip.shownTo(20.0, 4000.0), 1.0)
         val cross = DemoTrip.of(listOf(p(0.0, 0.0), p(0.0, 300.0), p(200.0, 300.0), p(200.0, 100.0), p(-400.0, 100.0)),

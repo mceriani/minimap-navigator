@@ -68,6 +68,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val ROUTE_SHOWN_M = 4000.0
         /** Quanto aspettare le strade quando si chiede la simulazione. */
         private const val DEMO_WAIT_MS = 30_000L
+        private const val NO_GPS_NOTE_MS = 3000L
         /** Semafori: quanti metri attorno all'auto, ogni quanti rifare la ricerca, e quanto stanno di fianco alla linea. */
         private const val LIGHTS_M = 2500.0
         private const val LIGHTS_EVERY_M = 500.0
@@ -935,6 +936,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Simulazione chiesta col tasto prima che ci fossero le strade: parte appena arrivano. */
     private var demoRequested = false
     private var demoAskedAt = 0L
+    /** true quando l'avviso che si aspettano le strade è già comparso. */
+    private var demoWaitTold = false
     /** Ricerca del percorso della simulazione in corso, o null. */
     private var demoSearch: Any? = null
     private var lastCountLog = 0L
@@ -969,6 +972,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private fun checkRoads() {
         val m = map ?: return
         if (demoRequested && hasFix && demoSearch == null && SystemClock.elapsedRealtime() - demoAskedAt > DEMO_WAIT_MS) giveUpWaiting()
+        // Partita senza GPS: prima si legge da dove parte, poi che aspetta le strade.
+        if (demoRequested && demoSearch == null && SystemClock.elapsedRealtime() - demoAskedAt > NO_GPS_NOTE_MS) tellWaiting()
         val wantAutoDemo = (intent.getBooleanExtra("demo", false) && !autoDemoDone) || demoRequested
         if (!hasFix || (roadsSeen && !wantAutoDemo)) return
         val now = SystemClock.elapsedRealtime()
@@ -1096,12 +1101,19 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             setTarget(la, lo, 0.0, 0f)
             demoRequested = true
             demoAskedAt = SystemClock.elapsedRealtime()
+            demoWaitTold = false
             hud.demoRunning = true
-            hud.showBanner("Niente GPS: simulazione dall'ultima posizione nota", 3000)
+            hud.showBanner("Niente GPS: simulazione dall'ultima posizione nota", NO_GPS_NOTE_MS)
             Log.i(TAG, "simulazione chiesta senza GPS")
             return
         }
         startDemo()
+    }
+
+    private fun tellWaiting() {
+        if (demoWaitTold) return
+        demoWaitTold = true
+        hud.showBanner("Carico le strade qui attorno…", DEMO_WAIT_MS)
     }
 
     /** Le strade per la simulazione non arrivano: parte con quelle che ci sono, o se non ce n'è nessuna lo dice e smette di aspettare. */
@@ -1129,7 +1141,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (!demoRequested) {
                 demoRequested = true
                 demoAskedAt = SystemClock.elapsedRealtime()
-                hud.showBanner("Carico le strade qui attorno…", DEMO_WAIT_MS)
+                demoWaitTold = false
+                tellWaiting()
             }
             return
         }

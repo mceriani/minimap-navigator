@@ -42,22 +42,25 @@ class DemoTrip private constructor(
     private var shownEnd = 0.0
 
     /**
-     * Fin dove colorare la linea quando l'auto è a [done] metri: [aheadM] più avanti, o prima se il viaggio ripassa sulla strada che ha
-     * alle spalle. Altrimenti quella, che non deve essere colorato, lo sarebbe di nuovo.
+     * Fin dove colorare la linea quando l'auto è a [done] metri: [aheadM] più avanti, o prima se il viaggio ripassa sulla strada appena
+     * fatta. Altrimenti quella, che non deve essere colorato, lo sarebbe di nuovo.
      */
     fun shownTo(done: Double, aheadM: Double): Double {
         if (done - shownFrom in 0.0..TRACK_STEP_M) return shownEnd
         shownFrom = done
         val end = minOf(length, done + aheadM)
         val now = (done / TRACK_STEP_M).toInt()
-        // Solo fino all'ultima svolta: prima di quella la strada non è più alle spalle, e se ci si deve tornare va colorata.
         val heading = track.getOrNull(now)?.second ?: return end
-        val behind = track.subList((now - BEHIND_STEPS).coerceIn(0, track.size), now).takeLastWhile { abs(Geo.angleDiff(it.second, heading)) < STILL_BEHIND }
+        val past = track.subList((now - BEHIND_STEPS).coerceIn(0, track.size), now)
+        // Dopo una svolta la strada fatta non è più alle spalle ma di fianco: se ci si torna presto va colorata, se manca molto no.
+        val behind = past.takeLastWhile { abs(Geo.angleDiff(it.second, heading)) < STILL_BEHIND }
         val last = (end / TRACK_STEP_M).toInt().coerceAtMost(track.size - 1)
         // Un incrocio attraversato di traverso non conta: deve essere la stessa strada, in un verso o nell'altro.
         val back = (now + 2..last).firstOrNull { k ->
             val (p, dir) = track[k]
-            behind.any { (q, was) -> abs(p.lat - q.lat) < 1e-4 && Geo.distance(p.lat, p.lon, q.lat, q.lon) < SAME_ROAD_M && abs(sin(dir - was)) < 0.5 }
+            (if (k - now > SOON_STEPS) past else behind).any { (q, was) ->
+                abs(p.lat - q.lat) < 1e-4 && Geo.distance(p.lat, p.lon, q.lat, q.lon) < SAME_ROAD_M && abs(sin(dir - was)) < 0.5
+            }
         }
         shownEnd = if (back == null) end else back * TRACK_STEP_M
         return shownEnd
@@ -93,6 +96,8 @@ class DemoTrip private constructor(
         /** Quanta strada già fatta può ancora vedersi dietro l'auto, in passi, ed entro quanti metri è la stessa strada. */
         private const val BEHIND_STEPS = 60
         private const val SAME_ROAD_M = 7.0
+        /** Entro quanti passi si torna presto su una strada già fatta. */
+        private const val SOON_STEPS = 80
         /** Quanto può essere girata, in radianti, una strada già fatta che sta ancora dietro l'auto. */
         private const val STILL_BEHIND = 1.0
         private const val BEND_STEP_M = 5.0

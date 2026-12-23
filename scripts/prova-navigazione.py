@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Un viaggio vero sull'emulatore, dalla ricerca all'arrivo: lo chiama prova-emulatore.sh quando VIAGGIO non è vuoto.
+"""Un viaggio vero sull'emulatore, dalla ricerca all'arrivo, e poi uno simulato: lo chiama prova-emulatore.sh quando VIAGGIO non è vuoto.
 
 L'auto fa sempre la stessa strada, secondo per secondo. Ricerca e percorsi rispondono con quello che il motore ha già detto una volta
 (prova-navigazione.json.gz): così la prova è sempre uguale e non disturba i server pubblici. L'app va compilata con PROVA_PERCORSI e
@@ -119,6 +119,13 @@ class Schermo:
         """La settima voce di dieci del menu, durante un viaggio con una strada chiusa."""
         self.tocca(self.w / 2, self.h - self.sotto - 30 - 52 - 10 - 3.5 * 58)
 
+    def voce(self, dal_fondo):
+        """Una voce del menu contata dal basso, da zero, con lo schermo alto: le righe sono di 58."""
+        self.tocca(self.w / 2, self.h - self.sotto - 30 - 52 - 10 - (dal_fondo + 0.5) * 58)
+
+    def pausa(self):
+        self.tocca(44, self.h - self.sotto - 184)
+
 
 def tocca_testo(testo):
     """Tocca la riga che contiene [testo]: vale per la ricerca, che è fatta di scritte vere."""
@@ -153,6 +160,40 @@ def aspetta(cosa, secondi):
     return False
 
 
+def carico():
+    """Quanti processi vogliono il processore, nell'ultimo minuto."""
+    try:
+        return float(adb("shell", "cat", "/proc/loadavg").split()[0])
+    except (IndexError, ValueError):
+        return 99.0
+
+
+def aspetta_calma():
+    """L'emulatore appena acceso lavora per conto suo per qualche minuto, e chiude le app che non rispondono entro 5 secondi."""
+    aspetta(lambda: carico() < 6, 150)
+    return carico()
+
+
+def apri():
+    """Apre l'app e aspetta le strade. Se Android la chiude perché l'emulatore era ancora troppo lento, riprova."""
+    for prova in range(3):
+        adb("shell", "am", "force-stop", APP)
+        adb("logcat", "-c")
+        adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--ez", "round", "false", "--ei", "style", "0", "--ez", "diag", "true")
+        time.sleep(5)
+        aspetta(lambda: "strade visibili" in registro() or not adb("shell", "pidof", APP).strip(), 120)
+        r = registro()
+        if "strade visibili" in r and not CADUTA.search(r):
+            return True
+        # Una chiusura per un errore dell'app non si riprova: è un difetto. Il registro lo salva main().
+        if "ANR in " + APP not in r:
+            return False
+        print(f"avvio {prova + 1}: l'app non rispondeva, carico {carico()}, riprovo", flush=True)
+        print("\n".join(x for x in r.splitlines() if "ANR in" in x or "Reason:" in x or "Load:" in x), flush=True)
+        aspetta_calma()
+    return False
+
+
 def viaggio():
     errori = []
 
@@ -169,8 +210,7 @@ def viaggio():
     adb("shell", "am", "force-stop", APP)
     # I controlli finali leggono tutto il viaggio: con il registro normale le prime righe a quel punto sarebbero già uscite.
     adb("logcat", "-G", "16M")
-    adb("logcat", "-c")
-    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity", "--ez", "round", "false", "--ei", "style", "0", "--ez", "diag", "true")
+    print("carico dell'emulatore prima di partire:", aspetta_calma())
 
     fermo = threading.Event()
 
@@ -182,7 +222,7 @@ def viaggio():
     sosta.start()
     schermo = Schermo()
     try:
-        if not serve(aspetta(lambda: "strade visibili" in registro(), 120), "la mappa si vede"):
+        if not serve(apri(), "la mappa si vede"):
             return errori
         # Se l'emulatore ripete da solo una posizione vecchia, l'auto salterebbe avanti e indietro: meglio saperlo subito.
         visti = set()
@@ -260,6 +300,77 @@ def viaggio():
     return errori
 
 
+def simulazione():
+    """Un viaggio simulato verso un posto cercato, con la pausa: l'auto deve fermarsi, lasciar cambiare stile e ripartire."""
+    errori = []
+
+    def serve(ok, testo):
+        print(("ok: " if ok else "ERRORE: ") + testo, flush=True)
+        if not ok:
+            errori.append(testo)
+        return ok
+
+    def scritto(testo, secondi=20):
+        return aspetta(lambda: testo in registro(), secondi)
+
+    partenza = DATI["traccia"][0][:3] + [0.0]
+    fermo = threading.Event()
+
+    def resta():
+        while not fermo.is_set():
+            gps(partenza)
+            fermo.wait(1)
+    sosta = threading.Thread(target=resta)
+    sosta.start()
+    schermo = Schermo()
+    try:
+        if not serve(apri(), "la mappa si vede prima della simulazione"):
+            return errori
+        time.sleep(3)
+        schermo.menu()
+        time.sleep(3)
+        foto("s0-menu")
+        time.sleep(3)
+        schermo.voce(1)
+        time.sleep(4)
+        foto("s1-simula-verso-dove")
+        time.sleep(3)
+        adb("shell", "input", "text", "esselunga")
+        time.sleep(6)
+        if not tocca_testo("Mancini"):
+            schermo.secondo_posto()
+        if not serve(scritto("viaggio simulato iniziato") and scritto("percorso pronto (START)", 30), "la simulazione parte su un percorso vero"):
+            foto("s2-errore")
+            return errori
+        time.sleep(30)
+        foto("s2-in-viaggio")
+        time.sleep(3)
+        schermo.pausa()
+        serve(scritto("simulazione in pausa"), "il tasto pausa la ferma")
+        time.sleep(4)
+        foto("s3-in-pausa")
+        time.sleep(3)
+        schermo.menu()
+        time.sleep(3)
+        schermo.voce(6)
+        serve(scritto("stile cambiato"), "in pausa si cambia stile")
+        time.sleep(3)
+        foto("s4-in-pausa-altro-stile")
+        time.sleep(3)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(3)
+        schermo.pausa()
+        serve(scritto("simulazione ripresa"), "il tasto la fa ripartire")
+        time.sleep(15)
+        foto("s5-ripartita")
+        time.sleep(3)
+        serve(davanti(), "l'app resta davanti anche nella simulazione")
+    finally:
+        fermo.set()
+        sosta.join()
+    return errori
+
+
 def main():
     os.makedirs("schermate", exist_ok=True)
     for porta in (8002, 8003):
@@ -270,18 +381,31 @@ def main():
         # Il registro si salva lo stesso: è l'unico modo per capire cos'è successo.
         traceback.print_exc()
         errori = ["il viaggio di prova si è interrotto"]
+    errori += controlla("n-viaggio-logcat.txt")
+    try:
+        errori += simulazione()
+    except Exception:
+        traceback.print_exc()
+        errori.append("la simulazione di prova si è interrotta")
+    errori += controlla("s-simulazione-logcat.txt")
+    adb("shell", "am", "force-stop", APP)
+    for e in errori:
+        print("ERRORE:", e)
+    return 1 if errori else 0
+
+
+def controlla(file):
+    """Salva il registro e ci cerca chiusure ed errori: apri() lo svuota."""
+    errori = []
     r = registro()
     tenere = re.compile(r"minimapnav|WATCHDOG|/(MinimapNav|Mbgl[^ (:]*|AndroidRuntime|ActivityManager|libc|DEBUG) *\(")
-    with open("schermate/n-viaggio-logcat.txt", "w") as f:
+    with open("schermate/" + file, "w") as f:
         f.writelines(x + "\n" for x in r.splitlines() if tenere.search(x))
     if CADUTA.search(r):
         errori.append("l'app si è chiusa o bloccata")
     if re.search(r"disegno strade saltato|percorso illeggibile", r):
         errori.append("errori nel registro")
-    adb("shell", "am", "force-stop", APP)
-    for e in errori:
-        print("ERRORE:", e)
-    return 1 if errori else 0
+    return errori
 
 
 if __name__ == "__main__":

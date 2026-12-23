@@ -262,6 +262,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Parte solo se lo stile della mappa non è valido; le tile mancanti le controlla checkRoads().
         mapView.addOnDidFailLoadingMapListener { msg -> styleError = msg ?: "errore sconosciuto" }
         mapView.addOnDidFinishLoadingStyleListener { styleError = null }
+        if (tilt != null) mapView.addOnDidFinishRenderingFrameListener { _: Boolean, encoding: Double, rendering: Double -> tilt?.drewIn((encoding + rendering) * 1000) }
         mapView.getMapAsync { m ->
             map = m
             m.uiSettings.setAllGesturesEnabled(false)
@@ -997,6 +998,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     override fun doFrame(frameTimeNanos: Long) {
         val dt = if (lastFrameNanos == 0L) 0.0 else min(0.1, (frameTimeNanos - lastFrameNanos) / 1e9)
+        if (lastFrameNanos != 0L) tilt?.paced((frameTimeNanos - lastFrameNanos) / 1e6)
         lastFrameNanos = frameTimeNanos
         // Quanto va avanti il viaggio in questo fotogramma. In pausa niente, ma si disegna lo stesso: stile e vista si possono cambiare.
         val go = if (paused) 0.0 else dt

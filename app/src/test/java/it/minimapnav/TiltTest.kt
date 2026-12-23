@@ -239,6 +239,16 @@ class TiltTest {
     }
 
     @Test
+    fun theLogTellsWhenDrawingStutters() {
+        val pace = TiltPace()
+        for (i in 0..9) assertEquals(null, pace.frame(i * 1000L + 1, if (i == 4) 40.0 else 8.0, if (i < 6) 2 else 0))
+        pace.drawn(30.0, 2)
+        assertEquals("fluidità: con 0 quadrati insieme app 5 (0 lenti, il peggiore 8 ms), mappa 0 (0 lenti, il peggiore 0 ms); " +
+            "con 2 quadrati insieme app 6 (1 lenti, il peggiore 40 ms), mappa 1 (1 lenti, il peggiore 30 ms)", pace.frame(10_001, 8.0, 0))
+        assertEquals(null, pace.frame(11_001, 8.0, 0))
+    }
+
+    @Test
     fun cellsCoverTheirTiles() {
         assertEquals(tile, cell.tiles[0])
         assertEquals(4, cell.tiles.toSet().size)

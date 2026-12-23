@@ -32,6 +32,14 @@ import org.maplibre.android.style.sources.GeoJsonSource
 class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val post: (() -> Unit) -> Unit) {
     private val cells = TiltCells({ t -> tiles.raw(t)?.let { LandTile.read(it, t.first, t.second) } }, tiles::settled,
         { c, ms, cpu -> Log.i(TAG, "quadrato ${c.x}/${c.y}: $ms ms, di cui $cpu di conti") }, SystemClock::currentThreadTimeMillis) { c, e -> Log.e(TAG, "quadrato saltato: $c", e) }
+    private val pace = TiltPace()
+    /** Un fotogramma dell'app, [ms] millisecondi dopo quello prima. */
+    fun paced(ms: Double) {
+        pace.frame(SystemClock.elapsedRealtime(), ms, cells.working)?.let { Log.i(TAG, it) }
+    }
+    /** La mappa ha disegnato un fotogramma in [ms] millisecondi. */
+    fun drewIn(ms: Double) = pace.drawn(ms, cells.working)
+
     private val slow = worker()
     private val fast = worker()
     @Volatile private var closed = false

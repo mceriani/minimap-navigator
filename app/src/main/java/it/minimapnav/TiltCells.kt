@@ -48,6 +48,8 @@ class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (T
     }
 
     private val running = AtomicInteger()
+    /** Quanti quadrati si stanno facendo adesso. */
+    val working get() = busy.size
 
     /** Fa quadrati finché ce ne sono da fare. Anche la scelta sta qui: legge i riquadri, e chi disegna non deve aspettarla. */
     private fun run() {
@@ -128,8 +130,8 @@ class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (T
     }
 
     companion object {
-        /** Quanti quadrati insieme: tre sui telefoni con otto processori, sempre lasciandone liberi per il disegno. */
-        private val WORKERS = (Runtime.getRuntime().availableProcessors() / 2 - 1).coerceIn(2, 3)
+        /** Quanti quadrati insieme. Con tre, nelle prove, non si guadagnava in modo chiaro, e il disegno ha meno spazio. */
+        const val WORKERS = 2
         /** Quanti quadrati tenere in memoria, e quanti riquadri letti. */
         private const val KEEP = 48
         private const val LANDS = 9

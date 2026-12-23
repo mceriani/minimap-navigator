@@ -121,6 +121,8 @@ shot() {
     return 1
   fi
   grep "tempi:" "schermate/$1-logcat.txt" | tail -3
+  # Vista inclinata: inclinazione e distanza vere, tempo di ogni quadrato, scatti mentre si preparano.
+  grep -E "inclinazione vera:|quadrato [0-9]+/|fluidità:" "schermate/$1-logcat.txt" | tail -20 || true
   grep "conteggio:" "schermate/$1-logcat.txt" | tail -1
   grep -E "simulazione (allungata|arrivata)|opzion" "schermate/$1-logcat.txt" | tail -4
   # REQUIRE: righe che devono esserci nel registro, separate da "|".

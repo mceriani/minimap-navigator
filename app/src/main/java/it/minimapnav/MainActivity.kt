@@ -1559,7 +1559,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     lastRouteUpdate = 0L
                     route = emptyList()
                     pushRoute()
-                } else if (lineComing && s != null && s.route === t.route) {
+                } else if (route.isEmpty() && s != null && s.route === t.route) {
                     // Già di nuovo fuori dal percorso, e magari senza rete: la strada a cui tornare si deve vedere lo stesso.
                     showLine(s, s.lineM(t.done))
                 }

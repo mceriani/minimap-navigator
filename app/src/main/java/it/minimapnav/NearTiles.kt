@@ -78,7 +78,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         val known = File(dir, "indirizzo.txt")
         val fresh = try {
             val (code, body) = fetch(sourceUrl)
-            if (code == 200) JSONObject(String(body)).getJSONArray("tiles").getString(0) else null
+            if (code == 200) JSONObject(String(RoadTile.unzip(body))).getJSONArray("tiles").getString(0) else null
         } catch (e: Exception) { null }
         if (fresh == null) {
             // Non lo fisso: alla prossima richiesta riprovo a chiederlo.
@@ -119,6 +119,8 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         private fun download(url: String): Pair<Int, ByteArray> {
             val c = URL(url).openConnection() as HttpURLConnection
             c.setRequestProperty("User-Agent", "MinimapNavigator (Android)")
+            // Compresso pesa un terzo, e resta compresso anche su disco: lo apre chi lo legge.
+            c.setRequestProperty("Accept-Encoding", "gzip")
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             try {

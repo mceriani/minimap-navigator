@@ -15,8 +15,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
 
         /** Legge il riquadro [x], [y] dal formato delle mappe vettoriali (Mapbox Vector Tile 2), anche compresso. */
         fun read(data: ByteArray, x: Int, y: Int): RoadTile {
-            val gzip = data.size > 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()
-            val bytes = if (gzip) GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() } else data
+            val bytes = unzip(data)
             val roads = ArrayList<Road>()
             val names = ArrayList<NamedLine>()
             val parkings = ArrayList<Parking>()
@@ -44,6 +43,11 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
             }
             return RoadTile(roads, names, parkings)
         }
+
+        /** [data] senza la compressione gzip, se ce l'ha. */
+        fun unzip(data: ByteArray): ByteArray =
+            if (data.size > 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()) GZIPInputStream(ByteArrayInputStream(data)).use { it.readBytes() }
+            else data
 
         /** Nome di una via o, se non ne ha uno, la sua sigla ("SS33"). */
         private fun streetName(tags: Map<String, Any>): String? =

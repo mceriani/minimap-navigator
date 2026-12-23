@@ -4,12 +4,26 @@ Navigatore per Android con la mappa disegnata come la minimappa rotonda dei vide
 
 ## Stato
 
-In sviluppo. Oggi l'app mostra la minimappa con la posizione GPS vera e le strade vere di OpenStreetMap, a tutto schermo
-sul telefono oppure tonda come sul monitor che si userà in auto. Un viaggio simulato fa provare svolte, distanze e ora
-di arrivo. Non calcola ancora percorsi verso una destinazione.
+In sviluppo, versione 0.5. L'app:
 
-Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o tonda, sfondo delle scritte, barre
-colorate, opzioni della mappa e viaggio simulato.
+- mostra la minimappa con la posizione GPS vera e le strade vere di OpenStreetMap, a tutto schermo sul telefono oppure tonda
+  come sul monitor che si userà in auto;
+- cerca una destinazione e calcola il percorso, con o senza strade a pedaggio;
+- guida con svolte, uscite delle rotonde, semafori e voce, e ricalcola il percorso se si sbaglia strada;
+- con il tasto "strada chiusa" cerca un'altra strada che evita quel tratto;
+- simula un viaggio verso una destinazione, con la pausa, per provarla da fermi.
+
+Mancano ancora traffico, corsie e autovelox. Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o
+tonda, voce, opzioni della mappa.
+
+## Internet e dati personali
+
+Mappa, ricerca e percorsi usano internet. La ricerca passa dal server pubblico di [Photon](https://photon.komoot.io), il calcolo
+del percorso da quello di [FOSSGIS](https://valhalla1.openstreetmap.de): ricevono il testo cercato, la partenza e la destinazione.
+
+La voce funziona senza nessuna chiave, con frasi già registrate nell'app. Chi vuole sentire anche i nomi delle vie può mettere
+nell'app una propria chiave di Google Cloud Text-to-Speech: è facoltativa, resta cifrata sul telefono e non sta né nel codice né
+nell'app da scaricare. Con la chiave, Google riceve i nomi delle vie del percorso.
 
 ## Licenza
 

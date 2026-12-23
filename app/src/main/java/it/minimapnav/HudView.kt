@@ -894,9 +894,9 @@ class HudView(context: Context) : View(context) {
     private fun dialUndo(canvas: Canvas) {
         val x = 360 + undoSide * SIDE_X
         fill.color = CARD
-        canvas.drawRoundRect(x - 80, SIDE_Y - 40, x + 80, SIDE_Y + 40, 40f, 40f, fill)
+        canvas.drawRoundRect(x - 80, SIDE_Y - 56, x + 80, SIDE_Y + 56, 56f, 56f, fill)
         dialText(canvas, "Annulla", x, SIDE_Y + 11, 32f, bold)
-        sideTap(Button.REOPEN, x - 80, SIDE_Y - 40, x + 80, SIDE_Y + 40)
+        sideTap(Button.REOPEN, x - 80, SIDE_Y - 56, x + 80, SIDE_Y + 56)
     }
 
     /** Un tasto dentro il cerchio (720 punti): dove si tocca, e dove la mappa non deve mettere nomi. */

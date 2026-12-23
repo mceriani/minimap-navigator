@@ -390,7 +390,8 @@ if [ -n "${COMPLETA:-}" ]; then
   shot_retry 2c-senza-verde "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,LIGHTS,MINOR_ROADS --ez demo true" || ok=1
   shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
   REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
-  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 900 --ez demo true" || ok=1
+  # 450 metri: con la mappa più larga i parcheggi sono spenti apposta (MapStyle.PARKING_MIN_ZOOM).
+  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 450 --ez demo true" || ok=1
   WAIT=40 WAIT_FOR="opzioni confermate" REQUIRE="opzione cambiata: NAMES|opzioni confermate" shot_retry 9-cambio-opzione "--ez round false --ei style 1 --ei detail 1 --es toggle_later NAMES --ez demo true" || ok=1
   # Palazzi spenti, altezza dei palazzi e percorso in risalto, tutti nello stesso punto di 1c per poterli confrontare.
   # Nome, stile, tonda, opzioni.

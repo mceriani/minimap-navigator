@@ -97,6 +97,7 @@ object TiltShapes {
     private const val BANDS = 36
     private fun num(v: Double, digits: Int): String = String.format(Locale.US, "%.${digits}f", v)
 
+    /** Una sola forma vuota e il motore della mappa scarta tutte le altre insieme a lei: qui non deve entrare. */
     private class Features {
         private val s = StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[")
         private var first = true
@@ -124,14 +125,21 @@ object TiltShapes {
         }
 
         fun area(plane: FlatPlane, q: Polygon, props: String) {
+            if (q.isEmpty) return
             open(props, "Polygon")
             s.append('[')
             put(q.exteriorRing, plane)
             for (i in 0 until q.numInteriorRing) { s.append(','); put(q.getInteriorRingN(i), plane) }
             s.append("]}}")
         }
-        fun line(plane: FlatPlane, l: LineString, props: String) { open(props, "LineString"); put(l, plane); s.append("}}") }
+        fun line(plane: FlatPlane, l: LineString, props: String) {
+            if (l.numPoints < 2) return
+            open(props, "LineString")
+            put(l, plane)
+            s.append("}}")
+        }
         fun line(l: List<LL>) {
+            if (l.size < 2) return
             open("", "LineString")
             s.append('[')
             for ((i, p) in l.withIndex()) { if (i > 0) s.append(','); put(p) }

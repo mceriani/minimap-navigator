@@ -94,8 +94,11 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
     /** Fin dove alzare un palazzo, se davanti all'auto coprirebbe il percorso. */
     fun loweredTo(key: Pair<Int, Int>): Double? = all().mapNotNull { it.lowered[key] }.minOrNull()
     fun goesOver(key: Pair<Int, Int>): Boolean = all().any { key in it.over }
-    fun crossings(from: Double, to: Double): List<TiltCross> =
-        (index(max(0.0, from))..index(max(0.0, to))).flatMap { i -> pieces[i]?.crossings.orEmpty() }.filter { it.m > from && it.m < to }
+    fun crossings(from: Double, to: Double): List<TiltCross> {
+        // Un viale a due carreggiate a cavallo di due pezzi lo trovano tutti e due: si parte da un po' prima, così la scritta scelta non cambia.
+        val all = (index(max(0.0, from - SAME_M))..index(max(0.0, to))).flatMap { i -> pieces[i]?.crossings.orEmpty() }
+        return all.filterIndexed { i, c -> c.m > from && c.m < to && (0 until i).none { all[it].name == c.name && c.m - all[it].m < SAME_M } }
+    }
 
     /** I quadrati che servono per la linea da [from] a [to] metri, dal più vicino a [from]. */
     fun cells(from: Double, to: Double): List<CellId> =
@@ -243,7 +246,7 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
             }
         }
         val out = ArrayList<TiltCross>()
-        for (c in found.sortedBy { it.m }) if (own.none { it.first == c.name && abs(it.second - c.m) < OWN_M } && out.none { it.name == c.name && c.m - it.m < 120 }) out.add(c)
+        for (c in found.sortedBy { it.m }) if (own.none { it.first == c.name && abs(it.second - c.m) < OWN_M } && out.none { it.name == c.name && c.m - it.m < SAME_M }) out.add(c)
         return out
     }
 
@@ -254,6 +257,8 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
         private const val SIDE_M = 60.0
         private const val SIGHT_M = 60.0
         private const val OWN_M = 140.0
+        /** Lo stesso nome una volta sola, se le due vie sono più vicine di così. */
+        private const val SAME_M = 120.0
         /** A quanti metri dall'auto sta la telecamera fino a 50 all'ora, con la mappa rotonda e sul telefono. */
         private val CAMERAS_M = listOf(183.6, 281.4)
     }

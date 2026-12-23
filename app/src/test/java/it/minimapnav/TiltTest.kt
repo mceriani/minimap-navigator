@@ -1,0 +1,131 @@
+package it.minimapnav
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.locationtech.jts.geom.Coordinate
+import org.locationtech.jts.geom.Envelope
+import org.locationtech.jts.geom.Geometry
+
+/** La vista inclinata su una città finta: vie a scacchiera ogni 150 metri, un viale verso nord e due palazzi. */
+class TiltTest {
+    private val tile = 8610 to 5862
+    private val cell = CellId(17220, 11725)
+    private val plane = FlatPlane.of(cell)
+    private val size = TileLayer.GRID.toDouble()
+
+    private fun grid(p: LL) = FlatPlane.of(CellId(0, 0)).let { o -> o.fromLL(p).let { Coordinate(CellId.SIDE / 2 + it.x / o.meters(1.0), CellId.SIDE / 2 - it.y / o.meters(1.0)) } }
+    private fun at(x: Double, y: Double) = grid(plane.toLL(x, y))
+    private fun box(x: Double, y: Double, half: Double): Geometry = Envelope(at(x - half, y - half), at(x + half, y + half)).let(FlatShapes.factory::toGeometry)
+
+    /** Tutte le strade stanno in un riquadro solo, lunghe abbastanza da coprire anche i quadrati vicini. */
+    private val land: LandTile = run {
+        val streets = (-10..10).flatMap { i ->
+            listOf(listOf(at(-1500.0, i * 150.0), at(1500.0, i * 150.0)), listOf(at(i * 150.0, -1500.0), at(i * 150.0, 1500.0)))
+        }
+        LandTile(streets.mapIndexed { i, l -> LandRoad(l, if (i == 21) "secondary" else "minor", false, false, false) }, emptyList(),
+            listOf(Building(box(75.0, 75.0, 30.0), 40.0), Building(box(-75.0, 75.0, 30.0), 9.0)), emptyList(), emptyList())
+    }
+    private fun make(c: CellId) = BlockMaker.make(c, listOf(land))
+
+    @Test
+    fun streetsStayFreeAndOnlyTallBuildingsRise() {
+        val b = make(cell)
+        assertTrue(b.blocks.size > 20)
+        for (x in -400..400 step 10) {
+            val p = FlatShapes.factory.createPoint(Coordinate(x.toDouble(), 0.0))
+            assertTrue("isolato sulla strada a $x", b.blocks.none { it.contains(p) })
+        }
+        assertEquals(1, b.towers.size)
+        assertEquals(40.0, b.towers[0].heightM, .01)
+        for (r in b.roads) assertTrue(b.towers.none { it.shape.intersects(FlatShapes.line(r.points)) })
+    }
+
+    @Test
+    fun neighbouringCellsMatch() {
+        val a = make(cell)
+        val b = make(CellId(cell.x + 1, cell.y))
+        val h = a.plane.halfM
+        val east = FlatShapes.line(listOf(Coordinate(h - .01, -h), Coordinate(h - .01, h)))
+        val west = FlatShapes.line(listOf(Coordinate(-h + .01, -h), Coordinate(-h + .01, h)))
+        val one = a.blocks.sumOf { it.intersection(east).length }
+        assertTrue(one > h)
+        assertEquals(one, b.blocks.sumOf { it.intersection(west).length }, .5)
+    }
+
+    private fun trip(): TiltTrip {
+        val path = listOf(plane.toLL(0.0, -400.0), plane.toLL(0.0, 0.0), plane.toLL(400.0, 0.0))
+        val trip = TiltTrip(path, { DemoRoute.at(path, it).first })
+        val made = trip.cells(0.0, trip.lengthM).associateWith(::make)
+        while (trip.work(0.0, trip.lengthM, made, { false })) Unit
+        return trip
+    }
+
+    @Test
+    fun lineKeepsToTheRightAndTurnsSmoothly() {
+        val trip = trip()
+        assertTrue(trip.ready(0.0) && trip.ready(trip.lengthM))
+        // Verso nord la destra è a est, verso est è a sud.
+        plane.fromLL(trip.at(200.0)).let { assertTrue("x ${it.x}", it.x > 1 && it.x < 6) }
+        plane.fromLL(trip.at(600.0)).let { assertTrue("y ${it.y}", it.y < -1 && it.y > -6) }
+        var last = trip.mapBearing(1.0)
+        for (m in 2..790) {
+            val b = trip.mapBearing(m.toDouble())
+            assertTrue("giro a $m", abs(Math.toDegrees(Geo.angleDiff(b, last))) < 9)
+            last = b
+        }
+    }
+
+    /** Il motore della mappa scarta tutte le forme se una sola è vuota: sul telefono sparirebbero le strade. */
+    @Test
+    fun shapesAreNeverEmpty() {
+        val trip = trip()
+        val view = TiltView(trip.at(100.0), trip.mapBearing(100.0), TiltView.scaleFor(50.0, 720.0), 720.0, 720.0, 360.0, 498.0)
+        val made = view.cells().associateWith(::make)
+        fun points(a: JSONArray): Int = if (a.length() > 0 && a[0] !is JSONArray) 1 else (0 until a.length()).sumOf { points(a.getJSONArray(it)) }
+        fun check(text: String, least: Int) {
+            val all = JSONObject(text).getJSONArray("features")
+            assertTrue(all.length() > 0)
+            for (i in 0 until all.length()) {
+                val g = all.getJSONObject(i).getJSONObject("geometry")
+                val c = g.getJSONArray("coordinates")
+                if (g.getString("type") == "Polygon") for (k in 0 until c.length()) assertTrue(c.getJSONArray(k).length() >= 4)
+                assertTrue(points(c) >= least)
+            }
+        }
+        // Un quadrato con i bordi degli isolati vuoti, come capita quando uno finisce proprio sul confine.
+        val b = made.values.first()
+        val odd = Blocks(b.cell, b.plane, b.roads, b.blocks, b.edges + FlatShapes.factory.createLineString(), b.greens + FlatShapes.factory.createPolygon(), b.waters, b.lanes, b.towers, b.bridges, b.names)
+        check(TiltShapes.ground(made.values.toList() + odd, listOf(cell), trip), 2)
+        check(TiltShapes.haze(view, TiltColors.NIGHT, trip.between(126.0, 700.0, 4.0), emptyList()), 4)
+    }
+
+    @Test
+    fun viewLooksAhead() {
+        val v = TiltView(plane.toLL(0.0, 0.0), .5, 1.0, 412.0, 915.0, 206.0, 640.0)
+        assertNotNull(v.spot(v.car))
+        v.spot(v.car)!!.let { assertEquals(206.0, it.x, .01); assertEquals(640.0, it.y, .01); assertEquals(1.0, it.scale, .001) }
+        for (d in listOf(50.0, 200.0, 600.0)) {
+            val s = v.spot(v.ground(20.0, d))!!
+            assertTrue(s.x > 206 && s.y < 640 && s.scale < 1)
+            assertEquals(d, v.aheadAt(s.y), d * .01)
+            assertEquals(20 / v.metersPerDpAt(d), s.x - 206, .2)
+        }
+        assertEquals(FlatPlane.cellAt(v.car), v.cells().first())
+        // Il nord e la meta restano sul bordo della mappa rotonda.
+        val r = TiltView(v.car, .5, 1.0, 720.0, 720.0, 360.0, 498.0)
+        r.onCircle(700.0, 80.0).let { assertTrue(hypot(it.x - 360, it.y - 360) < 360) }
+    }
+
+    @Test
+    fun cellsCoverTheirTiles() {
+        assertEquals(tile, cell.tiles[0])
+        assertEquals(4, cell.tiles.toSet().size)
+        assertEquals(size, CellId.SIDE * 2, 0.0)
+    }
+}

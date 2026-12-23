@@ -75,6 +75,13 @@ class RouteFollowerTest {
         val (never, f) = drive { if (it in 1800.0..2250.0) 45.0 else 0.0 }
         assertNull(never)
         assertEquals(3000.0, f.done, 5.0)
+        // Alla sbarra ci si ferma: senza velocità e senza direzione resta la stessa corsia.
+        val stopped = RouteFollower(r) { p, heading -> RouteFollower.nearest(roads, p, heading) }
+        for (s in 0..200) stopped.update(Fix(at(s * 10.0, if (s >= 180) 45.0 else 0.0), 0.0, 10.0, 5.0, s * 1000L))
+        for (s in 201..290) {
+            stopped.update(Fix(at(2000.0, 45.0), null, 0.0, 5.0, s * 1000L))
+            assertFalse("fermo da ${s - 200} secondi", stopped.off)
+        }
         // Lontano dal casello la stessa distanza vuol dire un'altra strada, e al casello chi si allontana davvero si vede lo stesso.
         assertEquals(1030.0, drive { if (it >= 1000) 45.0 else 0.0 }.first!!, 1.0)
         assertEquals(2030.0, drive { if (it >= 2000) 90.0 else 0.0 }.first!!, 1.0)

@@ -50,7 +50,7 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         val on = m.aside < max(SURE_M, f.accuracyM.coerceAtMost(FAR_M)) && (!moving || m.turned < TURNED)
         // Al casello le corsie si allontanano molto dalla linea, ma vanno nello stesso verso.
         val gate = route.atGate(m.m)
-        val farM = if (gate && moving && m.turned < TURNED) GATE_FAR_M else FAR_M
+        val farM = if (gate && m.turned < TURNED) GATE_FAR_M else FAR_M
         if (on) {
             joined = true
             done = m.m

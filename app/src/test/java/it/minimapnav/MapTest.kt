@@ -2,6 +2,7 @@ package it.minimapnav
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.HttpURLConnection
@@ -47,21 +48,22 @@ class MapTest {
     @Test
     fun stylesAreValidJson() {
         val all = MapStyle.Option.values().toSet()
-        val tiltOnly = MapStyle.Option.DEFAULT + MapStyle.Option.TILT
-        for (s in RadarStyle.ALL) for (d in MapStyle.Detail.values()) for (opts in listOf(MapStyle.Option.DEFAULT, emptySet(), all, all - MapStyle.Option.TILT, tiltOnly)) {
+        for (s in RadarStyle.ALL) for (d in MapStyle.Detail.values()) for (opts in listOf(MapStyle.Option.DEFAULT, emptySet(), all)) {
             val o = JSONObject(MapStyle.build(s, d, opts))
             assertEquals(8, o.getInt("version"))
             val layers = o.getJSONArray("layers")
             val ids = (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
-            assertTrue(ids.containsAll(listOf("sfondo", "principali", "autostrade", "percorso", MapStyle.NAME_LAYER)))
-            assertEquals(MapStyle.Option.NAMES in opts, ids.contains("scritte-vie"))
-            val tilt = MapStyle.Option.TILT in opts
-            val buildings = MapStyle.Option.BUILDINGS in opts
-            assertEquals(buildings && d != MapStyle.Detail.MIN && !tilt, ids.contains("edifici"))
-            // Le ombre dei palazzi stanno sotto i palazzi.
-            val shadows = ids.filter { it.startsWith("ombre") }
-            assertEquals(ids.contains("edifici") && MapStyle.Option.HEIGHTS in opts, shadows.isNotEmpty())
-            for (o2 in shadows) assertTrue(ids.indexOf(o2) < ids.indexOf("edifici"))
+            fun layer(id: String) = layers.getJSONObject(ids.indexOf(id))
+            assertEquals(ids.size, ids.toSet().size)
+            assertTrue(ids.containsAll(listOf("sfondo", "acqua", "strada", "raccordi", "isole", "briciole", "percorso", MapStyle.NAME_LAYER) + MapStyle.ROAD_LAYERS))
+            // Ogni sorgente nominata da un livello esiste.
+            val sources = o.getJSONObject("sources")
+            for (i in ids) if (layer(i).has("source")) assertTrue("$i: ${layer(i).getString("source")}", sources.has(layer(i).getString("source")))
+            assertEquals(MapStyle.Option.NAMES in opts, ids.contains(MapStyle.STREET_NAMES))
+            // I palazzi stanno sotto a tutte le strade: non possono invaderle.
+            val buildings = MapStyle.Option.BUILDINGS in opts && d != MapStyle.Detail.MIN
+            assertEquals(buildings, ids.contains("palazzi"))
+            if (buildings) assertTrue(ids.indexOf("palazzi") < ids.indexOf("fascia-via"))
             // I semafori: quelli fuori dal percorso sotto il velo, quelli sul percorso sopra a tutto tranne le scritte dell'app.
             assertEquals(MapStyle.Option.LIGHTS in opts, ids.contains("semafori") && ids.contains("semafori-percorso"))
             if (MapStyle.Option.LIGHTS in opts && MapStyle.Option.FOCUS in opts) assertTrue(ids.indexOf("semafori") < ids.indexOf(MapStyle.VEIL_LAYER))
@@ -69,45 +71,131 @@ class MapTest {
             // Il velo di "Percorso in risalto" copre strade, palazzi e frecce ma non il percorso, e parte trasparente.
             assertEquals(MapStyle.Option.FOCUS in opts, ids.contains(MapStyle.VEIL_LAYER))
             if (MapStyle.Option.FOCUS in opts) {
-                assertEquals(ids.indexOf("percorso-bordo"), ids.indexOf(MapStyle.VEIL_LAYER) + 1)
-                assertEquals(0, layers.getJSONObject(ids.indexOf(MapStyle.VEIL_LAYER)).getJSONObject("paint").getInt("background-opacity"))
+                assertEquals(ids.indexOf("percorso-alone-1"), ids.indexOf(MapStyle.VEIL_LAYER) + 1)
+                assertEquals(0, layer(MapStyle.VEIL_LAYER).getJSONObject("paint").getInt("background-opacity"))
             }
-            // Vista inclinata: niente bordi scuri delle strade, percorso con sfumatura.
-            assertEquals(!tilt, ids.contains("vie-bordo"))
-            if (tilt) assertTrue(layers.getJSONObject(ids.indexOf("percorso")).getJSONObject("paint").has("line-gradient"))
-            // Vista inclinata: blocchi in rilievo a qualunque dettaglio, se i palazzi sono accesi; mai nella vista dall'alto.
-            assertEquals(tilt && buildings, ids.contains("edifici-3d"))
-            if (ids.contains("edifici-3d")) assertTrue(ids.indexOf("edifici-3d") > ids.indexOf("autostrade"))
-            assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
-            assertTrue(ids.contains("vie"))
-            assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("private"))
+            assertEquals(MapStyle.Option.ONEWAY in opts, ids.contains("sensi-unici"))
+            // Le stradine dove si abita non spariscono mai, nemmeno con "Minimo": quelle private solo con il loro interruttore.
+            assertEquals(MapStyle.Option.MINOR_ROADS !in opts, layer("servizio").getJSONArray("filter").toString().contains("driveway"))
             // Le sterrate stanno sotto a tutte le strade asfaltate, e sono tratteggiate.
-            assertEquals(!tilt && MapStyle.Option.TRACKS in opts, ids.contains("sterrate"))
+            assertEquals(MapStyle.Option.TRACKS in opts, ids.contains("sterrate"))
             if (ids.contains("sterrate")) {
-                assertTrue(ids.indexOf("sterrate") < ids.indexOf("stradine-bordo"))
-                assertTrue(layers.getJSONObject(ids.indexOf("sterrate")).getJSONObject("paint").has("line-dasharray"))
+                assertTrue(ids.indexOf("sterrate") < ids.indexOf("servizio-bordo"))
+                assertTrue(layer("sterrate").getJSONObject("paint").has("line-dasharray"))
             }
-            // Il bagliore di ogni strada ha il colore di quella strada (nelle stradine era quello delle autostrade).
-            fun color(id: String) = layers.getJSONObject(ids.indexOf(id)).getJSONObject("paint").getString("line-color")
-            for (id in ids.filter { it.endsWith("-alone") && it != "percorso-alone" }) assertEquals("${s.name} $id", color(id.removeSuffix("-alone")), color(id))
-            // Le stradine dove si abita non spariscono mai, nemmeno con "Minimo".
-            assertEquals(!tilt, ids.contains("stradine"))
             // "Verde" spento toglie prati e parchi; acqua e strade restano a ogni dettaglio.
-            val green = MapStyle.Option.GREEN in opts && (d != MapStyle.Detail.MIN || tilt)
-            assertEquals(green, ids.contains("verde"))
-            assertEquals(green, ids.contains("parchi"))
-            assertTrue(ids.contains("acqua"))
-            assertTrue(ids.contains("principali"))
-            assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
+            val green = MapStyle.Option.GREEN in opts && d != MapStyle.Detail.MIN
+            for (i in listOf("verde", "verde-unito", "parchi")) assertEquals(green, ids.contains(i))
+            assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("via-ponte"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
-            if (ids.contains("poi-fuel")) assertTrue(layers.getJSONObject(ids.indexOf("poi-fuel")).getJSONArray("filter").toString().contains("charging_station"))
             // Le scritte hanno bisogno dei caratteri (glyphs).
             assertEquals(MapStyle.needsGlyphs(opts), o.has("glyphs"))
-            // Il percorso resta sotto icone e scritte, ma sopra le strade.
-            assertTrue(ids.indexOf("percorso") > ids.indexOf("autostrade"))
-            assertEquals(ids.size, ids.toSet().size)
+            // La strada percorsa sta sopra le altre, il percorso sopra di lei e sotto icone e scritte. Nessun bordo sul percorso.
+            assertTrue(ids.indexOf("veloce") < ids.indexOf("strada") && ids.indexOf("strada") < ids.indexOf("percorso"))
+            assertTrue(ids.none { it.startsWith("percorso-bordo") })
         }
+    }
+
+    /** Scelte approvate da Marco sulle immagini: percorso circa metà della strada, vie e principali quasi della stessa misura di colore. */
+    @Test
+    fun roadsKeepTheApprovedWidths() {
+        for (z in listOf(15.0, 15.5, 16.0, 17.0, 18.0)) {
+            assertEquals(0.52, RoadWidths.route.at(z) / RoadWidths.ridden.at(z), 0.01)
+            assertEquals(1.5, RoadWidths.main.at(z) / RoadWidths.street.at(z), 0.01)
+            assertEquals(2.0, RoadWidths.fast.at(z) / RoadWidths.street.at(z), 0.01)
+            assertTrue(RoadWidths.service.at(z) < RoadWidths.street.at(z))
+        }
+        assertEquals(RoadWidths.main.at(16.0), RoadWidths.ridden.at(16.0), 0.01)
+        assertEquals(14.63, RoadWidths.street.at(16.0), 0.01)
+    }
+
+    /** Punti in metri attorno a un incrocio di prova: x verso est, y verso nord. */
+    private fun at(x: Double, y: Double) = LL(45.5 + y / 111_320, 9.1 + x / (111_320 * Math.cos(Math.toRadians(45.5))))
+    private fun meters(a: LL, b: LL) = Geo.distance(a.lat, a.lon, b.lat, b.lon)
+    private fun street(vararg p: LL, size: Int = RoadWidths.STREET, half: Boolean = false) = DrawnRoad(p.toList(), size, half, ramp = false, tunnel = false, private = false)
+
+    @Test
+    fun theDrawnLineIsRoundButStaysOnTheRoad() {
+        val line = TripLine(listOf(at(0.0, -200.0), at(0.0, 0.0), at(200.0, 0.0)), emptyList())
+        assertEquals(400.0, line.length, 0.5)
+        val drawn = line.between(0.0, line.length)
+        // Nell'angolo passa più all'interno, di poco; lontano dall'angolo è la strada di partenza.
+        assertTrue(meters(line.at(200.0), at(0.0, 0.0)) in 1.0..4.0)
+        assertEquals(0.0, meters(line.at(150.0), at(0.0, -50.0)), 0.3)
+        assertEquals(0.0, meters(drawn.first(), at(0.0, -200.0)), 0.1)
+        assertEquals(0.0, meters(drawn.last(), at(200.0, 0.0)), 0.1)
+        // Nessuno spigolo: tra un pezzo e il successivo la direzione cambia poco.
+        val turns = drawn.zipWithNext { a, b -> Geo.bearing(a.lat, a.lon, b.lat, b.lon) }.zipWithNext { a, b -> kotlin.math.abs(Geo.angleDiff(b, a)) }
+        assertTrue("angolo di ${Math.toDegrees(turns.max())} gradi", turns.max() < Math.toRadians(12.0))
+        assertTrue("troppi punti: ${drawn.size}", drawn.size < 40)
+    }
+
+    @Test
+    fun theDrawnLineKnowsWhichRoadIsUnder() {
+        val route = listOf(at(0.0, -200.0), at(0.0, 0.0), at(200.0, 0.0))
+        val roads = listOf(street(at(0.0, -300.0), at(0.0, 300.0), size = RoadWidths.MAIN), street(at(0.0, 0.0), at(300.0, 0.0)),
+            // Attraversa la linea: è vicina, ma va da un'altra parte.
+            street(at(100.0, -80.0), at(100.0, 80.0), size = RoadWidths.FAST))
+        val line = TripLine(route, roads)
+        assertEquals(listOf(1.0, 0.0), line.road(0.0, 400.0).map { it.size })
+        assertEquals(200.0, DemoRoute.length(line.road(0.0, 400.0)[0].points), 12.0)
+        // Il bagliore passa da una grandezza all'altra a passi piccoli, e i pezzi si toccano.
+        val glow = line.glow(0.0, 400.0)
+        assertTrue(glow.size > 5)
+        for ((a, b) in glow.zipWithNext()) { assertTrue(a.size - b.size in 0.05..0.25); assertEquals(0.0, meters(a.points.last(), b.points.first()), 0.01) }
+        // Le strade già passate non ci sono più tra quelle caricate: resta quello che si sapeva.
+        assertEquals(listOf(1.0, 0.0), TripLine(route + at(400.0, 0.0), listOf(roads[1]), line).road(0.0, 400.0).map { it.size })
+        // Senza strade si disegna come una via.
+        assertEquals(listOf(0.0), TripLine(route, emptyList()).road(0.0, 400.0).map { it.size })
+    }
+
+    private fun shapes(roads: List<DrawnRoad>, zoom: Double = 16.5, minor: Boolean = true) =
+        RoadShapes(45.5).build(roads, emptyList(), at(0.0, 0.0), zoom, 250.0, 250.0, emptyList(), emptyList()) { minor || !it.private }
+
+    @Test
+    fun smallRoundaboutsKeepTheirCentre() {
+        val ring = (0..16).map { val a = 2 * PI * it / 16; at(12 * Math.cos(a), 12 * Math.sin(a)) }
+        val arms = listOf(street(at(12.0, 0.0), at(150.0, 0.0)), street(at(-12.0, 0.0), at(-150.0, 0.0)), street(at(0.0, 12.0), at(0.0, 150.0)))
+        val s = shapes(listOf(street(*(ring.dropLast(1) + ring[0]).toTypedArray(), half = true)) + arms, 15.5)
+        assertEquals(1, s.islands.size)
+        for (p in s.islands[0].points) assertTrue(meters(p, at(0.0, 0.0)) in 1.0..12.0)
+        // Nessun puntino riempie il centro: è l'unica cosa che dice "rotonda".
+        assertTrue(s.crumbs.none { c -> c.points.all { meters(it, at(0.0, 0.0)) < 8 } })
+    }
+
+    @Test
+    fun darkSpecksBetweenJoiningRoadsAreFilledButBlocksAreNot() {
+        // Tre vie che formano un triangolino di pochi metri, e un isolato grande accanto.
+        val small = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-20.0, 0.0), at(0.0, 19.0), at(0.0, 100.0)), street(at(20.0, 0.0), at(0.0, 19.0)))
+        assertTrue(shapes(small).crumbs.isNotEmpty())
+        val block = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-100.0, 60.0), at(100.0, 60.0)),
+            street(at(-100.0, 0.0), at(-100.0, 60.0)), street(at(100.0, 0.0), at(100.0, 60.0)))
+        assertTrue(shapes(block).crumbs.none { c -> c.points.any { meters(it, at(0.0, 30.0)) < 15 } })
+    }
+
+    @Test
+    fun iconsMoveOffTheWideRoads() {
+        val road = listOf(street(at(-100.0, 0.0), at(100.0, 0.0), size = RoadWidths.MAIN))
+        val moved = RoadShapes(45.5).offTheRoad(listOf(at(0.0, 2.0), at(0.0, 80.0)), road, emptyList(), emptyList(), 16.0, 45.5)
+        val clear = (RoadWidths.main.at(16.0) / 2 + 12) * Geo.metersPerDp(16.0, 45.5)
+        assertTrue("${meters(moved[0], at(0.0, 0.0))} m", meters(moved[0], at(0.0, 0.0)) >= clear)
+        assertEquals(0.0, meters(moved[1], at(0.0, 80.0)), 0.1)
+    }
+
+    @Test
+    fun thePictureLastsUntilTheCarHasMoved() {
+        val view = RoadPicture.View(at(0.0, 0.0), 0.0, 16.0, 170.0, round = true)
+        val tile = RoadTile(emptyList(), emptyList(), emptyList(), listOf(street(at(0.0, -300.0), at(0.0, 300.0))))
+        val p = RoadPicture.of(view, listOf(tile), TripLine(listOf(at(0.0, -300.0), at(0.0, 300.0)), tile.drawn), 300.0, 600.0, true, emptyList(), emptyList(), emptyList())
+        assertEquals(1, p.ridden.size)
+        assertTrue(p.covers(view.copy(car = at(0.0, 20.0), zoom = 16.05)))
+        assertFalse(p.covers(view.copy(car = at(0.0, 80.0))))
+        assertFalse(p.covers(view.copy(zoom = 16.2)))
+        assertFalse(p.covers(view.copy(round = false)))
+        // Tutto quello che si vede è dentro il disegno, anche dopo aver fatto la strada concessa.
+        val far = Geo.distance(view.middle.lat, view.middle.lon, view.car.lat, view.car.lon)
+        assertTrue(view.reachM >= 170 + 0.3 * 170 && far < view.reachM)
     }
 
     @Test
@@ -138,9 +226,8 @@ class MapTest {
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
         assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.load("", known))
-        // La vista inclinata bocciata non si può scegliere, e chi l'aveva accesa si ritrova la mappa dall'alto.
-        assertTrue(MapStyle.Option.TILT !in MapStyle.Option.MENU)
-        assertTrue(MapStyle.Option.TILT !in MapStyle.Option.load("TILT,NAMES", null))
+        // La vista inclinata bocciata non c'è più: chi l'aveva accesa si ritrova la mappa dall'alto.
+        assertEquals(MapStyle.Option.load("NAMES", null), MapStyle.Option.load("TILT,NAMES", null))
         // L'altezza accende anche i palazzi, e senza palazzi si spegne.
         assertEquals(set("BUILDINGS", "HEIGHTS"), MapStyle.Option.toggle(emptySet(), o.getValue("HEIGHTS")))
         assertEquals(emptySet<MapStyle.Option>(), MapStyle.Option.toggle(set("BUILDINGS", "HEIGHTS"), o.getValue("BUILDINGS")))
@@ -148,11 +235,11 @@ class MapTest {
     }
 
     @Test
-    fun tallerBuildingsStandOutMoreAndNeverLookLikeRoads() {
+    fun everyBuildingHeightHasItsColorAndNoneLooksLikeARoad() {
         for (s in RadarStyle.ALL) {
             val steps = MapStyle.HEIGHT_STEPS.map { MapStyle.light(MapStyle.buildingColor(s, it)) }
-            val away = if (MapStyle.light(s.building) > MapStyle.light(s.land)) 1 else -1
-            for ((a, b) in steps.zipWithNext()) assertTrue("${s.name}: $steps", (b - a) * away > 0.002f)
+            // Colori approvati sulle immagini: il più basso è vicino al terreno, il più alto va verso il colore delle strade.
+            for ((x, y) in steps.zipWithNext()) assertTrue("${s.name}: $steps", kotlin.math.abs(y - x) > 0.01f)
             // Il palazzo più alto resta ben distinto dalle vie.
             val gap = kotlin.math.abs(MapStyle.light(s.street) - steps.last())
             assertTrue("${s.name}: $gap", gap > 0.03f)
@@ -165,11 +252,11 @@ class MapTest {
         for (s in RadarStyle.ALL) {
             val layers = JSONObject(MapStyle.build(s, MapStyle.Detail.MED, setOf(MapStyle.Option.BUILDINGS, MapStyle.Option.HEIGHTS)))
                 .getJSONArray("layers")
-            val color = (0 until layers.length()).map { layers.getJSONObject(it) }.first { it.getString("id") == "edifici" }
+            val color = (0 until layers.length()).map { layers.getJSONObject(it) }.first { it.getString("id") == "palazzi" }
                 .getJSONObject("paint").getJSONArray("fill-color")
             assertEquals("case", color.getString(0))
             // Altezza assente, oppure i 5 metri che nei dati vogliono dire "non si sa".
-            assertEquals("""["any",["!",["has","render_height"]],["==",["get","render_height"],5]]""", color.getJSONArray(1).toString())
+            assertEquals("""["==",["coalesce",["get","render_height"],5],5]""", color.getJSONArray(1).toString())
             assertEquals(MapStyle.hex(s.building), color.getString(2))
             assertEquals("interpolate", color.getJSONArray(3).getString(0))
         }
@@ -259,17 +346,6 @@ class MapTest {
         val (bLat, bLon) = Geo.move(45.47, 9.20, 0.0, 200.0)
         val cut = DemoRoute.cut(listOf(LL(45.47, 9.20), LL(bLat, bLon)), 120.0)
         assertEquals(120.0, DemoRoute.length(cut), 0.5)
-    }
-
-    @Test
-    fun tiltedRoadsAreWideInMeters() {
-        // Nella vista inclinata le strade hanno una larghezza in metri: a ogni zoom in più raddoppiano.
-        val w = MapStyle.metersWide(16.0, 1.5f)
-        val at16 = w.getDouble(8)
-        val at18 = w.getDouble(10)
-        assertEquals(at16 * 4, at18, 0.01)
-        assertTrue("strada troppo sottile da vicino: $at16", at16 > 16)
-        assertTrue(w.getDouble(4) >= 1.5)
     }
 
     @Test
@@ -645,7 +721,7 @@ class MapTest {
     fun arrowsContrastWithEveryRoadInEveryStyle() {
         fun light(c: Int) = (c shr 16 and 255) * 0.3 + (c shr 8 and 255) * 0.59 + (c and 255) * 0.11
         for (s in RadarStyle.ALL) for (road in listOf(s.street, s.main, s.highway))
-            assertTrue("${s.name}: freccia poco visibile", kotlin.math.abs(light(road) - light(MapStyle.arrowColor(road))) > 70)
+            assertTrue("${s.name}: freccia poco visibile", kotlin.math.abs(light(road) - light(MapStyle.arrowColor(s, road))) > 70)
         val a = OneWayArrows.place(listOf(Road(listOf(LL(45.0, 9.0), LL(45.0, 9.002)), 1, "primary")))
         assertEquals(listOf("primary"), a.map { it.cls })
     }

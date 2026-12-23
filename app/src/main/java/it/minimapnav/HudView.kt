@@ -84,18 +84,13 @@ class HudView(context: Context) : View(context) {
     fun carPoint(w: Float, h: Float): PointF =
         if (round) {
             val (cx, cy, r) = circle(w, h)
-            PointF(cx, cy + r * (if (tilted) 0.5f else 140f / 360f))
+            PointF(cx, cy + r * 140f / 360f)
         } else {
-            // Nella vista inclinata l'auto sta più in basso: davanti si vede la strada che si allontana.
-            PointF(w / 2f, insetTop + (h - insetTop - insetBottom) * (if (tilted) 0.72f else 0.66f))
+            PointF(w / 2f, insetTop + (h - insetTop - insetBottom) * 0.66f)
         }
 
-    /** true con la vista inclinata: cambia la posizione dell'auto, la foschia in alto e il segnaposto. */
-    var tilted = false
     /** Bandierina d'arrivo sullo schermo: solo quando la fine del percorso si vede davvero. */
     var arrival: PointF? = null
-    /** Vista inclinata: direzione sullo schermo (dall'auto) del nord, misurata con la prospettiva vera. */
-    var northDir: PointF? = null
     /** Prossima indicazione (riquadro in alto) e via in cui si entra, null senza percorso. */
     var maneuver: Maneuver? = null
     var maneuverStreet = ""
@@ -128,8 +123,6 @@ class HudView(context: Context) : View(context) {
     var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
     /** true se sulla mappa c'è un percorso da seguire. */
     var hasRoute = false
-    /** Quanto è scurita la mappa da "Percorso in risalto", 0 se per niente: la foschia della vista inclinata la segue. */
-    var veil = 0f
     /** true mentre è aperto il pannello "Opzioni mappa". */
     var panelOpen = false
     private val optionRows = LinkedHashMap<MapStyle.Option, RectF>()
@@ -161,8 +154,7 @@ class HudView(context: Context) : View(context) {
         val car = carPoint(w, h)
         arrival?.let { drawFlag(canvas, it.x, it.y) }
         if (hasPosition) {
-            if (tilted && !round) drawNorthMark(canvas, car)
-            if (tilted) drawCarTilted(canvas, car.x, car.y) else drawCar(canvas, car.x, car.y)
+            drawCar(canvas, car.x, car.y)
         }
 
         if (status.isNotEmpty() && statusDetail.isNotEmpty()) {
@@ -244,7 +236,7 @@ class HudView(context: Context) : View(context) {
     /** Colore dietro numeri e scritte. Sulle mappe chiare o con strade bianche il velo è più scuro, altrimenti il bianco non si legge. */
     private fun labelBack(): Int = when {
         solidLabels -> CARD
-        Color.luminance(style.land) > 0.3f || Color.luminance(style.main) > 0.7f -> Color.argb(189, 9, 11, 15)
+        style.darkLabels -> Color.argb(189, 9, 11, 15)
         else -> Color.argb(148, 9, 11, 15)
     }
 
@@ -528,12 +520,7 @@ class HudView(context: Context) : View(context) {
     private fun drawRect(canvas: Canvas, w: Float, h: Float) {
         val bottom = h - insetBottom
         labelAreas.clear()
-        if (tilted) {
-            // Foschia verso l'orizzonte: in lontananza la mappa sfuma, l'occhio resta sulla strada vicina.
-            haze(canvas, 0f, insetTop + (h - insetTop) * 0.26f, w)
-        } else {
-            shade(canvas, 0f, insetTop + 96 * dp, w, true)
-        }
+        shade(canvas, 0f, insetTop + 96 * dp, w, true)
         shade(canvas, bottom - 170 * dp, h, w, false)
         // Il pannello delle opzioni è quasi alto come lo schermo: riquadro e barra spunterebbero a metà.
         if (panelOpen) return
@@ -786,7 +773,7 @@ class HudView(context: Context) : View(context) {
         menuRows.clear()
         fill.color = Color.argb(140, 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, fill)
-        val items = Button.values().filter { it != Button.MENU && !(it == Button.DETAIL && tilted) && !(it in listOf(Button.LABELS, Button.BARS) && !round) }
+        val items = Button.values().filter { it != Button.MENU && !(it in listOf(Button.LABELS, Button.BARS) && !round) }
         val rowH = 58 * dp
         // Largo quanto la barra del viaggio, così la copre senza lasciarne spuntare i bordi.
         val pw = w - 24 * dp
@@ -891,7 +878,7 @@ class HudView(context: Context) : View(context) {
             val note = when {
                 o !in options -> ""
                 o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
-                detailLabel != MapStyle.Detail.MIN.label || MapStyle.Option.TILT in options -> ""
+                detailLabel != MapStyle.Detail.MIN.label -> ""
                 o == MapStyle.Option.BUILDINGS -> " (non in \"Minimo\")"
                 o == MapStyle.Option.HEIGHTS -> " (non in \"Minimo\")"
                 o == MapStyle.Option.GREEN -> " (non in \"Minimo\")"
@@ -930,17 +917,6 @@ class HudView(context: Context) : View(context) {
         return "$t…"
     }
 
-    private fun haze(canvas: Canvas, top: Float, bottom: Float, w: Float) {
-        val far = MapStyle.blend(style.land, MapStyle.VEIL_COLOR, veil)
-        val c0 = Color.argb(255, Color.red(far), Color.green(far), Color.blue(far))
-        val c1 = Color.argb(0, Color.red(far), Color.green(far), Color.blue(far))
-        fill.shader = LinearGradient(0f, top, 0f, bottom, intArrayOf(c0, c0, c1), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, top, w, bottom, fill)
-        fill.shader = null
-        // Una velatura scura sotto il nome della via, perché resti leggibile sugli stili chiari.
-        shade(canvas, 0f, insetTop + 70 * dp, w, true)
-    }
-
     private fun shade(canvas: Canvas, top: Float, bottom: Float, w: Float, darkAtTop: Boolean) {
         val dark = Color.argb(200, 8, 10, 12)
         val clear = Color.argb(0, 8, 10, 12)
@@ -956,52 +932,6 @@ class HudView(context: Context) : View(context) {
         var deg = Math.toDegrees(heading) % 360
         if (deg < 0) deg += 360
         return names[((deg + 22.5) / 45).toInt() % 8]
-    }
-
-    /** Vista inclinata: freccia bianca dentro un cerchio scuro con un filo bianco, come in GTA 6. */
-    private fun drawCarTilted(canvas: Canvas, px: Float, py: Float) {
-        fill.color = Color.argb(90, 0, 0, 0)
-        canvas.drawCircle(px, py + 2 * dp, 21 * dp, fill)
-        fill.color = Color.argb(240, 24, 24, 28)
-        canvas.drawCircle(px, py, 19 * dp, fill)
-        stroke.color = Color.argb(220, 255, 255, 255)
-        stroke.strokeWidth = 1.6f * dp
-        canvas.drawCircle(px, py, 19 * dp, stroke)
-        canvas.save()
-        canvas.scale(0.68f, 0.68f, px, py)
-        drawCar(canvas, px, py + 1 * dp, outline = false)
-        canvas.restore()
-    }
-
-    /**
-     * Segni sul bordo della vista inclinata: pallino rosa della meta (sul bordo se è fuori schermo),
-     * piccola N nera nella direzione del nord, e distanza che manca in alto a sinistra.
-     */
-    /** Vista inclinata: "N" in un cerchio nero sul bordo dello spazio libero, dalla parte del nord. */
-    private fun drawNorthMark(canvas: Canvas, car: PointF) {
-        if (freeArea.isEmpty) return
-        val nAngle = northDir?.let { Math.atan2(it.x.toDouble(), -it.y.toDouble()) } ?: -heading
-        val n = edgePoint(freeArea, car, nAngle)
-        fill.color = Color.argb(235, 10, 10, 12)
-        canvas.drawCircle(n.x, n.y, 12 * dp, fill)
-        stroke.color = Color.argb(200, 255, 255, 255)
-        stroke.strokeWidth = 1.4f * dp
-        canvas.drawCircle(n.x, n.y, 12 * dp, stroke)
-        text.textSize = 13 * dp
-        canvas.drawText("N", n.x, n.y + 4.6f * dp, text)
-    }
-
-    /** Punto sul bordo di [box] lungo la direzione [angle] (radianti, 0 = su, senso orario) partendo da [from]. */
-    private fun edgePoint(box: RectF, from: PointF, angle: Double): PointF {
-        val dx = Math.sin(angle)
-        val dy = -Math.cos(angle)
-        var t = Double.MAX_VALUE
-        if (dx > 1e-6) t = minOf(t, (box.right - from.x) / dx)
-        if (dx < -1e-6) t = minOf(t, (box.left - from.x) / dx)
-        if (dy > 1e-6) t = minOf(t, (box.bottom - from.y) / dy)
-        if (dy < -1e-6) t = minOf(t, (box.top - from.y) / dy)
-        if (t == Double.MAX_VALUE || t < 0) t = 0.0
-        return PointF((from.x + dx * t).toFloat(), (from.y + dy * t).toFloat())
     }
 
     private fun drawCar(canvas: Canvas, px: Float, py: Float, outline: Boolean = true) {

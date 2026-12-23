@@ -16,19 +16,31 @@ object MapStyle {
 
     private val STREETS = listOf("minor")
     private val SERVICE = listOf("service")
+    private val MAINS = listOf("primary", "secondary", "tertiary")
+    private val HIGHWAYS = listOf("motorway", "trunk")
+
+    /** Le strade su cui può passare il viaggio demo: niente passi carrai, parcheggi e strade private. */
+    val DEMO_ROADS = HIGHWAYS + MAINS + "minor"
+
+    /** La grandezza con cui si disegna una strada (vedi [RoadWidths]), o null se non si disegna. */
+    fun sizeOf(cls: String): Int? = when (cls) {
+        in STREETS -> RoadWidths.STREET
+        in MAINS -> RoadWidths.MAIN
+        in HIGHWAYS -> RoadWidths.FAST
+        in SERVICE -> RoadWidths.SERVICE
+        else -> null
+    }
 
     /**
      * Le stradine che nei dati sono "di servizio" ma dove si passa e si abita: vicoli, vie senza nome tra le case, traverse. In paese sono
-     * tante (circa 210 km su 144 km² a nord ovest di Milano), perciò si disegnano sempre. [invert] dà tutte le altre: private, passi carrai,
-     * corsie dei parcheggi.
+     * tante (circa 210 km su 144 km² a nord ovest di Milano), perciò si disegnano sempre. Le altre sono private, passi carrai e corsie
+     * dei parcheggi: vedi [Option.MINOR_ROADS].
      */
-    private fun localRoads(invert: Boolean): JSONArray {
-        fun not(key: String, v: String) = JSONArray(listOf("!=", JSONArray(listOf("get", key)), v))
-        val local = JSONArray(listOf("all", not("service", "driveway"), not("service", "parking_aisle"), not("access", "no")))
-        return JSONArray(listOf("all", inClass(SERVICE), if (invert) JSONArray(listOf("!", local)) else local))
-    }
-    private val MAINS = listOf("primary", "secondary", "tertiary")
-    private val HIGHWAYS = listOf("motorway", "trunk")
+    private fun localRoads() = ex("all", inClass(SERVICE), *listOf("service" to "driveway", "service" to "parking_aisle", "access" to "no")
+        .map { (k, v) -> ex("!=", get(k), v) }.toTypedArray())
+
+    /** Come [localRoads], per le proprietà lette dai riquadri. */
+    fun isPrivate(tags: Map<String, Any>) = tags["service"] in listOf("driveway", "parking_aisle") || tags["access"] == "no"
 
     const val ROUTE_SOURCE = "percorso"
     /** Tutta la linea del viaggio, anche già fatta: serve solo a tenere lontane scritte e icone (vedi KEEP_CLEAR). */
@@ -43,11 +55,16 @@ object MapStyle {
     private const val KEEP_CLEAR = "tieni-libero"
     const val ARROW_SOURCE = "frecce"
     /** Più lontano di così le frecce dei sensi unici non si disegnano. */
-    const val ARROW_MIN_ZOOM = 15.0
+    const val ARROW_MIN_ZOOM = 15.25
+    /** Forme calcolate dall'app (vedi [RoadShapes]): strada percorsa e anelli, raccordi, puntini da riempire, isole delle rotonde. */
+    const val RIDDEN_SOURCE = "strada"
+    const val JOINT_SOURCE = "raccordi"
+    const val CRUMB_SOURCE = "briciole"
+    const val ISLAND_SOURCE = "isole"
+    const val FUEL_SOURCE = "benzinai"
+    /** Tutti i pezzi di strada di una stessa grandezza, per sapere se le strade ci sono e di che tipo è quella sotto l'auto. */
+    val ROAD_LAYERS = arrayOf("veloce", "principale", "principale-doppia", "via")
     private const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
-
-    /** I due gruppi di stradine. Le loro "gallerie" sono passaggi sotto le case: sbiadite sembrerebbero strade interrotte. */
-    private val SMALL = setOf("private", "stradine")
 
     /** Livelli di dettaglio della mappa, scelti dall'utente con il tasto "Dettaglio". */
     enum class Detail(val label: String) { MIN("Minimo"), MED("Completo") }
@@ -69,13 +86,10 @@ object MapStyle {
         SHIELDS("Numeri delle strade (A4, SS36)", false),
         FUEL("Distributori di benzina", true),
         PARKING("Parcheggi", true),
-        NAMES("Nomi delle vie principali", true),
-        /** Bocciata da Marco e in rifacimento: non si può accendere, vedi [MENU] e [load]. */
-        TILT("Vista inclinata 3D", false);
+        NAMES("Nomi delle vie principali", true);
 
         companion object {
-            /** Le opzioni che si possono scegliere. */
-            val MENU: List<Option> = values().filter { it != TILT }
+            val MENU: List<Option> = values().toList()
             val DEFAULT: Set<Option> = MENU.filter { it.defaultOn }.toSet()
 
             /** Le opzioni che esistevano nella 0.3, che non salvava ancora l'elenco di quelle conosciute. */
@@ -112,270 +126,250 @@ object MapStyle {
     const val ICON_SHIELD_GREEN = "ico-cartello-verde"
     const val ICON_SHIELD_BLUE = "ico-cartello-blu"
 
-    /** Le strade su cui può passare il viaggio demo: niente passi carrai, parcheggi e strade private. */
-    val DEMO_ROADS = HIGHWAYS + MAINS + "minor"
-
-    fun build(s: RadarStyle, detailAsked: Detail = Detail.MED, options: Set<Option> = Option.DEFAULT): String {
-        // Vista inclinata, sul modello della minimappa di GTA 6: mappa molto semplice, isolati a tinta piena
-        // senza le sagome degli edifici, strade larghe senza bordi, percorso spesso con bordo chiaro.
-        val tilted = Option.TILT in options
-        // La vista inclinata ha un solo livello di dettaglio: i blocchi in rilievo sono sempre presenti.
-        val detail = if (tilted) Detail.MED else detailAsked
+    fun build(s: RadarStyle, detail: Detail = Detail.MED, options: Set<Option> = Option.DEFAULT): String {
         val layers = JSONArray()
-        layers.put(JSONObject().put("id", "sfondo").put("type", "background")
-            .put("paint", JSONObject().put("background-color", hex(s.land))))
-
-        layers.put(fill("acqua", "water", s.water, null))
-        if (detail != Detail.MIN) {
-            if (Option.GREEN in options) {
-                layers.put(fill("verde", "landcover", s.park, inClass(listOf("grass", "wood", "farmland"))))
-                layers.put(fill("parchi", "park", s.park, null))
-            }
-            if (!tilted && Option.BUILDINGS in options) {
-                if (Option.HEIGHTS in options) shadows(s).forEach { layers.put(it) }
-                val b = fill("edifici", "building", s.building, null).put("minzoom", 14)
-                if (Option.HEIGHTS in options) b.getJSONObject("paint").put("fill-color", heightColors(s))
-                layers.put(b)
-            }
-        }
-
-        val groups = listOf(
-            Triple("private", localRoads(invert = true), blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
-            Triple("stradine", localRoads(invert = false), blend(s.land, s.street, 0.65f)) to floatArrayOf(0.8f, 4f),
-            Triple("vie", inClass(STREETS), s.street) to floatArrayOf(1.5f, 7f),
-            Triple("principali", inClass(MAINS), s.main) to floatArrayOf(2.5f, 10f),
-            Triple("autostrade", inClass(HIGHWAYS), s.highway) to floatArrayOf(3.5f, 13f),
-        ).filter { (g, _) ->
-            when (g.first) {
-                "private" -> Option.MINOR_ROADS in options && !tilted
-                "stradine" -> !tilted
-                else -> true
-            }
-        }
-        if (Option.TRACKS in options && !tilted) {
-            // Senza bordo: nei colori chiari il bianco delle strade non si vedrebbe sul terreno, meglio il colore del loro bordo.
-            val ink = listOf(s.street, s.roadOutline).maxByOrNull { kotlin.math.abs(light(it) - light(s.land)) }!!
-                .let { blend(s.land, it, 0.75f) }
-            val l = line("sterrate", inClass(listOf("track")), ink, 0.8f, 2.6f, 0f)
-            l.getJSONObject("layout").put("line-cap", "butt")
-            l.getJSONObject("paint").put("line-dasharray", JSONArray(listOf(3, 2)))
+        fun put(id: String, type: String, source: String?, paint: JSONObject, layout: JSONObject? = null, filter: JSONArray? = null,
+                minzoom: Double? = null, sourceLayer: String? = null) {
+            val l = JSONObject().put("id", id).put("type", type).put("paint", paint)
+            if (source != null) l.put("source", source)
+            if (sourceLayer != null) l.put("source-layer", sourceLayer)
+            if (layout != null) l.put("layout", layout)
+            if (filter != null) l.put("filter", filter)
+            if (minzoom != null) l.put("minzoom", minzoom)
             layers.put(l)
         }
-        // Prima tutti i bordi scuri, poi le strade sopra: così gli incroci restano puliti.
-        // Nella vista inclinata niente bordi: strade e isolati si toccano morbidi, come in GTA 6.
+        val buildings = Option.BUILDINGS in options && detail != Detail.MIN
+        val green = Option.GREEN in options && detail != Detail.MIN
+        // Con i palazzi il fondo è il terreno e a riempire l'isolato sono loro.
+        val land = if (buildings) s.ground else s.land
+        val band = if (buildings) s.ground else s.band
+        put("sfondo", "background", null, obj("background-color" to hex(land)))
+        if (buildings) {
+            // Per primi: cornice, prati e strade ci passano sopra, quindi un palazzo non può mai finire sulla strada.
+            val color: Any = if (Option.HEIGHTS in options) heightColors(s) else hex(s.building)
+            val fade = byZoom(13.9 to 0, 14.1 to 1)
+            put("palazzi-corpo", "line", SOURCE, obj("line-color" to color, "line-opacity" to fade, "line-width" to byZoom(14 to 0.5, 16 to 3, 18 to 9)),
+                obj("line-join" to "miter"), minzoom = 14.0, sourceLayer = "building")
+            put("palazzi", "fill", SOURCE, obj("fill-color" to color, "fill-opacity" to fade), minzoom = 14.0, sourceLayer = "building")
+        }
+
+        val groups = listOf(Group("via", STREETS, RoadWidths.STREET, s.street), Group("principale", MAINS, RoadWidths.MAIN, s.main),
+            Group("veloce", HIGHWAYS, RoadWidths.FAST, s.highway))
+        // Cornice dell'isolato: una fascia lungo ogni strada.
+        for (g in groups) {
+            val wide = if (buildings) BAND_WITH_BUILDINGS_DP else BAND_DP
+            put("fascia-${g.id}", "line", SOURCE, obj("line-color" to hex(band), "line-width" to width(g.size) { wide * Math.pow(2.0, (it - 16) * 0.8) * 2 }),
+                ROUND, inClass(g.classes), sourceLayer = "transportation")
+        }
+        // Un verde solo e piatto. I prati nei dati sono spezzati dai vialetti: una linea dello stesso colore li unisce.
+        if (green) {
+            val grass = inClass(GRASS)
+            put("verde-unito", "line", SOURCE, obj("line-color" to hex(s.park), "line-width" to byZoom(13 to 2.4, 14 to 5, 15 to 11, 16 to 22, 17 to 40, 18 to 72)),
+                obj("line-join" to "miter"), grass, sourceLayer = "landcover")
+            put("verde", "fill", SOURCE, obj("fill-color" to hex(s.park)), filter = grass, sourceLayer = "landcover")
+            put("parchi", "fill", SOURCE, obj("fill-color" to hex(s.park)), sourceLayer = "park")
+        }
+        put("acqua", "fill", SOURCE, obj("fill-color" to hex(s.water)), sourceLayer = "water")
+        put("fiumi", "line", SOURCE, obj("line-color" to hex(s.water), "line-width" to byZoom(12 to 1.5, 16 to 6, 18 to 14)), ROUND, sourceLayer = "waterway")
+
+        // Le sterrate stanno sotto a tutte le strade asfaltate: sottili, tratteggiate e senza bordo.
+        if (Option.TRACKS in options) {
+            put("sterrate", "line", SOURCE, obj("line-color" to hex(s.track), "line-width" to byZoom(12 to 0.8, 15 to 1.6, 17 to 2.6),
+                "line-dasharray" to ex(3, 2)), filter = inClass(listOf("track")), minzoom = 13.0, sourceLayer = "transportation")
+        }
+        // Stradine e accessi privati. Le loro "gallerie" sono passaggi sotto le case: si disegnano come il resto, altrimenti sembrerebbero
+        // strade interrotte.
+        val service = if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads()
+        put("servizio-bordo", "line", SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to width(RoadWidths.SERVICE) { RoadWidths.edge(it) * 0.45 }),
+            ROUND, service, 14.0, "transportation")
+        put("briciole-servizio", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, hex(s.service)), "fill-antialias" to false),
+            filter = ex("==", get("tipo"), RoadWidths.SERVICE), minzoom = 14.0)
+        put("servizio", "line", SOURCE, obj("line-color" to hex(s.service), "line-width" to width(RoadWidths.SERVICE)), ROUND, service, 14.0, "transportation")
+
+        // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano al posto del bordo ci sono tre
+        // gradini di tinta piena, dal colore della strada al buio: una sfumatura trasparente lascerebbe macchie nelle curve strette.
         val bridges = Option.BRIDGES in options
-        if (!tilted) for ((g, w) in groups) {
-            layers.put(line(g.first + "-bordo", g.second, s.roadOutline, w[0] + 2f, w[1] + 4f, 0f, tunnelFade = bridges && g.first !in SMALL))
+        fun tunnels(faded: Double): Any = if (bridges) ex("case", ex("==", get("brunnel"), "tunnel"), faded, 1) else 1
+        /** Le strade grandi a doppio senso hanno le estremità dritte: quelle corte che uniscono due carreggiate non fanno un bozzo. */
+        fun roads(g: Group, suffix: String, paint: JSONObject) {
+            val all = inClass(g.classes)
+            if (g.size != RoadWidths.MAIN) return put(g.id + suffix, "line", SOURCE, paint, ROUND, all, sourceLayer = "transportation")
+            put("${g.id}$suffix-doppia", "line", SOURCE, paint, obj("line-cap" to "butt", "line-join" to "round"), ex("all", all, ex("!", ONE_WAY)), sourceLayer = "transportation")
+            put(g.id + suffix, "line", SOURCE, paint, ROUND, ex("all", all, ONE_WAY), sourceLayer = "transportation")
         }
-        if (s.glow > 0f) {
-            for ((g, w) in groups) {
-                val l = line(g.first + "-alone", g.second, g.third, w[0] * 2f, w[1] * 2.2f, s.glow, 0.45f)
-                if (tilted) l.getJSONObject("paint").put("line-width", metersWide(TILT_ROAD_M.getValue(g.first) * 1.8, w[0] * 2f, narrowOneWay = true))
-                layers.put(l)
-            }
+        fun bySize(color: (Group) -> Int) = ex("match", get("tipo"), RoadWidths.FAST, hex(color(groups[2])), RoadWidths.MAIN, hex(color(groups[1])), hex(color(groups[0])))
+        val ridden = obj("line-cap" to "round", "line-join" to "round", "line-sort-key" to get("tipo"))
+        for (rim in if (s.glow > 0) GLOW else EDGE) {
+            fun color(g: Group) = if (rim.tint == 0f) s.roadOutline else blend(if (rim.outer) band else s.roadOutline, g.color, rim.tint * s.glow / GLOW_FULL)
+            for (g in groups) roads(g, rim.id, obj("line-color" to hex(color(g)), "line-width" to width(g.size) { RoadWidths.edge(it) * rim.wide }, "line-opacity" to tunnels(0.4)))
+            put("strada${rim.id}", "line", RIDDEN_SOURCE, obj("line-color" to bySize(::color), "line-width" to riddenWidth { RoadWidths.edge(it) * rim.wide }), ridden)
+            put("raccordi${rim.id}", "line", JOINT_SOURCE, obj("line-color" to bySize(::color),
+                "line-width" to byZoom(*listOf(12.0, 14.0, 14.4, 15.0, 15.5, 16.0, 16.25, 17.0, 18.0).map { it to RoadWidths.edge(it) * rim.wide }.toTypedArray())),
+                obj("line-join" to "round"))
         }
-        for ((g, w) in groups) {
-            val l = line(g.first, g.second, g.third, w[0], w[1], 0f, tunnelFade = bridges && g.first !in SMALL)
-            // Vista inclinata: strade larghe "vere", in metri, che si allargano avvicinandosi come in GTA 6
-            // (in pixel fissi resterebbero fili sottili anche davanti all'auto).
-            if (tilted) l.getJSONObject("paint").put("line-width", metersWide(TILT_ROAD_M.getValue(g.first), w[0], narrowOneWay = true))
-            layers.put(l)
+        put("briciole", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, bySize { it.color }), "fill-antialias" to false),
+            filter = ex(">=", get("tipo"), RoadWidths.STREET), minzoom = 14.0)
+        val joint = obj("fill-color" to bySize { it.color })
+        for (g in groups) {
+            roads(g, "", obj("line-color" to hex(g.color), "line-width" to width(g.size), "line-opacity" to tunnels(0.35)))
+            // Sotto le strade più grandi: dove una via entra in una principale non ci deve lasciare sopra un pezzetto del suo colore.
+            if (g.size == RoadWidths.STREET) put("raccordi-via", "fill", JOINT_SOURCE, obj("fill-color" to hex(g.color)),
+                filter = ex("all", ex("==", get("anello"), 1), ex("==", get("tipo"), RoadWidths.STREET)))
         }
-        // Ponti: ridisegnati sopra le altre strade con un bordo scuro più largo, così si vede che passano sopra.
-        if (bridges) {
-            for ((g, w) in groups) {
-                val edge = line(g.first + "-ponte-bordo", g.second, s.roadOutline, w[0] + 4f, w[1] + 8f, 0f, brunnel = "bridge")
-                val deck = line(g.first + "-ponte", g.second, g.third, w[0], w[1], 0f, brunnel = "bridge")
-                if (tilted) {
-                    val m = TILT_ROAD_M.getValue(g.first)
-                    edge.getJSONObject("paint").put("line-width", metersWide(m + 5.0, w[0] + 4f, narrowOneWay = true))
-                    deck.getJSONObject("paint").put("line-width", metersWide(m, w[0], narrowOneWay = true))
-                }
-                layers.put(edge)
-                layers.put(deck)
-            }
+        // Ponti: ridisegnati sopra le altre strade. Dove le strade brillano niente bordo, lascerebbe due trattini neri.
+        if (bridges) for (g in groups) {
+            val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
+            if (s.glow == 0f) put("${g.id}-ponte-bordo", "line", SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to width(g.size) { RoadWidths.edge(it) * 1.15 }),
+                obj("line-cap" to "butt", "line-join" to "round"), f, sourceLayer = "transportation")
+            put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")
         }
-        // Sensi unici: piccole frecce lungo la strada, nel verso in cui si può andare.
-        // Nella vista inclinata niente frecce: in prospettiva quelle lontane si ammassano, e la minimappa
-        // di riferimento non le ha. Restano nella vista dall'alto.
-        if (Option.ONEWAY in options && !tilted) {
-            // Posizioni e forma le calcola l'app (vedi OneWayArrows): una sola freccia per isolato. Sono figure
-            // disegnate sulla strada e non icone, perché le icone a volte MapLibre le conta ma non le disegna.
-            layers.put(JSONObject().put("id", "sensi-unici").put("type", "fill").put("source", ARROW_SOURCE)
-                .put("minzoom", ARROW_MIN_ZOOM)
-                .put("paint", JSONObject()
-                    // "visibile" lo mette l'app: vicino alle scritte la freccia si spegne poco a poco.
-                    .put("fill-opacity", JSONArray(listOf("*", 0.8, JSONArray(listOf("coalesce", JSONArray(listOf("get", "visibile")), 1)))))
-                    .put("fill-color", JSONArray(listOf("match", JSONArray(listOf("get", "class")),
-                        JSONArray(HIGHWAYS), hex(arrowColor(s.highway)), JSONArray(MAINS), hex(arrowColor(s.main)),
-                        hex(arrowColor(s.street)))))))
-        }
+        val sorted = obj("fill-sort-key" to get("tipo"))
+        put("raccordi-anello", "fill", JOINT_SOURCE, joint, sorted, ex("all", ex("==", get("anello"), 1), ex(">", get("tipo"), RoadWidths.STREET)))
+        // La strada che si percorre ha il colore suo ma la larghezza di una principale, e sta sopra le altre.
+        put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden)
+        put("raccordi", "fill", JOINT_SOURCE, joint, sorted, ex("!=", get("anello"), 1))
+        // Il centro delle rotonde piccole, che le strade larghe coprirebbero.
+        put("isole", "fill", ISLAND_SOURCE, obj("fill-color" to if (green) ex("case", get("verde"), hex(s.park), hex(band)) else hex(band)), minzoom = 14.0)
+        put("isole-bordo", "line", ISLAND_SOURCE, obj(
+            "line-color" to hex(if (s.glow > 0) blend(s.roadOutline, s.main, 0.36f * s.glow / GLOW_FULL) else s.roadOutline),
+            "line-width" to byZoom(*listOf(12.0, 14.0, 15.0, 15.5, 16.0, 16.25, 17.0, 18.0).map { it to RoadWidths.edge(it) * 0.35 }.toTypedArray())),
+            obj("line-join" to "round"), minzoom = 14.0)
 
-        // Vista inclinata: edifici come blocchi in rilievo tutti alla stessa altezza, come nella minimappa
-        // di GTA 6 (tetto chiaro, lati più scuri). Sopra le strade, così coprono quelle che passano dietro;
-        // il percorso resta disegnato sopra a tutto.
-        if (tilted && Option.BUILDINGS in options) {
-            // Da zoom 13: la parte lontana usa riquadri meno dettagliati, e da 14 in su lascerebbe una
-            // fascia senza edifici verso l'orizzonte.
-            layers.put(JSONObject().put("id", "edifici-3d").put("type", "fill-extrusion").put("source", SOURCE)
-                .put("source-layer", "building").put("minzoom", 13)
-                .put("paint", JSONObject()
-                    .put("fill-extrusion-color", hex(s.blockTop))
-                    .put("fill-extrusion-height", BLOCK_HEIGHT_M)
-                    .put("fill-extrusion-base", 0)
-                    .put("fill-extrusion-vertical-gradient", true)
-                    .put("fill-extrusion-opacity", 1.0)))
+        // Sensi unici: piccole frecce lungo la strada, nel verso in cui si può andare. Posizioni e forma le calcola l'app (vedi
+        // OneWayArrows): una sola per isolato. Sono figure e non icone, perché le icone a volte MapLibre le conta ma non le disegna.
+        if (Option.ONEWAY in options) {
+            put("sensi-unici", "fill", ARROW_SOURCE, obj(
+                // "visibile" lo mette l'app: vicino alle scritte la freccia si spegne poco a poco.
+                "fill-opacity" to ex("*", 0.8, ex("coalesce", get("visibile"), 1)),
+                "fill-color" to ex("match", get("class"), JSONArray(HIGHWAYS), hex(arrowColor(s, s.highway)), JSONArray(MAINS), hex(arrowColor(s, s.main)),
+                    hex(arrowColor(s, s.street)))), minzoom = ARROW_MIN_ZOOM)
         }
 
         // I semafori fuori dal percorso: piccoli, e sotto il velo di "Percorso in risalto" come il resto della mappa.
         if (Option.LIGHTS in options) {
-            layers.put(lights("semafori", LIGHT_SOURCE, 14.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
-                .put("icon-size", 0.6).put("icon-padding", 3)))
+            put("semafori", "symbol", LIGHT_SOURCE, JSONObject(), obj("icon-image" to ICON_LIGHT, "icon-size" to 0.6, "icon-padding" to 3), minzoom = 14.5)
         }
 
         // "Percorso in risalto": un velo scuro su tutto quello che è già disegnato, subito sotto il percorso. Qui è trasparente:
         // lo scurisce l'app solo quando c'è un percorso da seguire (vedi MainActivity.pushFocus).
-        if (Option.FOCUS in options) {
-            layers.put(JSONObject().put("id", VEIL_LAYER).put("type", "background")
-                .put("paint", JSONObject().put("background-color", hex(VEIL_COLOR)).put("background-opacity", 0)))
-        }
+        if (Option.FOCUS in options) put(VEIL_LAYER, "background", null, obj("background-color" to hex(VEIL_COLOR), "background-opacity" to 0))
 
-        if (tilted) {
-            // Percorso della vista inclinata: spesso, con un bordo più chiaro, e che sfuma vicino all'auto
-            // (la sfumatura la regola l'app in base a quanto è lungo il pezzo che resta, vedi routeFade).
-            val w = metersWide(TILT_ROUTE_M, 4f)
-            val wEdge = metersWide(TILT_ROUTE_M + 3.0, 6f)
-            layers.put(JSONObject().put("id", "percorso-bordo").put("type", "line").put("source", ROUTE_SOURCE)
-                .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
-                .put("paint", JSONObject().put("line-width", wEdge)
-                    .put("line-gradient", routeFade(blend(s.route, 0xFFFFFFFF.toInt(), 0.55f), 0.06))))
-            layers.put(JSONObject().put("id", "percorso").put("type", "line").put("source", ROUTE_SOURCE)
-                .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
-                .put("paint", JSONObject().put("line-width", w).put("line-gradient", routeFade(s.route, 0.06))))
-        } else {
-        // Percorso da seguire: bordo scuro, alone e linea colorata sopra le strade.
-        val routeW = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("zoom")), 12, 4, 17, 11))
-        layers.put(JSONObject().put("id", "percorso-bordo").put("type", "line").put("source", ROUTE_SOURCE)
-            .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
-            .put("paint", JSONObject().put("line-color", hex(s.roadOutline))
-                .put("line-width", JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("zoom")), 12, 7, 17, 16)))))
-        layers.put(JSONObject().put("id", "percorso-alone").put("type", "line").put("source", ROUTE_SOURCE)
-            .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
-            .put("paint", JSONObject().put("line-color", hex(s.route)).put("line-width", routeW)
-                .put("line-blur", 8).put("line-opacity", 0.6)))
-        layers.put(JSONObject().put("id", "percorso").put("type", "line").put("source", ROUTE_SOURCE)
-            .put("layout", JSONObject().put("line-cap", "round").put("line-join", "round"))
-            .put("paint", JSONObject().put("line-color", hex(s.route)).put("line-width", routeW)))
+        // Il percorso sta dentro la strada. Attorno un bagliore che non ne esce: gradini di tinta piena, dal colore della strada al suo.
+        // "tipo" qui ha i decimali: dove il viaggio cambia grandezza di strada la tinta passa piano.
+        for ((i, step) in ROUTE_GLOW.withIndex()) {
+            val (wide, tint) = step
+            put("percorso-alone-${i + 1}", "line", ROUTE_SOURCE, obj(
+                "line-color" to ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(blend(s.street, s.route, tint)),
+                    RoadWidths.MAIN, hex(blend(s.main, s.route, tint)), RoadWidths.FAST, hex(blend(s.highway, s.route, tint))),
+                "line-width" to byZoom(RoadWidths.route.times(wide))), ridden)
         }
+        put("percorso", "line", ROUTE_SOURCE, obj("line-color" to hex(s.route), "line-width" to byZoom(RoadWidths.route)), ROUND)
 
         // Linea invisibile con i nomi delle vie: serve solo per sapere su che via sono.
-        layers.put(JSONObject()
-            .put("id", NAME_LAYER).put("type", "line").put("source", SOURCE)
-            .put("source-layer", "transportation_name")
-            .put("paint", JSONObject().put("line-width", 12).put("line-opacity", 0.01)))
-
-        // Distributori e parcheggi: icone disegnate dall'app.
-        if (Option.FUEL in options) {
-            // Nei dati tra i distributori ci sono anche le colonnine elettriche, che sono di più dei benzinai.
-            layers.put(JSONObject().put("id", "poi-fuel").put("type", "symbol").put("source", SOURCE)
-                .put("source-layer", "poi").put("minzoom", 13)
-                .put("filter", JSONArray(listOf("all", JSONArray(listOf("==", JSONArray(listOf("get", "class")), "fuel")),
-                    JSONArray(listOf("!=", JSONArray(listOf("get", "subclass")), "charging_station")))))
-                .put("layout", JSONObject().put("icon-image", ICON_FUEL).put("icon-padding", 4)
-                    .put("symbol-sort-key", JSONArray(listOf("get", "rank")))))
-        }
-        // I parcheggi li sceglie l'app, uno per zona (vedi Parkings).
-        if (Option.PARKING in options) {
-            layers.put(JSONObject().put("id", "poi-parking").put("type", "symbol").put("source", PARKING_SOURCE)
-                // In velocità la mappa si allarga e i parcheggi non servono.
-                .put("minzoom", PARKING_MIN_ZOOM)
-                .put("layout", JSONObject().put("icon-image", ICON_PARKING).put("icon-padding", 4)))
-        }
+        put(NAME_LAYER, "line", SOURCE, obj("line-width" to 12, "line-opacity" to 0.01), sourceLayer = "transportation_name")
 
         // Numeri delle strade (A4, SS36...) in un cartello verde (autostrade) o blu (le altre).
         if (Option.SHIELDS in options) {
-            layers.put(JSONObject().put("id", "cartelli").put("type", "symbol").put("source", SOURCE)
-                .put("source-layer", "transportation_name").put("minzoom", 10)
-                .put("filter", JSONArray(listOf("all", JSONArray(listOf("has", "ref")),
-                    inClass(listOf("motorway", "trunk", "primary", "secondary")))))
-                .put("layout", JSONObject()
-                    .put("symbol-placement", "line").put("symbol-spacing", 500)
-                    .put("text-field", JSONArray(listOf("get", "ref")))
-                    .put("text-font", JSONArray(listOf("Noto Sans Regular")))
-                    .put("text-size", 12)
-                    .put("text-rotation-alignment", "viewport")
-                    .put("icon-rotation-alignment", "viewport")
-                    .put("icon-image", JSONArray(listOf("match", JSONArray(listOf("get", "class")),
-                        "motorway", ICON_SHIELD_GREEN, ICON_SHIELD_BLUE)))
-                    .put("icon-text-fit", "both")
-                    .put("icon-text-fit-padding", JSONArray(listOf(3, 6, 3, 6))))
-                .put("paint", JSONObject().put("text-color", "#ffffff")))
+            put("cartelli", "symbol", SOURCE, obj("text-color" to "#ffffff"), obj(
+                "symbol-placement" to "line", "symbol-spacing" to 500, "text-field" to get("ref"), "text-font" to FONT, "text-size" to 12,
+                "text-rotation-alignment" to "viewport", "icon-rotation-alignment" to "viewport",
+                "icon-image" to ex("match", get("class"), "motorway", ICON_SHIELD_GREEN, ICON_SHIELD_BLUE),
+                "icon-text-fit" to "both", "icon-text-fit-padding" to ex(3, 6, 3, 6)),
+                ex("all", ex("has", "ref"), inClass(listOf("motorway", "trunk", "primary", "secondary"))), 10.0, "transportation_name")
         }
 
         // Nomi delle vie principali. Sempre orizzontali: scritti lungo la strada, con la mappa che gira, si capovolgerebbero
-        // di continuo proprio mentre ci si passa accanto.
+        // di continuo proprio mentre ci si passa accanto. Il posto lo prende prima chi sta più in alto: benzinai, parcheggi, poi nomi.
         if (Option.NAMES in options) {
-            val dark = light(s.land) > 0.5f
-            layers.put(JSONObject()
-                .put("id", "scritte-vie").put("type", "symbol").put("source", SOURCE)
-                .put("source-layer", "transportation_name").put("minzoom", 13)
-                .put("filter", inClass(HIGHWAYS + MAINS))
-                .put("layout", JSONObject()
-                    .put("symbol-placement", "line").put("symbol-spacing", 260)
-                    .put("text-field", JSONArray(listOf("get", "name")))
-                    .put("text-font", JSONArray(listOf("Noto Sans Regular")))
-                    .put("text-size", 13)
-                    .put("text-max-angle", 180).put("text-padding", 10)
-                    .put("text-rotation-alignment", "viewport"))
-                .put("paint", JSONObject()
-                    .put("text-color", if (dark) "#23262b" else "#eceff2")
-                    .put("text-halo-color", hex(if (dark) blend(s.land, 0xFFFFFFFF.toInt(), 0.6f) else blend(s.land, 0, 0.45f)))
-                    .put("text-halo-width", 1.8)))
+            put(STREET_NAMES, "symbol", SOURCE, obj("text-color" to hex(s.text), "text-halo-color" to hex(s.textHalo), "text-halo-width" to 1.8), obj(
+                "symbol-placement" to "line", "symbol-spacing" to byZoom(14 to 90, 15 to 260), "text-field" to get("name"), "text-font" to FONT,
+                "text-size" to 13, "text-max-angle" to 180, "text-padding" to 4, "text-rotation-alignment" to "viewport"),
+                namesFilter(null), 13.0, "transportation_name")
         }
+        // Quali parcheggi e distributori, e dove metterli perché non stiano sulla strada, lo decide l'app (vedi Parkings e RoadShapes).
+        if (Option.PARKING in options) {
+            // In velocità la mappa si allarga e i parcheggi non servono.
+            put("poi-parking", "symbol", PARKING_SOURCE, JSONObject(), obj("icon-image" to ICON_PARKING, "icon-padding" to 1), minzoom = PARKING_MIN_ZOOM)
+        }
+        if (Option.FUEL in options) put("poi-fuel", "symbol", FUEL_SOURCE, JSONObject(), obj("icon-image" to ICON_FUEL, "icon-padding" to 1), minzoom = 13.0)
 
         // Il percorso resta sempre pulito: icone invisibili lungo la linea occupano il posto, e nomi, cartelli e simboli
         // che ci finirebbero sopra non vengono disegnati. Per ultime, perché il posto lo prende prima chi sta più in alto.
-        layers.put(JSONObject().put("id", KEEP_CLEAR).put("type", "symbol").put("source", CLEAR_SOURCE)
-            .put("layout", JSONObject().put("symbol-placement", "line").put("symbol-spacing", 14)
-                .put("icon-image", ICON_EMPTY).put("icon-allow-overlap", true).put("icon-padding", 0)
-                .put("icon-rotation-alignment", "viewport")))
+        put(KEEP_CLEAR, "symbol", CLEAR_SOURCE, JSONObject(), obj("symbol-placement" to "line", "symbol-spacing" to 14,
+            "icon-image" to ICON_EMPTY, "icon-allow-overlap" to true, "icon-padding" to 0, "icon-rotation-alignment" to "viewport"))
 
         // I semafori sul percorso vengono prima di nomi e simboli, di fianco alla linea: servono per contarli.
         if (Option.LIGHTS in options) {
-            layers.put(lights("semafori-percorso", ROUTE_LIGHT_SOURCE, 13.5).put("layout", JSONObject().put("icon-image", ICON_LIGHT)
-                .put("icon-padding", 1)).put("paint", JSONObject().put("icon-opacity", JSONArray(listOf("get", "visibile")))))
+            put("semafori-percorso", "symbol", ROUTE_LIGHT_SOURCE, obj("icon-opacity" to get("visibile")), obj("icon-image" to ICON_LIGHT, "icon-padding" to 1), minzoom = 13.5)
         }
         // Nella vista tonda i numeri hanno lo sfondo trasparente: sotto deve restare solo la mappa, senza icone e nomi.
-        layers.put(JSONObject().put("id", "tieni-libero-app").put("type", "symbol").put("source", HUD_SOURCE)
-            .put("layout", JSONObject().put("icon-image", ICON_EMPTY).put("icon-allow-overlap", true).put("icon-padding", 0)
-                .put("icon-offset", JSONArray(listOf("get", "da-auto")))))
+        put("tieni-libero-app", "symbol", HUD_SOURCE, JSONObject(), obj("icon-image" to ICON_EMPTY, "icon-allow-overlap" to true, "icon-padding" to 0,
+            "icon-offset" to get("da-auto")))
 
-        val style = JSONObject()
-            .put("version", 8)
-            .put("name", "Minimap " + s.name)
-            // Luce morbida dall'alto per i blocchi in rilievo (lati un po' più scuri del tetto).
-            .put("light", JSONObject().put("anchor", "viewport").put("color", "#ffffff")
-                .put("intensity", 0.35).put("position", JSONArray(listOf(1.3, 0, 40))))
-            .put("sources", JSONObject()
-                .put(SOURCE, JSONObject().put("type", "vector").put("url", SOURCE_URL))
-                .put(ARROW_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(LIGHT_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(ROUTE_LIGHT_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(PARKING_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(HUD_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(CLEAR_SOURCE, JSONObject().put("type", "geojson")
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
-                .put(ROUTE_SOURCE, JSONObject().put("type", "geojson").put("lineMetrics", true)
-                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray()))))
-            .put("layers", layers)
+        val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
+        for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
+            RIDDEN_SOURCE, JOINT_SOURCE, CRUMB_SOURCE, ISLAND_SOURCE)) {
+            val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
+            // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
+            when (id) {
+                ROUTE_SOURCE, RIDDEN_SOURCE -> o.put("tolerance", 0.05)
+                JOINT_SOURCE, ISLAND_SOURCE -> o.put("tolerance", 0.03)
+            }
+            sources.put(id, o)
+        }
+        val style = JSONObject().put("version", 8).put("name", "Minimap " + s.name).put("sources", sources).put("layers", layers)
         if (needsGlyphs(options)) style.put("glyphs", FONTS_URL)
         return style.toString()
     }
+
+    /** Un gruppo di strade che si disegnano uguali. */
+    private class Group(val id: String, val classes: List<String>, val size: Int, val color: Int)
+
+    /** Un contorno delle strade: largo [wide] bordi, con [tint] del colore della strada; quello più [outer] sfuma nella cornice. */
+    private class Rim(val id: String, val wide: Double, val tint: Float, val outer: Boolean = false)
+    private val EDGE = listOf(Rim("-bordo", 1.0, 0f))
+    private val GLOW = listOf(Rim("-alone", 1.5, 0.17f, outer = true), Rim("-bordo", 0.95, 0.36f), Rim("-orlo", 0.45, 0.62f))
+    /** Il bagliore per cui sono pensate le tinte di [GLOW]: quello di Neon. */
+    private const val GLOW_FULL = 0.55f
+    /** Il bagliore del percorso, dal largo allo stretto: larghezza rispetto alla linea, e quanto colore del percorso. */
+    private val ROUTE_GLOW = listOf(1.75 to 0.1f, 1.57 to 0.2f, 1.39 to 0.32f, 1.21 to 0.46f)
+
+    /** Larghezza della cornice dell'isolato a zoom 16. Con i palazzi è più stretta, altrimenti taglierebbe le case. */
+    private const val BAND_DP = 19.5
+    private const val BAND_WITH_BUILDINGS_DP = 4.0
+    val GRASS = listOf("grass", "wood", "farmland")
+    private val FONT get() = JSONArray(listOf("Noto Sans Regular"))
+    private val ROUND get() = obj("line-cap" to "round", "line-join" to "round")
+    private val ONE_WAY get() = ex("any", ex("==", get("oneway"), 1), ex("==", get("oneway"), -1))
+
+    const val STREET_NAMES = "scritte-vie"
+
+    /** Quali nomi scrivere: quelli delle vie principali, tranne [here], la via dove si è, quando è già scritta altrove sullo schermo. */
+    fun namesFilter(here: String?): JSONArray = inClass(HIGHWAYS + MAINS).let { if (here.isNullOrEmpty()) it else ex("all", it, ex("!=", get("name"), here)) }
+
+    /** Larghezza di una strada a ogni zoom: le rampe, e le carreggiate a senso unico delle strade grandi, sono più strette. [add] = in più, in dp. */
+    private fun width(size: Int, add: (Double) -> Double = { 0.0 }): JSONArray = RoadWidths.of(size).let { t ->
+        byZoom(*t.zooms.zip(t.dp).map { (z, dp) ->
+            val ramp = ex("==", get("ramp"), 1)
+            val half = RoadWidths.half(z)
+            val factor = if (size == RoadWidths.MAIN || size == RoadWidths.FAST) ex("case", ramp, half, ONE_WAY, half, 1) else ex("case", ramp, RoadWidths.RAMP, 1)
+            z to ex("+", ex("*", factor, dp), add(z))
+        }.toTypedArray())
+    }
+
+    /** Larghezza della strada percorsa, e degli anelli delle rotonde piccole: quelli hanno "k", quante volte sono larghi come una via. */
+    private fun riddenWidth(add: (Double) -> Double = { 0.0 }): JSONArray = RoadWidths.ridden.let { t ->
+        byZoom(*t.zooms.zip(t.dp).map { (z, dp) -> z to ex("+", ex("case", ex("has", "k"), ex("*", get("k"), RoadWidths.street.at(z)), dp), add(z)) }.toTypedArray())
+    }
+
+    /** Il colore di un puntino riempito: passa piano dal bordo alla strada, così non scatta mentre cambia lo zoom. */
+    private fun byTint(edge: Int, road: Any) = ex("interpolate", ex("linear"), get("tinta"), 0, hex(edge), 1, road)
+
+    private fun ex(vararg parts: Any) = JSONArray(parts.toList())
+    private fun get(key: String) = ex("get", key)
+    private fun obj(vararg pairs: Pair<String, Any>) = JSONObject().apply { for ((k, v) in pairs) put(k, v) }
+    private fun byZoom(vararg stops: Pair<Number, Any>) = ex("interpolate", ex("linear"), ex("zoom"), *stops.flatMap { listOf(it.first, it.second) }.toTypedArray())
+    private fun byZoom(t: RoadWidths.Table) = byZoom(*t.zooms.zip(t.dp).toTypedArray())
 
     /** Lato dell'icona invisibile, in dp. */
     const val EMPTY_DP = 18
@@ -435,68 +429,29 @@ object MapStyle {
     /** Quanto è chiaro un colore, da 0 (nero) a 1 (bianco). */
     fun light(c: Int): Float = ((c shr 16 and 255) * 0.3f + (c shr 8 and 255) * 0.59f + (c and 255) * 0.11f) / 255f
 
-    /**
-     * Colore di un palazzo alto [h] metri: più è alto, più si stacca dal terreno. Negli stili scuri si schiarisce verso il
-     * colore delle vie senza mai raggiungerlo, in quelli chiari si scurisce.
-     */
-    fun buildingColor(s: RadarStyle, h: Int): Int {
-        val lighter = light(s.building) > light(s.land)
-        return when (h) {
-            LOW -> blend(s.building, s.land, 0.4f)
-            MID -> s.building
-            TALL -> if (lighter) blend(s.building, s.street, 0.15f) else blend(s.building, 0, 0.07f)
-            HIGH -> if (lighter) blend(s.building, s.street, 0.35f) else blend(s.building, 0, 0.15f)
-            else -> if (lighter) blend(s.building, s.street, 0.55f) else blend(s.building, 0, 0.26f)
-        }
-    }
+    /** Le altezze dei palazzi a cui cambia il colore, in metri: sotto, basso; in mezzo, normale; sopra, alto. */
+    val HEIGHT_STEPS = listOf(3, 14, 32)
 
-    private const val LOW = 3
-    private const val MID = 12
-    private const val TALL = 25
-    private const val HIGH = 50
-    private const val TOWER = 100
-    /** Le altezze in metri a cui cambia il colore, le stesse della pagina di prova. */
-    val HEIGHT_STEPS = listOf(LOW, MID, TALL, HIGH, TOWER)
+    /** Colore di un palazzo all'altezza [step] di [HEIGHT_STEPS]: più è basso più è vicino al terreno, più è alto più va verso le strade. */
+    fun buildingColor(s: RadarStyle, step: Int): Int = when (step) {
+        HEIGHT_STEPS[0] -> blend(s.ground, s.building, 0.6f)
+        HEIGHT_STEPS[1] -> s.building
+        else -> blend(s.building, s.street, 0.16f)
+    }
 
     /** Chi prepara i dati scrive 5 metri quando di un palazzo non si sa l'altezza: non vuol dire che sia basso. */
     const val UNKNOWN_HEIGHT = 5
 
     /** I palazzi di altezza sconosciuta restano del colore normale. */
     private fun heightColors(s: RadarStyle): JSONArray {
-        val h = JSONArray(listOf("get", "render_height"))
-        val byHeight = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), h))
-        for (m in HEIGHT_STEPS) byHeight.put(m).put(hex(buildingColor(s, m)))
-        val unknown = JSONArray(listOf("any", JSONArray(listOf("!", JSONArray(listOf("has", "render_height")))),
-            JSONArray(listOf("==", h, UNKNOWN_HEIGHT))))
-        return JSONArray(listOf("case", unknown, hex(s.building), byHeight))
+        val h = ex("coalesce", get("render_height"), UNKNOWN_HEIGHT)
+        return ex("case", ex("==", h, UNKNOWN_HEIGHT), hex(s.building),
+            ex("interpolate", ex("linear"), h, *HEIGHT_STEPS.flatMap { listOf(it, hex(buildingColor(s, it))) }.toTypedArray()))
     }
-
-    /**
-     * Ombra dei palazzi: la stessa sagoma, più scura del terreno e spostata. Più il palazzo è alto più è lunga; una corta
-     * ce l'hanno tutti, altrimenti nei paesi, dove le case sono basse, l'opzione non cambierebbe niente.
-     */
-    private fun shadows(s: RadarStyle): List<JSONObject> {
-        val h = JSONArray(listOf("coalesce", JSONArray(listOf("get", "render_height")), UNKNOWN_HEIGHT))
-        return SHADOWS.mapIndexed { i, (from, metres) ->
-            val rule = JSONArray(listOf("all", JSONArray(listOf(">=", h, from))))
-            SHADOWS.getOrNull(i + 1)?.let { rule.put(JSONArray(listOf("<", h, it.first))) }
-            val o = fill("ombre-$from", "building", blend(s.land, 0, 0.42f), rule).put("minzoom", 14)
-            val shift = JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 2)), JSONArray(listOf("zoom"))))
-            for (z in listOf(14, 16, 18, 20)) {
-                val dp = metres / (40_075_016.686 * Math.cos(Math.toRadians(45.0)) / 512.0) * Math.pow(2.0, z.toDouble())
-                shift.put(z).put(JSONArray(listOf("literal", JSONArray(listOf(dp * 0.6, dp * 0.8)))))
-            }
-            o.getJSONObject("paint").put("fill-opacity", 0.6).put("fill-antialias", false)
-                .put("fill-translate", shift).put("fill-translate-anchor", "viewport")
-            o
-        }
-    }
-
-    /** Da quanti metri di altezza, e quanti metri è lunga l'ombra sul terreno. */
-    private val SHADOWS = listOf(0 to 2.5, 9 to 5.0, 20 to 8.0, 45 to 12.0)
 
     /** Le frecce contrastano con la strada: scure sulle strade chiare, chiare su quelle scure. Mai bianche: il bianco è dell'auto. */
-    fun arrowColor(road: Int): Int {
+    fun arrowColor(s: RadarStyle, road: Int): Int {
+        s.arrows?.let { return it }
         val light = (road shr 16 and 255) * 0.3 + (road shr 8 and 255) * 0.59 + (road and 255) * 0.11
         return if (light > 100) 0xFF22262C.toInt() else 0xFFC8CED6.toInt()
     }
@@ -511,87 +466,13 @@ object MapStyle {
     fun needsGlyphs(options: Set<Option>) =
         options.any { it == Option.NAMES || it == Option.SHIELDS }
 
-    private fun lights(id: String, source: String, minZoom: Double) =
-        JSONObject().put("id", id).put("type", "symbol").put("source", source).put("minzoom", minZoom)
-
-    private fun fill(id: String, sourceLayer: String, color: Int, filter: JSONArray?): JSONObject {
-        val o = JSONObject().put("id", id).put("type", "fill").put("source", SOURCE)
-            .put("source-layer", sourceLayer)
-            .put("paint", JSONObject().put("fill-color", hex(color)).put("fill-antialias", true))
-        if (filter != null) o.put("filter", filter)
-        return o
-    }
-
-    /** Larghezze (metri sul terreno) nella vista inclinata: più larghe del vero, come nei giochi. */
-    val TILT_ROAD_M = mapOf("vie" to 16.0, "principali" to 22.0, "autostrade" to 28.0)
-    const val TILT_ROUTE_M = 7.0
-
-    /**
-     * Larghezza di linea che vale [meters] metri sul terreno a ogni zoom (a 45° di latitudine, l'Italia),
-     * mai sotto [minDp] quando si guarda da lontano. Tra uno zoom e l'altro raddoppia, come la mappa.
-     */
-    fun metersWide(meters: Double, minDp: Float, narrowOneWay: Boolean = false): JSONArray {
-        val mPerDpZ16 = 40_075_016.686 * Math.cos(Math.toRadians(45.0)) / 512.0 / 65536.0
-        fun at(z: Int) = maxOf(minDp.toDouble(), meters / mPerDpZ16 * Math.pow(2.0, (z - 16).toDouble()))
-        // Rampe e carreggiate a senso unico (le due metà di un viale) più strette: larghe come una strada
-        // intera si accavallerebbero in una macchia unica.
-        fun v(z: Int): Any = if (!narrowOneWay) at(z) else JSONArray(listOf("*", JSONArray(listOf("case",
-            JSONArray(listOf("==", JSONArray(listOf("get", "ramp")), 1)), RAMP_FACTOR,
-            JSONArray(listOf("any", JSONArray(listOf("==", JSONArray(listOf("get", "oneway")), 1)),
-                JSONArray(listOf("==", JSONArray(listOf("get", "oneway")), -1)))), ONEWAY_FACTOR,
-            1.0)), at(z)))
-        return JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 2)), JSONArray(listOf("zoom")),
-            12, v(12), 14, v(14), 16, v(16), 18, v(18), 20, v(20)))
-    }
-
-    /** Altezza dei blocchi nella vista inclinata: bassi, perché non coprano la strada dietro. */
-    const val BLOCK_HEIGHT_M = 10
-
-    const val RAMP_FACTOR = 0.5
-    const val ONEWAY_FACTOR = 0.6
-
-    private fun line(
-        id: String, roads: JSONArray, color: Int, wLow: Float, wHigh: Float, blur: Float, opacity: Float = 1f,
-        tunnelFade: Boolean = false, brunnel: String? = null,
-    ): JSONObject {
-        // Con "Gallerie e ponti" le strade in galleria sono più trasparenti.
-        val op: Any = if (tunnelFade) JSONArray(listOf("case",
-            JSONArray(listOf("==", JSONArray(listOf("get", "brunnel")), "tunnel")), (opacity * 0.4).toDouble(), opacity.toDouble()))
-        else opacity.toDouble()
-        val paint = JSONObject()
-            .put("line-color", hex(color))
-            .put("line-width", JSONArray(listOf("interpolate", JSONArray(listOf("exponential", 1.5)), JSONArray(listOf("zoom")), 12, wLow, 17, wHigh)))
-            .put("line-opacity", op)
-        if (blur > 0f) paint.put("line-blur", blur.toDouble())
-        return JSONObject().put("id", id).put("type", "line").put("source", SOURCE)
-            .put("source-layer", "transportation")
-            .put("filter", if (brunnel == null) roads else JSONArray(listOf("all", roads,
-                JSONArray(listOf("==", JSONArray(listOf("get", "brunnel")), brunnel)))))
-            // I ponti hanno le estremità dritte: tonde, un ponte corto sembrerebbe una pillola appoggiata sulla strada.
-            .put("layout", JSONObject().put("line-cap", if (brunnel == null) "round" else "butt").put("line-join", "round"))
-            .put("paint", paint)
-    }
-
     /** Filtro: ["in", ["get", "class"], ["literal", [...]]] */
-    private fun inClass(classes: List<String>) =
-        JSONArray(listOf("in", JSONArray(listOf("get", "class")), JSONArray(listOf("literal", JSONArray(classes)))))
-
-    /**
-     * Colore del percorso che parte trasparente all'auto (inizio della linea) e diventa pieno
-     * dopo la frazione [fade] della lunghezza.
-     */
-    fun routeFade(color: Int, fade: Double): JSONArray {
-        val r = (color shr 16) and 0xff
-        val g = (color shr 8) and 0xff
-        val b = color and 0xff
-        return JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("line-progress")),
-            0, "rgba($r,$g,$b,0)", fade.coerceIn(0.001, 0.9), "rgba($r,$g,$b,1)"))
-    }
+    private fun inClass(classes: List<String>) = ex("in", get("class"), ex("literal", JSONArray(classes)))
 
     /** Mescola due colori: f = 0 tutto [a], f = 1 tutto [b]. */
     fun blend(a: Int, b: Int, f: Float): Int {
         fun ch(c: Int, sh: Int) = (c shr sh) and 0xff
-        fun mix(sh: Int) = (ch(a, sh) + (ch(b, sh) - ch(a, sh)) * f).toInt().coerceIn(0, 255)
+        fun mix(sh: Int) = Math.round(ch(a, sh) + (ch(b, sh) - ch(a, sh)) * f).coerceIn(0, 255)
         return (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
     }
 

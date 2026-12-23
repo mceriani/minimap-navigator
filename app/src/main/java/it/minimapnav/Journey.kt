@@ -22,6 +22,9 @@ import kotlin.math.max
  * Il viaggio vero, dalla scelta della destinazione all'arrivo: tiene GPS, percorso e voce. Non dipende dallo schermo, quindi va avanti
  * anche spento o con un'altra app davanti: finché c'è un viaggio, [JourneyService] dice ad Android di non fermarci.
  *
+ * Può anche essere una simulazione: stesso percorso, stesse indicazioni e stessa voce, ma le posizioni le dà un'auto finta e si può mettere in
+ * pausa. Quella va avanti solo con lo schermo davanti, senza [JourneyService].
+ *
  * Si usa solo dal thread principale. Lo schermo legge [trip] quando vuole, e con [screen] sa cosa succede.
  */
 class Journey private constructor(private val app: Context) : NavigationListener, LocationListener {
@@ -47,7 +50,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     /** A che punto si è, null finché non arriva il primo percorso. */
     var trip: Trip? = null
         private set
-    /** Quando si è vista l'auto dove dice [trip], in millisecondi da quando il telefono è acceso. */
+    /** Quando si è vista l'auto dove dice [trip], con l'ora di [clock]. */
     var seenAt = 0L
         private set
     /** Semafori del percorso, in metri dall'inizio. */
@@ -61,6 +64,28 @@ class Journey private constructor(private val app: Context) : NavigationListener
     val closedCount get() = nav.closedPresses
     /** Il percorso che si aspetta, null se non serve niente. */
     val wanted get() = nav.wanted
+
+    /** L'auto finta, se il viaggio è una simulazione. */
+    private var car: SimulatedCar? = null
+    private var pace: SimulatedCar.Pace? = null
+    val simulated get() = car != null
+    private var pausedAt: Long? = null
+    private var pausedMs = 0L
+    val paused get() = pausedAt != null
+
+    /** L'ora del viaggio: durante la pausa di una simulazione sta ferma anche lei. */
+    fun clock() = (pausedAt ?: now()) - pausedMs
+
+    /** Ferma e fa ripartire una simulazione. Un viaggio vero non si ferma. */
+    fun pause(on: Boolean) {
+        if (!simulated || on == paused) return
+        val since = pausedAt
+        if (since == null) pausedAt = now() else {
+            pausedMs += now() - since
+            pausedAt = null
+        }
+        Log.i(TAG, if (on) "simulazione in pausa" else "simulazione ripresa")
+    }
 
     /** Lo schermo, quando c'è. */
     var screen: NavigationListener? = null
@@ -78,27 +103,32 @@ class Journey private constructor(private val app: Context) : NavigationListener
         override fun onAvailable(network: Network) {
             main.post {
                 if (place == null) return@post
-                nav.retryNow(now())
+                nav.retryNow(clock())
                 voice.online()
             }
         }
     }
 
-    /** Parte per [to]. Va chiamata con l'app davanti e il permesso della posizione precisa già dato. */
+    /**
+     * Parte per [to]. Va chiamata con l'app davanti e, se il viaggio non è [simulated], con il permesso della posizione precisa già dato: una
+     * simulazione non usa il GPS.
+     */
     @SuppressLint("MissingPermission")
-    fun start(to: Place, tolls: Boolean, from: Fix) {
+    fun start(to: Place, tolls: Boolean, from: Fix, simulated: Boolean = false) {
         stop()
         place = to
         lastFix = from
         movedAt = now()
-        app.startForegroundService(Intent(app, JourneyService::class.java))
-        app.getSystemService(LocationManager::class.java).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+        if (simulated) car = SimulatedCar(from) else {
+            app.startForegroundService(Intent(app, JourneyService::class.java))
+            app.getSystemService(LocationManager::class.java).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            // Il limite serve solo se qualcosa andasse storto: nessun viaggio dura tanto.
+            awake.acquire(AWAKE_MS)
+        }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-        // Il limite serve solo se qualcosa andasse storto: nessun viaggio dura tanto.
-        awake.acquire(AWAKE_MS)
         nav.start(to.at, tolls, from)
         main.post(beat)
-        Log.i(TAG, "viaggio iniziato")
+        Log.i(TAG, if (simulated) "viaggio simulato iniziato" else "viaggio iniziato")
     }
 
     fun stop() {
@@ -106,6 +136,10 @@ class Journey private constructor(private val app: Context) : NavigationListener
         place = null
         trip = null
         arrived = false
+        car = null
+        pace = null
+        pausedAt = null
+        pausedMs = 0L
         drivenM = 0.0
         counted = null
         routeLights = emptyList()
@@ -129,32 +163,42 @@ class Journey private constructor(private val app: Context) : NavigationListener
     }
 
     /** Il tasto "strada chiusa". Dà la strada che si eviterà, null se non c'è niente da evitare. */
-    fun closeRoad(): ClosedRoad? = nav.closeRoad(now())
+    fun closeRoad(): ClosedRoad? = nav.closeRoad(clock())
 
-    fun undoClosed() = nav.undoClosed(now())
+    fun undoClosed() = nav.undoClosed(clock())
 
-    fun setTolls(on: Boolean) = nav.setTolls(on, now())
+    fun setTolls(on: Boolean) = nav.setTolls(on, clock())
 
     private val beat = object : Runnable {
         override fun run() {
-            tick()
+            if (!paused) {
+                car?.drive(clock())?.let(::seen)
+                tick()
+            }
             if (place != null) main.postDelayed(this, BEAT_MS)
         }
     }
 
     private fun tick() {
-        val now = now()
+        if (place == null) return
+        val now = clock()
         val before = trip
         val t = nav.tick(now)
         trip = t
         if (t != null && t.guessed && t.done != before?.done) seenAt = now
-        voice.trip.tick(t, now)
-        // Dimenticato acceso con l'auto parcheggiata: consumerebbe la batteria tutto il giorno.
-        if (now - movedAt > PARKED_MS) stop()
+        // La voce ha l'ora vera: è quella con cui decide se una frase è ormai in ritardo.
+        voice.trip.tick(t, now())
+        // Dimenticato acceso con l'auto parcheggiata: consumerebbe la batteria tutto il giorno. All'arrivo invece si lascia il tempo alla voce
+        // di dirlo e allo schermo di mostrarlo.
+        if (now - movedAt > PARKED_MS || arrived && now - arrivedAt > ARRIVED_MS) stop()
     }
 
     override fun onLocationChanged(l: Location) {
-        val f = fix(l)
+        seen(fix(l))
+        tick()
+    }
+
+    private fun seen(f: Fix) {
         val last = lastFix
         lastFix = f
         // Da fermi il GPS balla: contano solo i metri fatti davvero.
@@ -164,11 +208,11 @@ class Journey private constructor(private val app: Context) : NavigationListener
         }
         seenAt = f.timeMs
         nav.onFix(f)
-        tick()
     }
 
     private var lastFix: Fix? = null
     private var movedAt = 0L
+    private var arrivedAt = 0L
 
     private fun interrupt() {
         val old = engine.open ?: return
@@ -184,6 +228,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     private fun ask(id: Int, request: RouteRequest) {
         latest.set(id)
         interrupt()
+        val simulated = simulated
         asking.execute {
             if (latest.get() != id) return@execute
             var why = Why.NO_ROUTE
@@ -202,11 +247,13 @@ class Journey private constructor(private val app: Context) : NavigationListener
                 null
             }
             val on = route?.let { TrafficLights.onLongRoute(it.points, lights::near) }.orEmpty()
+            val speeds = route?.takeIf { simulated }?.let(SimulatedCar::Pace)
             main.post {
                 if (latest.get() != id) return@post
-                if (route == null) return@post nav.failed(id, why, now())
+                if (route == null) return@post nav.failed(id, why, clock())
                 counted = route.points to on
-                nav.answer(id, route, now())
+                pace = speeds
+                nav.answer(id, route, clock())
             }
         }
     }
@@ -220,7 +267,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
 
     override fun routeReady(route: Route, why: Ask, closedAnyway: Boolean) {
         routeLights = counted?.second.orEmpty()
-        trip = nav.tick(now())
+        pace?.let { car?.follow(it) }
+        trip = nav.tick(clock())
         Log.i(TAG, "percorso pronto ($why): ${route.length.toInt()} m, ${route.plan.size} manovre" + if (closedAnyway) ", passa dalla strada chiusa" else "")
         tell { it.routeReady(route, why, closedAnyway) }
     }
@@ -233,11 +281,9 @@ class Journey private constructor(private val app: Context) : NavigationListener
 
     override fun arrived() {
         arrived = true
+        arrivedAt = clock()
         Log.i(TAG, "arrivati")
         tell { it.arrived() }
-        // Si lascia il tempo alla voce di dirlo e allo schermo di mostrarlo.
-        val done = place
-        main.postDelayed({ if (place === done) stop() }, ARRIVED_MS)
     }
 
     companion object {

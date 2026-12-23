@@ -91,4 +91,55 @@ class JourneyTest {
         assertEquals("", label("", "", ""))
         assertEquals("", label("", "", "", Turn.ARRIVE))
     }
+
+    /** L'auto della simulazione su un percorso vero, dalla città all'autostrada. */
+    @Test fun auto_simulata_segue_il_percorso_alla_velocita_delle_strade() {
+        val r = Route.parse(javaClass.getResource("/percorso-vero.json")!!.readText(), 1)!!
+        val car = SimulatedCar(Fix(r.points[0], null, 0.0, 5.0, 0))
+        assertEquals("ferma finché non c'è un percorso", 0.0, car.drive(1000)!!.speed, 0.0)
+        car.follow(SimulatedCar.Pace(r))
+        var t = 1000L
+        var last = 0.0
+        val tops = HashMap<Boolean, Double>()
+        while (car.m < r.length && t < 3 * r.seconds * 1000) {
+            t += 200
+            val v = car.speed
+            val f = car.drive(t)
+            if (car.m < r.length) assertTrue("da $v a ${car.speed}", car.speed - v < 0.4 && v - car.speed < 0.9)
+            assertTrue(car.m >= last)
+            last = car.m
+            if (f != null) assertTrue(Geo.distance(f.at, r.at(car.m).first) < 0.01)
+            val fast = r.crossings[r.crossingAt(car.m)].motorway
+            tops[fast] = maxOf(tops[fast] ?: 0.0, car.speed * 3.6)
+            for (m in r.plan) if (m.turn == Turn.ROUNDABOUT && car.m - m.distanceM in 5.0..20.0) assertTrue("in rotonda a ${car.speed * 3.6}", car.speed * 3.6 < 40)
+        }
+        assertEquals(r.length, car.m, 0.1)
+        assertEquals(0.0, car.speed, 0.0)
+        assertTrue("in autostrada $tops", tops[true]!! in 105.0..130.0)
+        assertTrue("sulle altre strade $tops", tops[false]!! in 45.0..90.0)
+        // Più o meno il tempo che dà il motore: le strade più lente di 20 all'ora qui si fanno a 20.
+        assertTrue("${t / 1000} s contro ${r.seconds}", t / 1000.0 in r.seconds * 0.6..r.seconds * 1.3)
+    }
+
+    @Test fun auto_simulata_passa_al_percorso_nuovo_solo_se_ci_sta_sopra() {
+        fun line(vararg p: LL): Route {
+            var m = 0.0
+            val c = p.toList().zipWithNext().mapIndexed { i, (a, b) -> Geo.distance(a, b).let { d -> Crossing(m, i, 2, false, false, false, d / 14).also { m += d } } }
+            return Route(1, p.toList(), c, emptyList())
+        }
+        val old = line(LL(45.0, 9.0), LL(45.02, 9.0))
+        val car = SimulatedCar(Fix(LL(45.0, 9.0), null, 0.0, 5.0, 0))
+        car.follow(SimulatedCar.Pace(old))
+        var t = 0L
+        while (car.m < 500) car.drive(t.also { t += 200 })
+        // Il percorso nuovo gira prima di dove è l'auto: lei va avanti su quello vecchio.
+        car.follow(SimulatedCar.Pace(line(LL(45.002, 9.0), LL(45.003, 9.0), LL(45.003, 9.02))))
+        assertTrue(car.m > 499)
+        // Questo gira più avanti: ci passa senza saltare.
+        val before = old.at(car.m).first
+        val next = line(LL(45.004, 9.0), LL(45.01, 9.0), LL(45.01, 9.02))
+        car.follow(SimulatedCar.Pace(next))
+        assertTrue(car.m < 100)
+        assertTrue(Geo.distance(before, next.at(car.m).first) < 1)
+    }
 }

@@ -27,10 +27,11 @@ import java.util.concurrent.Executors
 
 /**
  * La schermata "Dove andiamo?": si scrive, i posti compaiono sotto, si tocca quello giusto e si parte. Finché non si scrive niente ci
- * sono le ultime destinazioni.
+ * sono le ultime destinazioni. Aperta per una simulazione, dal posto scelto parte quella, e c'è anche un giro senza destinazione.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class SearchPanel(context: Context, private val search: PlaceSearch, private val pick: (Place) -> Unit) : LinearLayout(context) {
+class SearchPanel(context: Context, private val search: PlaceSearch, private val pick: (Place) -> Unit,
+                  private val simulate: (Place) -> Unit, private val wander: () -> Unit) : LinearLayout(context) {
     private val dp = resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
@@ -39,6 +40,7 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
     private var recents = emptyList<Place>()
     private var near: LL? = null
+    private var simulated = false
 
     val isOpen get() = visibility == VISIBLE
 
@@ -90,9 +92,11 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
         return insets
     }
 
-    fun open(near: LL?, recents: List<Place>) {
+    fun open(near: LL?, recents: List<Place>, simulated: Boolean) {
         this.near = near
         this.recents = recents
+        this.simulated = simulated
+        field.hint = if (simulated) "Simula: verso dove?" else "Dove andiamo?"
         visibility = VISIBLE
         field.setText("")
         show(emptyList(), false)
@@ -144,6 +148,7 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
             found.isNotEmpty() -> places(found)
             written >= Photon.MIN_LETTERS -> message("Nessun posto trovato. Prova con la via e il paese.")
             written > 0 -> message("")
+            simulated -> places(recents)
             recents.isEmpty() -> message("Una via con il numero e il paese, un negozio, una stazione…")
             else -> places(recents)
         }
@@ -156,21 +161,28 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
 
     private fun places(l: List<Place>) {
         list.removeAllViews()
+        if (simulated && field.text.isBlank()) list.addView(row { wander() }.apply {
+            addView(text("Un giro qui attorno", 18f, SIMULATED).apply { typeface = Typeface.create(Typeface.DEFAULT, 500, false) })
+            addView(text("5 km a caso, senza destinazione", 14f, SOFT))
+        })
         for (p in l) {
-            val row = LinearLayout(context).apply {
-                orientation = VERTICAL
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = px(66)
-                setPadding(px(8), px(8), px(8), px(8))
-                background = RippleDrawable(ColorStateList.valueOf(PRESSED), null, GradientDrawable().apply { cornerRadius = 12 * dp; setColor(Color.WHITE) })
-                setOnClickListener { close(); pick(p) }
-            }
+            val row = row { if (simulated) simulate(p) else pick(p) }
             val far = near?.let { "  ·  " + Guidance.distanceLabel(Geo.distance(it, p.at)) }.orEmpty()
             row.addView(text(p.name, 18f, Color.WHITE).apply { typeface = Typeface.create(Typeface.DEFAULT, 500, false); oneLine() })
             row.addView(text((p.where + far).removePrefix("  ·  "), 14f, SOFT).apply { oneLine() })
             if (p.warning.isNotEmpty()) row.addView(text(p.warning.replaceFirstChar { it.uppercase() }, 14f, WARNING))
             list.addView(row)
         }
+    }
+
+    /** Una riga da toccare: chiude la schermata e fa [action]. */
+    private fun row(action: () -> Unit) = LinearLayout(context).apply {
+        orientation = VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = px(66)
+        setPadding(px(8), px(8), px(8), px(8))
+        background = RippleDrawable(ColorStateList.valueOf(PRESSED), null, GradientDrawable().apply { cornerRadius = 12 * dp; setColor(Color.WHITE) })
+        setOnClickListener { close(); action() }
     }
 
     private fun TextView.oneLine() { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
@@ -189,6 +201,7 @@ class SearchPanel(context: Context, private val search: PlaceSearch, private val
         val PRESSED = Color.argb(60, 255, 255, 255)
         val FAINT = Color.rgb(150, 156, 165)
         val SOFT = Color.rgb(190, 195, 202)
+        val SIMULATED = HudView.SIMULATED
         val WARNING = Color.rgb(255, 194, 51)
     }
 }

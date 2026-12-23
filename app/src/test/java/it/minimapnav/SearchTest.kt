@@ -316,6 +316,21 @@ class SearchTest {
     }
 
     @Test
+    fun theTownBeforeTheStreetCountsEvenWhenAPlaceHasTheSameName() {
+        val monza = mapOf("osm_key" to "place", "osm_value" to "city", "type" to "city", "name" to "Monza", "countrycode" to "IT")
+        val roma = house + mapOf("street" to "Via Roma", "housenumber" to "12")
+        // Tra le risposte c'è la città stessa, e un'altra via Roma con quel numero viene prima.
+        val r = Photon.read(answer(monza, roma + ("city" to "Sesto San Giovanni"), roma + mapOf("city" to "Monza", "county" to "Monza")), "Monza via Roma 12")
+        assertEquals("Via Roma 12, Monza: ", "${r[0].name}, ${r[0].where}: ${r[0].warning}")
+        assertEquals("non è a Monza", r.first { "Sesto" in it.where }.warning)
+        // Un negozio che si chiama come il comune, da un'altra parte.
+        val shop = house + mapOf("osm_key" to "shop", "name" to "Lodi", "street" to "Via Dante", "housenumber" to "3", "city" to "Milano")
+        val l = Photon.read(answer(shop, roma + ("city" to "Milano"), roma + mapOf("city" to "Lodi", "county" to "Lodi")), "Lodi via Roma 12")
+        assertEquals("Via Roma 12, Lodi", "${l[0].name}, ${l[0].where}")
+        assertEquals("non è a Lodi", l.first { it.name == "Via Roma 12" && "Milano" in it.where }.warning)
+    }
+
+    @Test
     fun datesInStreetNamesCanBeWrittenInAnyWay() {
         for ((asked, name) in listOf("via 4 Novembre 12" to "Via IV Novembre", "via IV Novembre 12" to "Via Quattro Novembre", "via XXV Aprile 12" to "Via 25 Aprile", "via Venti Settembre 12" to "Via XX Settembre"))
             assertEquals(asked, "il numero 12 non c'è, si arriva nella via", Photon.read(answer(house, street + ("name" to name)), asked).single().warning)

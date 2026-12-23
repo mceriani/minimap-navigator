@@ -69,21 +69,36 @@ class Journey private constructor(private val app: Context) : NavigationListener
     private var car: SimulatedCar? = null
     private var pace: SimulatedCar.Pace? = null
     val simulated get() = car != null
-    private var pausedAt: Long? = null
-    private var pausedMs = 0L
-    val paused get() = pausedAt != null
+    var paused = false
+        private set
+    /** Quante volte più in fretta del vero va la simulazione. */
+    var times = 1
+        private set
+    /** L'ora di [clock] all'ultimo cambio di passo, e quella vera. */
+    private var clockAt = 0L
+    private var realAt = 0L
 
-    /** L'ora del viaggio: durante la pausa di una simulazione sta ferma anche lei. */
-    fun clock() = (pausedAt ?: now()) - pausedMs
+    /** L'ora del viaggio. In una simulazione sta ferma durante la pausa e corre quando la si manda avanti veloce. */
+    fun clock() = if (simulated) clockAt + (now() - realAt) * (if (paused) 0 else times) else now()
+
+    private fun setPace(paused: Boolean, times: Int) {
+        clockAt = clock()
+        realAt = now()
+        this.paused = paused
+        this.times = times
+        // Andando più in fretta del vero le frasi arriverebbero tardi e una sull'altra.
+        voice.silent = times > 1
+    }
+
+    /** Manda avanti la simulazione più in fretta, fino a [TIMES_MAX] volte, poi di nuovo al passo vero. */
+    fun faster() {
+        if (simulated && !arrived) setPace(paused, if (times >= TIMES_MAX) 1 else times * 2)
+    }
 
     /** Ferma e fa ripartire una simulazione. Un viaggio vero non si ferma. */
     fun pause(on: Boolean) {
         if (!simulated || on == paused) return
-        val since = pausedAt
-        if (since == null) pausedAt = now() else {
-            pausedMs += now() - since
-            pausedAt = null
-        }
+        setPace(on, times)
         Log.i(TAG, if (on) "simulazione in pausa" else "simulazione ripresa")
     }
 
@@ -119,7 +134,11 @@ class Journey private constructor(private val app: Context) : NavigationListener
         place = to
         lastFix = from
         movedAt = now()
-        if (simulated) car = SimulatedCar(from) else {
+        if (simulated) {
+            clockAt = movedAt
+            realAt = movedAt
+            car = SimulatedCar(from)
+        } else {
             app.startForegroundService(Intent(app, JourneyService::class.java))
             app.getSystemService(LocationManager::class.java).requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
             // Il limite serve solo se qualcosa andasse storto: nessun viaggio dura tanto.
@@ -138,8 +157,9 @@ class Journey private constructor(private val app: Context) : NavigationListener
         arrived = false
         car = null
         pace = null
-        pausedAt = null
-        pausedMs = 0L
+        paused = false
+        times = 1
+        voice.silent = false
         drivenM = 0.0
         counted = null
         routeLights = emptyList()
@@ -281,6 +301,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
 
     override fun arrived() {
         arrived = true
+        // L'arrivo si vede e si sente al passo vero.
+        if (simulated) setPace(paused, 1)
         arrivedAt = clock()
         Log.i(TAG, "arrivati")
         tell { it.arrived() }
@@ -292,6 +314,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
         private const val AWAKE_MS = 24 * 3_600_000L
         private const val PARKED_MS = 3 * 3_600_000L
         const val ARRIVED_MS = 8_000L
+        private const val TIMES_MAX = 4
 
         @SuppressLint("StaticFieldLeak")
         private var one: Journey? = null

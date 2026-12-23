@@ -162,6 +162,36 @@ class JourneyTest {
         for (v in listOf(15.0, 31.0, 47.0, 57.0)) assertTrue("$v", !road(v).fastAfter(2))
     }
 
+    @Test fun strada_chiusa_compare_da_sola_quando_si_esce_dal_percorso() {
+        val o = ClosedOffer()
+        var t = 0L
+        fun run(s: Int, off: Boolean, route: Int, turn: Turn? = null) = (1..s * 10).map { t += 100; o.tick(off, route, turn, t); o.side }
+        assertEquals("sul percorso non c'è", setOf(0), run(60, false, 1, Turn.LEFT).toSet())
+        // Esce, il percorso nuovo arriva dopo 2 secondi e gira a sinistra: il tasto sta a destra, per 12 secondi.
+        assertEquals(setOf(0), run(2, true, 1).toSet())
+        val seen = run(20, false, 2, Turn.LEFT)
+        assertEquals(1, seen[0])
+        assertEquals(12.0, seen.count { it == 1 } / 10.0, 0.2)
+        assertEquals(0, seen.last())
+        // Senza risposta compare dopo 3 secondi, non si sposta quando la svolta si sa, e non resta per sempre.
+        val alone = run(20, true, 2)
+        assertEquals(3.0, alone.indexOf(-1) / 10.0, 0.2)
+        assertEquals(setOf(-1), run(5, false, 3, Turn.RIGHT).toSet())
+        run(10, false, 3)
+        assertEquals(0, run(60, true, 3).last())
+        // Rientra da solo: sparisce subito.
+        run(1, false, 3)
+        run(4, true, 3)
+        assertTrue(o.side != 0)
+        assertEquals(0, run(1, false, 3)[0])
+        // Premuto: sparisce e per questa uscita non torna, nemmeno quando arriva il percorso che evita la strada.
+        run(4, true, 3)
+        o.taken()
+        assertEquals(setOf(0), (run(2, true, 3) + run(15, false, 4, Turn.LEFT)).toSet())
+        run(4, true, 4)
+        assertTrue("alla prossima uscita sì", o.side != 0)
+    }
+
     @Test fun auto_simulata_passa_al_percorso_nuovo_solo_se_ci_sta_sopra() {
         fun line(vararg p: LL): Route {
             var m = 0.0

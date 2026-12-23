@@ -38,13 +38,20 @@ class Voice(context: Context, private val key: GoogleKey) {
             if (!v) queue.hush()
         }
 
+    /** Zitta per ora, senza cambiare la scelta di chi guida: durante una simulazione veloce. */
+    var silent = false
+        set(v) {
+            field = v
+            if (v) queue.hush()
+        }
+
     @Volatile var speaker = Speaker.entries.firstOrNull { it.name == prefs.getString("quale", null) } ?: Speaker.FIRST
         set(v) {
             field = v
             prefs.edit().putString("quale", v.name).apply()
         }
 
-    val trip = VoiceTrip({ if (on) queue.say(it) }, { names.prepare(if (on && key.get() != null) it else emptyList()) })
+    val trip = VoiceTrip({ if (on && !silent) queue.say(it) }, { names.prepare(if (on && key.get() != null) it else emptyList()) })
 
     /**
      * Fa sentire la voce e il volume, anche se è spenta. In viaggio ([traveling]) solo se non sta già parlando: un'indicazione vera viene

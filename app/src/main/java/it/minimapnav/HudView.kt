@@ -16,6 +16,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -115,13 +116,18 @@ class HudView(context: Context) : View(context) {
     fun viewRadiusPx(w: Float, h: Float): Float = if (round) circle(w, h).third else min(w, h) * 0.75f
 
     /** Tasti disegnati sullo schermo: cosa fanno e dove sono (per capire cosa è stato toccato). */
-    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, TOLLS, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, VOICE, DEMO, LICENSES, PAUSE }
+    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, TOLLS, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, VOICE, DEMO, LICENSES, PAUSE, FASTER }
     /** true durante un viaggio vero: c'è il tasto "strada chiusa", e nel menu come finirlo. */
     var traveling = false
     /** Quante strade chiuse si possono annullare. */
     var closedRoads = 0
     /** Appena segnalata una strada chiusa, il tasto per ripensarci sta lì accanto. */
     var offerUndo = false
+    /** Vista tonda: il tasto "strada chiusa" comparso da solo dopo un'uscita dal percorso, vedi [ClosedOffer.side]. */
+    var closedSide = 0
+    /** Dove era il tasto: "Annulla" compare lì, dove c'è già il dito. */
+    private var undoSide = -1
+    private var sideButton: Pair<Button, RectF>? = null
     /** I percorsi possono passare da strade a pedaggio. */
     var tolls = true
     private val buttons = LinkedHashMap<Button, RectF>()
@@ -132,6 +138,10 @@ class HudView(context: Context) : View(context) {
     /** La simulazione è partita e si può mettere in pausa. */
     var canPause = false
     var paused = false
+    /** Quante volte più in fretta del vero va la simulazione: 1, 2 o 4. 0 se non si può cambiare. */
+    var times = 0
+    /** La voce è accesa ma tace, perché la simulazione va veloce. */
+    var silenced = false
     /** Nome del livello di dettaglio attuale, scritto sul tasto. */
     var detailLabel = MapStyle.Detail.MED.label
 
@@ -156,6 +166,7 @@ class HudView(context: Context) : View(context) {
     fun buttonAt(x: Float, y: Float): Button? {
         if (panelOpen || menuOpen) return null
         val pad = 8 * dp
+        sideButton?.let { (b, r) -> if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return b }
         return buttons.entries.firstOrNull { (_, r) ->
             x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad
         }?.key
@@ -165,6 +176,7 @@ class HudView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         buttons.clear()
+        sideButton = null
         if (round) drawRound(canvas, w, h) else drawRect(canvas, w, h)
 
         val car = carPoint(w, h)
@@ -279,6 +291,7 @@ class HudView(context: Context) : View(context) {
         val m = maneuver
         val under = if (status.isEmpty() && m != null) dialManeuver(canvas, m) else 80f
         if (note.isNotEmpty()) dialNote(canvas, under + 8f)
+        if (closedSide != 0) dialClosed(canvas) else if (offerUndo) dialUndo(canvas)
         canvas.restore()
 
         // Senza indicazione in alto ci va l'avviso, se c'è, oppure il nome della via.
@@ -294,6 +307,7 @@ class HudView(context: Context) : View(context) {
         val by = min(cy + radius + 48 * dp, h - insetBottom - 70 * dp)
         val row = ArrayList<Button>()
         if (canPause) row.add(Button.PAUSE)
+        if (canPause && times > 0) row.add(Button.FASTER)
         if (traveling) row.add(Button.CLOSED) else if (!simulating) row.add(Button.SEARCH)
         row.add(Button.MENU)
         for ((i, b) in row.withIndex()) {
@@ -301,6 +315,7 @@ class HudView(context: Context) : View(context) {
             val r = RectF(x - 30 * dp, by - 30 * dp, x + 30 * dp, by + 30 * dp)
             when (b) {
                 Button.PAUSE -> pauseButton(canvas, r, BUTTON)
+                Button.FASTER -> fasterButton(canvas, r, BUTTON)
                 Button.CLOSED -> closedButton(canvas, r, BUTTON)
                 Button.SEARCH -> {
                     buttons[Button.SEARCH] = r
@@ -317,7 +332,7 @@ class HudView(context: Context) : View(context) {
 
     /** In basso in linea velocità, ora di arrivo e strada che manca, e sotto la riga verde del viaggio. */
     private fun dialInLine(canvas: Canvas) {
-        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h")
+        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, "${(speed * 3.6f).roundToInt()}", "km/h")
         val rm = remainingM
         val rs = remainingS
         if (rm != null && rs != null) {
@@ -335,7 +350,7 @@ class HudView(context: Context) : View(context) {
     private fun dialWithBars(canvas: Canvas) {
         dialBar(canvas, true, (speed * 3.6f / 130f).coerceIn(0f, 1f), GREEN)
         progress?.let { dialBar(canvas, false, it, BLUE) }
-        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h", bold, GREEN_TEXT, small = BARS_UNIT, drop = BARS_DROP)
+        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).roundToInt()}", "km/h", bold, GREEN_TEXT, small = BARS_UNIT, drop = BARS_DROP)
         val rm = remainingM ?: return
         val rs = remainingS ?: return
         val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
@@ -618,7 +633,8 @@ class HudView(context: Context) : View(context) {
             val cy = barTop - 82 * dp
             if (canPause) {
                 pauseButton(canvas, RectF(12 * dp, cy - 32 * dp, 76 * dp, cy + 32 * dp))
-                labelAreas.add(RectF(0f, cy - 36 * dp, 80 * dp, cy + 36 * dp))
+                if (times > 0) fasterButton(canvas, RectF(84 * dp, cy - 32 * dp, 148 * dp, cy + 32 * dp))
+                labelAreas.add(RectF(0f, cy - 36 * dp, if (times > 0) 152 * dp else 80 * dp, cy + 36 * dp))
             }
             // Sopra il tasto, attaccata al bordo: di fianco coprirebbe la strada davanti a chi guarda.
             simulatedPill(canvas, null, cy - 54 * dp)
@@ -793,7 +809,7 @@ class HudView(context: Context) : View(context) {
         // Velocità.
         val sx = r.left + 50 * dp
         text.textSize = 32 * dp
-        canvas.drawText(if (hasPosition) "${(speed * 3.6f).toInt()}" else "–", sx, cy + 6 * dp, text)
+        canvas.drawText(if (hasPosition) "${(speed * 3.6f).roundToInt()}" else "–", sx, cy + 6 * dp, text)
         text.textSize = 14 * dp
         text.color = Color.argb(200, 255, 255, 255)
         canvas.drawText("km/h", sx, cy + 26 * dp, text)
@@ -858,6 +874,37 @@ class HudView(context: Context) : View(context) {
         canvas.drawRoundRect(cx - k * 0.5f, cy - k * 0.14f, cx + k * 0.5f, cy + k * 0.14f, k * 0.04f, k * 0.04f, fill)
     }
 
+    /**
+     * Vista tonda: "strada chiusa" accanto all'auto, dalla parte dove non si gira. Sta sotto la strada che si vede davanti e sopra i numeri, ed
+     * è largo quanto un dito anche sul monitor da 4 pollici (quasi 2 cm).
+     */
+    private fun dialClosed(canvas: Canvas) {
+        undoSide = closedSide
+        val x = 360 + closedSide * SIDE_X
+        val under = buttons[Button.CLOSED]
+        closedButton(canvas, RectF(x - SIDE_R, SIDE_Y - SIDE_R, x + SIDE_R, SIDE_Y + SIDE_R))
+        // Il disegno è lo stesso del tasto di sempre, che sul telefono sta anche sotto il cerchio: qui le misure sono quelle del cerchio.
+        if (under == null) buttons.remove(Button.CLOSED) else buttons[Button.CLOSED] = under
+        val half = widthOf(CLOSED_ASK, 24f, bold) / 2 + 10
+        dialBox(canvas, x - half, SIDE_Y + SIDE_R + 4, 2 * half, 32f, 14f)
+        dialText(canvas, CLOSED_ASK, x, SIDE_Y + SIDE_R + 28, 24f, bold)
+        sideTap(Button.CLOSED, x - half, SIDE_Y - SIDE_R, x + half, SIDE_Y + SIDE_R + 36)
+    }
+
+    private fun dialUndo(canvas: Canvas) {
+        val x = 360 + undoSide * SIDE_X
+        fill.color = CARD
+        canvas.drawRoundRect(x - 80, SIDE_Y - 40, x + 80, SIDE_Y + 40, 40f, 40f, fill)
+        dialText(canvas, "Annulla", x, SIDE_Y + 11, 32f, bold)
+        sideTap(Button.REOPEN, x - 80, SIDE_Y - 40, x + 80, SIDE_Y + 40)
+    }
+
+    /** Un tasto dentro il cerchio (720 punti): dove si tocca, e dove la mappa non deve mettere nomi. */
+    private fun sideTap(b: Button, left: Float, top: Float, right: Float, bottom: Float) {
+        dialArea(left, top, right, bottom)
+        sideButton = b to labelAreas.last()
+    }
+
     /** Pausa e riprendi, durante una simulazione. */
     private fun pauseButton(canvas: Canvas, r: RectF, back: Int = CARD) {
         buttons[Button.PAUSE] = r
@@ -879,9 +926,20 @@ class HudView(context: Context) : View(context) {
         }
     }
 
+    /** Quanto va in fretta la simulazione: a ogni tocco 1x, 2x, 4x. Colorato quando non è il passo vero. */
+    private fun fasterButton(canvas: Canvas, r: RectF, back: Int = CARD) {
+        buttons[Button.FASTER] = r
+        fill.color = back
+        canvas.drawCircle(r.centerX(), r.centerY(), r.width() / 2, fill)
+        text.textSize = 22 * dp
+        text.color = if (times > 1) SIMULATED else Color.WHITE
+        canvas.drawText("${times}x", r.centerX(), r.centerY() + 8 * dp, text)
+        text.color = Color.WHITE
+    }
+
     /** "Simulazione", centrata in [px] o, se è null, dal bordo sinistro. */
     private fun simulatedPill(canvas: Canvas, px: Float?, py: Float) {
-        val label = if (paused) "Simulazione in pausa" else "Simulazione"
+        val label = if (paused) "Simulazione in pausa" else if (silenced) "Simulazione veloce, senza voce" else "Simulazione"
         text.textSize = 14 * dp
         val half = text.measureText(label) / 2 + 12 * dp
         val x = px ?: (12 * dp + half)
@@ -922,7 +980,7 @@ class HudView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, fill)
         val items = Button.values().filter {
             when (it) {
-                Button.MENU, Button.CLOSED, Button.PAUSE -> false
+                Button.MENU, Button.CLOSED, Button.PAUSE, Button.FASTER -> false
                 Button.LABELS, Button.BARS -> round
                 Button.END -> traveling && !simulating || waiting
                 Button.REOPEN -> traveling && closedRoads > 0
@@ -960,7 +1018,7 @@ class HudView(context: Context) : View(context) {
                 Button.END -> if (traveling) "■  Fine del viaggio" else "Annulla la destinazione"
                 Button.REOPEN -> "Annulla l'ultima strada chiusa"
                 Button.TOLLS -> "Strade a pedaggio: " + if (tolls) "sì" else "no"
-                Button.MENU, Button.CLOSED, Button.PAUSE -> ""
+                Button.MENU, Button.CLOSED, Button.PAUSE, Button.FASTER -> ""
             }
             text.textSize = 18 * dp
             text.color = when (b) {
@@ -1158,6 +1216,11 @@ class HudView(context: Context) : View(context) {
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */
         private val CARD = Color.rgb(12, 14, 18)
         private val BUTTON = Color.rgb(38, 41, 48)
+        /** Tasti dentro il cerchio, accanto all'auto: distanza dal centro, altezza e raggio su 720 punti. */
+        private const val SIDE_X = 185f
+        private const val SIDE_Y = 434f
+        private const val SIDE_R = 66f
+        private const val CLOSED_ASK = "Strada chiusa?"
         /** Tutto quello che riguarda le simulazioni ha questo colore. */
         val SIMULATED = Color.parseColor("#d9a6ff")
         private val CLOSED_RED = Color.rgb(214, 40, 40)

@@ -1593,6 +1593,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
         /** Colora la strada davanti, da [m] metri della linea. */
         private fun showLine(s: LiveTrip, m: Double) {
+            done = m
             val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
             route = s.line.glow(m + hidden, s.shownTo(m, ROUTE_SHOWN_M))
             lineComing = false

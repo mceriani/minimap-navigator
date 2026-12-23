@@ -27,8 +27,8 @@ class Green(private val rings: List<List<LL>>) {
     }
 }
 
-/** Un palazzo: i suoi contorni, cortili compresi, e quanto è alto. */
-class Building(val rings: List<List<LL>>, val heightM: Double) {
+/** Un palazzo: il suo contorno, poi quelli dei cortili, e quanto è alto. [whole]: c'è tutto, non lo taglia il margine del suo riquadro. */
+class Building(val rings: List<List<LL>>, val heightM: Double, val whole: Boolean = true) {
     /**
      * L'ombra, dei soli contorni [near]: la striscia tra ogni muro in ombra e lo stesso muro spostato di [east] e [north] gradi. Così
      * segue tutto il profilo e agli angoli resta attaccata, mentre la sagoma intera spostata sembrerebbe una tettoia sospesa.
@@ -63,7 +63,7 @@ class Building(val rings: List<List<LL>>, val heightM: Double) {
  */
 class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: List<Parking>, val drawn: List<DrawnRoad> = emptyList(),
                val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
-    /** Sono tanti e servono solo con "Altezza dei palazzi": si leggono la prima volta che qualcuno li chiede. */
+    /** Sono tanti e servono solo con "Palazzi": si leggono la prima volta che qualcuno li chiede. */
     val buildings: List<Building> by lazy(readBuildings)
 
     companion object {
@@ -121,15 +121,38 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
         private fun buildings(data: ByteArray, x: Int, y: Int): List<Building> {
             val bytes = unzip(data)
             val out = ArrayList<Building>()
+            val west = x * 360.0 / Geo.TILES - 180
+            val east = (x + 1) * 360.0 / Geo.TILES - 180
+            fun edge(y: Int) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * y / Geo.TILES))))
+            val north = edge(y)
+            val south = edge(y + 1)
             val tile = Reader(bytes, 0, bytes.size)
             while (tile.next()) {
                 if (tile.field != 3) { tile.skip(); continue }
                 val layer = Layer(tile.message(), x, y)
                 if (layer.name == "building") layer.each(AREA) { tags, rings ->
-                    out.add(Building(rings(), (tags["render_height"] as? Number)?.toDouble() ?: MapStyle.UNKNOWN_HEIGHT.toDouble()))
+                    val height = (tags["render_height"] as? Number)?.toDouble() ?: MapStyle.UNKNOWN_HEIGHT.toDouble()
+                    // Le case alte uguali sono un elemento solo: ogni contorno in senso orario ne comincia una, quelli al contrario sono i suoi cortili.
+                    val house = ArrayList<List<LL>>()
+                    fun close() {
+                        if (house.isNotEmpty()) out.add(Building(house.toList(), height))
+                        house.clear()
+                    }
+                    for (r in rings()) if (r.size > 2) {
+                        if (r.indices.sumOf { i -> r[(i + 1) % r.size].let { b -> (r[i].lon - west) * (b.lat - south) - (b.lon - west) * (r[i].lat - south) } } < 0) close()
+                        house.add(r)
+                    }
+                    close()
                 }
             }
-            return out
+            // Ogni riquadro va un po' oltre il suo bordo, sempre della stessa misura, e lì le case sono tagliate: sono quelle che arrivano più in là di tutte.
+            val points = out.flatMap { it.rings[0] }
+            if (points.isEmpty()) return out
+            val w = points.minOf { it.lon }.let { if (it < west) it else -999.0 }
+            val e = points.maxOf { it.lon }.let { if (it > east) it else 999.0 }
+            val s = points.minOf { it.lat }.let { if (it < south) it else -999.0 }
+            val n = points.maxOf { it.lat }.let { if (it > north) it else 999.0 }
+            return out.map { b -> if (b.rings[0].all { it.lon > w && it.lon < e && it.lat > s && it.lat < n }) b else Building(b.rings, b.heightM, whole = false) }
         }
 
         /** [data] senza la compressione gzip, se ce l'ha. */

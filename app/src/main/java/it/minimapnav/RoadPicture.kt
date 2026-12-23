@@ -9,17 +9,11 @@ import kotlin.math.min
  * distributori e parcheggi spostati di fianco alle strade larghe. Si calcola fuori dal thread che disegna, e basta finché [covers] dice sì.
  */
 class RoadPicture private constructor(private val from: View, val shapes: RoadShapes.Shapes, val ridden: List<RoadShapes.Ridden>,
-                                      val shadows: Shadows, private val fuelPlaces: Places, private val parkingPlaces: Places) {
+                                      /** Gli angoli della strada percorsa, da disegnare insieme a lei (vedi [TripLine.elbows]). */
+                                      val elbows: List<TripLine.Part>,
+                                      val houses: Houses, private val fuelPlaces: Places, private val parkingPlaces: Places) {
     val fuels: List<LL> = fuelPlaces.at.values.toList()
     val parkings: List<LL> = parkingPlaces.at.values.toList()
-
-    /**
-     * Le ombre dei palazzi attorno a [middle], fino a [reachM] metri. In centro sono migliaia: finché bastano resta lo stesso oggetto, così
-     * chi disegna sa che non le deve rimandare alla mappa.
-     */
-    class Shadows(private val middle: LL, private val reachM: Double, private val tiles: Set<RoadTile>, val shapes: List<List<LL>>) {
-        fun covers(view: View, now: Set<RoadTile>) = now == tiles && Geo.distance(view.middle.lat, view.middle.lon, middle.lat, middle.lon) + view.reachM < reachM
-    }
 
     /** Dove si disegna ogni icona, spostata di fianco alla strada, e per quale ingrandimento ([Parkings.step]). */
     private class Places(val step: Double, val at: Map<LL, LL>)
@@ -46,24 +40,17 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         private const val ZOOM_STEP = 0.1
         /** Da più lontano i puntini sono più piccoli di un punto dello schermo. */
         private const val CRUMBS_MAX_M = 450.0
-        /** Quanto è lunga l'ombra di un palazzo, in metri. Una corta ce l'hanno anche le case basse, se no in paese non si noterebbe niente. */
-        private const val SHADOW_MIN_M = 4.5
-        private const val SHADOW_SLOPE = 0.3
-        private const val SHADOW_MAX_M = 20.0
-        /** Quanto terreno in più coprono, in parti del raggio della vista: di più vuol dire rifarle meno spesso, ma più grandi. */
-        private const val SHADOW_SPARE = 0.6
         private const val LINE_STEP_M = 10.0
         /** Quanta strada davanti si guarda: più in là la linea non è nemmeno colorata. */
         private const val AHEAD_MAX_M = 4000.0
-        private val NO_SHADOWS = Shadows(LL(0.0, 0.0), 0.0, emptySet(), emptyList())
 
         /**
          * [line] è la linea del viaggio, con l'auto a [done] metri su [endM]; [lights] i semafori disegnati, e se sono quelli grandi.
-         * [minor]: si disegnano anche strade private e accessi; [heights]: anche le ombre dei palazzi. [before] è il disegno di prima: le
+         * [minor]: si disegnano anche strade private e accessi; [buildings]: anche i palazzi. [before] è il disegno di prima: le
          * icone che lì andavano bene restano dove sono.
          */
         fun of(view: View, tiles: Collection<RoadTile>, line: TripLine?, done: Double, endM: Double, minor: Boolean,
-               parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, heights: Boolean = false, before: RoadPicture? = null): RoadPicture {
+               parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, buildings: Boolean = false, before: RoadPicture? = null): RoadPicture {
             val roads = tiles.flatMap { it.drawn }
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
             val start = line?.let { behind(it, done, view) } ?: 0.0
@@ -78,8 +65,9 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
                 val icons = seen(l)
                 return Places(step, icons.zip(RoadShapes(view.car.lat).offTheRoad(icons, roads, ridden, lights, Parkings.range(step), view.car.lat, was?.at.orEmpty())).toMap())
             }
-            return RoadPicture(view, shapes, ridden, if (heights && view.zoom > MapStyle.SHADOW_MIN_ZOOM - ZOOM_STEP) shadows(tiles.toSet(), view, before?.shadows) else NO_SHADOWS, aside(fuels, before?.fuelPlaces),
-                aside(parkings.map { it.at }, before?.parkingPlaces))
+            return RoadPicture(view, shapes, ridden, line?.elbows(start, stop).orEmpty(),
+                if (buildings && view.zoom > MapStyle.HOUSES_MIN_ZOOM - ZOOM_STEP) Houses.of(view, tiles.toSet(), line, minor, before?.houses) else Houses.NONE,
+                aside(fuels, before?.fuelPlaces), aside(parkings.map { it.at }, before?.parkingPlaces))
         }
 
         /**
@@ -99,17 +87,6 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
             var m = end
             while (m > done && !view.sees(line.at(m))) m -= LINE_STEP_M
             return min(end, m + LINE_STEP_M)
-        }
-
-        /** Le ombre cadono sempre a sud est, come se il sole fosse fermo: girano con la mappa e con i palazzi. */
-        private fun shadows(tiles: Set<RoadTile>, view: View, before: Shadows?): Shadows {
-            if (before?.covers(view, tiles) == true) return before
-            val reachM = view.reachM + view.radiusM * SHADOW_SPARE
-            val kx = cos(Math.toRadians(view.car.lat))
-            return Shadows(view.middle, reachM, tiles, tiles.flatMap { it.buildings }.flatMap { b ->
-                val m = min(SHADOW_MAX_M, SHADOW_MIN_M + b.heightM * SHADOW_SLOPE) / 111_320
-                b.shadow(m * 0.6 / kx, -m * 0.8, kx) { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < reachM + 80 }
-            })
         }
     }
 }

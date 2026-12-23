@@ -70,7 +70,12 @@ class MapTest {
             // I palazzi stanno sotto a tutte le strade: non possono invaderle.
             val buildings = MapStyle.Option.BUILDINGS in opts && d != MapStyle.Detail.MIN
             assertEquals(buildings, ids.contains("palazzi"))
-            if (buildings) assertTrue(ids.indexOf("palazzi") < ids.indexOf("fascia-via"))
+            // E stanno sopra prati e acqua, che se no li taglierebbero.
+            if (buildings) for (i in listOf("ombre-corpo", "ombre", "palazzi-corpo", "palazzi", "case-corpo", "case")) if (i in ids) {
+                for (r in listOf("servizio-bordo", "via-bordo", "gallerie", "sterrate")) if (r in ids) assertTrue("$i, $r", ids.indexOf(i) < ids.indexOf(r))
+                for (g in listOf("verde", "verde-unito", "parchi", "acqua", "fiumi")) if (g in ids) assertTrue("$i, $g", ids.indexOf(i) > ids.indexOf(g))
+            }
+            assertEquals(buildings, "fascia-via" !in ids)
             // Le ombre dei palazzi stanno sotto i palazzi.
             val shadows = ids.filter { it.startsWith("ombre") }
             assertEquals(buildings && MapStyle.Option.HEIGHTS in opts, shadows.isNotEmpty())
@@ -101,7 +106,9 @@ class MapTest {
             // I sottopassi stanno sotto a tutte le strade all'aperto: quella che ci passa sopra resta intera. E non si disegnano due volte.
             assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("gallerie") && ids.contains("gallerie-bordo"))
             if (ids.contains("gallerie")) assertTrue(ids.indexOf("gallerie-bordo") < ids.indexOf("gallerie") && ids.indexOf("gallerie") < ids.indexOf("servizio-bordo"))
-            for (i in listOf("via", "via-bordo", "principale", "principale-doppia", "veloce"))
+            // Le punte tonde le mette l'app solo dove non sporgono: nello stile le strade finiscono dritte.
+            for (i in MapStyle.ROAD_LAYERS) assertEquals(i, "butt", layer(i).getJSONObject("layout").getString("line-cap"))
+            for (i in listOf("via", "via-bordo", "principale", "veloce"))
                 assertEquals(i, MapStyle.Option.BRIDGES in opts, layer(i).getJSONArray("filter").toString().contains("tunnel"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
@@ -136,6 +143,10 @@ class MapTest {
         val line = TripLine(listOf(at(0.0, -200.0), at(0.0, 0.0), at(200.0, 0.0)), emptyList())
         assertEquals(400.0, line.length, 0.5)
         val drawn = line.between(0.0, line.length)
+        // La strada sotto tiene il suo spigolo: un pezzo solo, attorno all'angolo.
+        val elbow = line.elbows(0.0, line.length).single()
+        assertTrue(elbow.points.minOf { meters(it, at(0.0, 0.0)) } < 0.6 && elbow.points.all { meters(it, at(0.0, 0.0)) < 15 })
+        assertEquals(0, line.elbows(0.0, 150.0).size)
         // Nell'angolo passa più all'interno, di poco; lontano dall'angolo è la strada di partenza.
         assertTrue(meters(line.at(200.0), at(0.0, 0.0)) in 1.0..4.0)
         assertEquals(0.0, meters(line.at(150.0), at(0.0, -50.0)), 0.3)
@@ -181,6 +192,56 @@ class MapTest {
     }
 
     @Test
+    fun wideRoadsDoNotStickOutOverNarrowOnes() {
+        val z = 17.0
+        fun half(size: Int) = RoadWidths.of(size).at(z) * Geo.metersPerDp(z, 45.5) / 2
+        fun north(p: LL) = (p.lat - at(0.0, 0.0).lat) * 111_320
+        fun farthest(vararg roads: DrawnRoad) = shapes(roads.toList(), z).joints.flatMap { it.points }.maxOf(::north)
+        for (wide in listOf(RoadWidths.STREET, RoadWidths.MAIN, RoadWidths.FAST)) for (thin in listOf(RoadWidths.SERVICE, RoadWidths.STREET)) if (wide > thin) {
+            val road = street(at(0.0, -100.0), at(0.0, 0.0), size = wide)
+            // Contro una strada più stretta che le passa davanti, dritta o di sbieco, o che gira da un lato, si ferma al suo ciglio.
+            assertEquals(half(thin), farthest(road, street(at(-90.0, 0.0), at(90.0, 0.0), size = thin)), 0.2)
+            assertEquals(half(thin), farthest(road, street(at(-90.0, 0.0), at(0.0, 0.0), size = thin), street(at(0.0, 0.0), at(90.0, 0.0), size = thin)), 0.2)
+            assertTrue(farthest(road, street(at(0.0, 0.0), at(90.0, 0.0), size = thin)) <= half(thin) + 0.1)
+            // In fondo a una strada chiusa la punta resta tonda.
+            assertEquals(half(wide), farthest(road), 0.1)
+            // Se continua in una più stretta si stringe piano: più avanti di così resta solo l'altra.
+            val on = shapes(listOf(road, street(at(0.0, 0.0), at(0.0, 100.0), size = thin)), z).joints.flatMap { it.points }.filter { north(it) > half(wide) * 1.05 && north(it) < 80 }
+            assertTrue(on.isNotEmpty() && on.all { meters(it, LL(it.lat, at(0.0, 0.0).lon)) < half(wide) })
+            assertEquals(half(thin), on.maxBy(::north).let { meters(it, LL(it.lat, at(0.0, 0.0).lon)) }, 0.5)
+        }
+        // Due pezzi della stessa strada con una curva in mezzo: la punta tonda copre lo spicchio che resterebbe vuoto fuori dall'angolo.
+        val bend = shapes(listOf(street(at(0.0, -100.0), at(0.0, 0.0)), street(at(0.0, 0.0), at(70.0, 70.0))), z).joints
+        val outside = half(RoadWidths.STREET).let { at(-it * Math.cos(PI / 8), it * Math.sin(PI / 8)) }
+        assertTrue(bend.any { j -> j.points.any { meters(it, outside) < 0.8 } })
+    }
+
+    @Test
+    fun theEdgeBetweenARoadAndTheLaneBesideItStaysWhole() {
+        // Una stradina corre accanto alla via e ci si collega due volte: lo spazio stretto in mezzo non si riempie, se no il bordo sembra tagliato.
+        val z = 17.0
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val gap = (RoadWidths.street.at(z) + RoadWidths.of(RoadWidths.SERVICE).at(z) + RoadWidths.edge(z)) / 2 * mpd
+        fun lane(vararg p: LL) = street(*p, size = RoadWidths.SERVICE)
+        val roads = listOf(street(at(-150.0, 0.0), at(150.0, 0.0)), lane(at(-60.0, gap), at(60.0, gap)), lane(at(-12.0, 0.0), at(-12.0, gap)), lane(at(12.0, 0.0), at(12.0, gap)))
+        fun longest(l: List<DrawnRoad>) = shapes(l, z).crumbs.maxOfOrNull { c -> meters(c.points.minBy { it.lon }, c.points.maxBy { it.lon }) } ?: 0.0
+        assertTrue("${longest(roads)} m", longest(roads) < 8)
+        // Tra due strade vere si riempie come prima.
+        val wide = RoadWidths.street.at(z) * mpd + RoadWidths.edge(z) / 2 * mpd
+        val pair = listOf(street(at(-150.0, 0.0), at(150.0, 0.0)), street(at(-60.0, wide), at(60.0, wide)), street(at(-15.0, 0.0), at(-15.0, wide)), street(at(15.0, 0.0), at(15.0, wide)))
+        assertTrue(longest(pair) > 12)
+    }
+
+    @Test
+    fun aBendOnALaneKeepsItsRoundCorner() {
+        // Una stradina percorsa che gira di 35 gradi: nessun pezzo di strada in più sporge fuori dalla curva.
+        val lane = street(at(0.0, -100.0), at(0.0, 0.0), at(57.0, 82.0), size = RoadWidths.SERVICE)
+        val half = RoadWidths.ridden.at(17.0) * Geo.metersPerDp(17.0, 45.5) / 2
+        val s = RoadShapes(45.5).build(listOf(lane), emptyList(), at(0.0, 0.0), 17.0, 250.0, 250.0, lane.points, listOf(RoadShapes.Ridden(lane.points, 0)))
+        assertTrue(s.joints.flatMap { it.points }.all { p -> lane.points.zipWithNext().minOf { (a, b) -> DemoRoute.project(p, a, b).second } < half * 0.9 })
+    }
+
+    @Test
     fun darkSpecksBetweenJoiningRoadsAreFilledButBlocksAreNot() {
         // Tre vie che formano un triangolino di pochi metri, e un isolato grande accanto.
         val small = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-20.0, 0.0), at(0.0, 19.0), at(0.0, 100.0)), street(at(20.0, 0.0), at(0.0, 19.0)))
@@ -206,24 +267,40 @@ class MapTest {
     @Test
     fun bridgesHaveAnEdgeOnlyWhereTheyPassOverSomething() {
         val bridge = DrawnRoad(listOf(at(0.0, -50.0), at(0.0, 50.0)), RoadWidths.MAIN, half = false, ramp = false, tunnel = false, private = false, bridge = true)
-        fun rails(vararg others: DrawnRoad) = shapes(listOf(bridge) + others).rails.sumOf { DemoRoute.length(it) }
-        assertEquals(200.0, rails(), 2.0)
-        // Una strada che ci passa sotto non toglie il bordo.
-        assertEquals(200.0, rails(street(at(-80.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)), 2.0)
-        // L'altra carreggiata attaccata sì, da quel lato solo.
-        val beside = RoadWidths.main.at(16.5) * Geo.metersPerDp(16.5, 45.5)
-        assertEquals(100.0, rails(street(at(beside, -90.0), at(beside, 90.0), size = RoadWidths.MAIN)), 2.0)
-        // Una strada che ci si unisce non trova il bordo in mezzo.
-        assertTrue(rails(street(at(0.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)) in 170.0..195.0)
-        // Tra due rampe che si uniscono vicine resterebbe un trattino: da quel lato si vedono solo i due pezzi lunghi. Più distanti, si vede anche quello in mezzo.
-        fun ramp(y: Double) = street(at(0.0, y), at(80.0, y), size = RoadWidths.MAIN)
-        val gap = beside + 5
-        fun pieces(apart: Double) = shapes(listOf(bridge, ramp(-apart / 2), ramp(apart / 2))).rails.map { DemoRoute.length(it) }
-        assertEquals(3, pieces(gap).size)
-        assertEquals(4, pieces(gap + 15).size)
-        // Un ponticello corto tiene il suo bordo.
-        val small = DrawnRoad(listOf(at(0.0, -2.0), at(0.0, 2.0)), RoadWidths.STREET, half = false, ramp = false, tunnel = false, private = false, bridge = true)
-        assertEquals(2, shapes(listOf(small)).rails.size)
+        fun rails(vararg others: DrawnRoad) = shapes(listOf(bridge) + others).rails
+        fun wide(size: Int) = RoadWidths.of(size).at(16.5) * Geo.metersPerDp(16.5, 45.5)
+        // Sopra il niente basta il bordo di tutte le strade.
+        assertEquals(0, rails().size)
+        // Sopra una strada, da tutti e due i lati, quanto basta per attraversarla con i suoi bordi.
+        for (size in listOf(RoadWidths.SERVICE, RoadWidths.STREET, RoadWidths.MAIN)) {
+            val over = rails(street(at(-80.0, 0.0), at(80.0, 0.0), size = size))
+            assertEquals(2, over.size)
+            val edges = RoadWidths.edge(16.5) * Geo.metersPerDp(16.5, 45.5)
+            for (r in over) assertEquals(wide(size) + edges * 2, DemoRoute.length(r), 3.0)
+        }
+        // Dove dall'altro lato corre attaccata l'altra carreggiata, solo da questo.
+        val under = street(at(-80.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)
+        assertEquals(1, rails(under, street(at(wide(RoadWidths.MAIN), -90.0), at(wide(RoadWidths.MAIN), 90.0), size = RoadWidths.MAIN)).size)
+        // Una strada che ci si unisce, o che corre di fianco, non passa sotto.
+        assertEquals(0, rails(street(at(0.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)).size)
+        assertEquals(0, rails(street(at(20.0, -90.0), at(20.0, 90.0), size = RoadWidths.MAIN)).size)
+    }
+
+    @Test
+    fun aRampStopsAtTheSmallerRoadItEndsOn() {
+        fun ramp(x: Double, y: Double) = DrawnRoad(listOf(at(x, y), at(0.0, 0.0)), RoadWidths.FAST, half = true, ramp = true, tunnel = false, private = false)
+        fun over(vararg roads: DrawnRoad) = shapes(roads.toList()).joints.filter { it.over }
+        val main = street(at(-80.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)
+        val mpd = Geo.metersPerDp(16.5, 45.5)
+        // La strada che passa si ridisegna sopra la rampa, larga com'è e almeno quanto la rampa.
+        val patch = over(main, ramp(0.0, -80.0))
+        assertEquals(setOf(RoadWidths.MAIN), patch.map { it.size }.toSet())
+        val points = patch.flatMap { it.points }
+        assertEquals(RoadWidths.main.at(16.5) * mpd, meters(points.minBy { it.lat }, LL(points.maxOf { it.lat }, points.minBy { it.lat }.lon)), 0.5)
+        assertTrue((points.maxOf { it.lon } - points.minOf { it.lon }) * 78_000 > RoadWidths.fast.at(16.5) * RoadWidths.half(16.5) * mpd)
+        // Una rampa che entra di fianco, e una che continua nella strada, restano come sono.
+        assertEquals(0, over(main, ramp(-80.0, -30.0)).size)
+        assertEquals(0, over(street(at(0.0, 0.0), at(0.0, 80.0), size = RoadWidths.MAIN), ramp(0.0, -80.0)).size)
     }
 
     @Test
@@ -294,6 +371,58 @@ class MapTest {
             assertTrue(Math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()) <= MapStyle.EMPTY_DP)
             assertTrue(Math.hypot(a.first.toDouble(), a.second + 75.0) > 192)
         }
+    }
+
+    /** Accendere un'opzione e poi spegnerla non deve lasciare niente di diverso, in nessuno stile. */
+    @Test
+    fun turningAnOptionOnAndOffGivesTheSameMap() {
+        for (style in RadarStyle.ALL) for (o in MapStyle.Option.MENU) {
+            val before = if (o == MapStyle.Option.BUILDINGS) MapStyle.Option.DEFAULT - MapStyle.Option.HEIGHTS else MapStyle.Option.DEFAULT
+            val once = MapStyle.Option.toggle(before, o)
+            assertTrue("${style.name}, $o", MapStyle.build(style, MapStyle.Detail.MED, once) != MapStyle.build(style, MapStyle.Detail.MED, before))
+            assertEquals("${style.name}, $o", MapStyle.build(style, MapStyle.Detail.MED, before), MapStyle.build(style, MapStyle.Detail.MED, MapStyle.Option.toggle(once, o)))
+        }
+        // "Percorso in risalto" cambia anche la mappa già a schermo, e spegnendolo rimette icone, scritte e velo ai valori dello stile: pieni e spento.
+        val layers = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.MED, MapStyle.Option.entries.toSet())).getJSONArray("layers")
+            .let { l -> (0 until l.length()).associate { l.getJSONObject(it).let { x -> x.getString("id") to x.optJSONObject("paint") } } }
+        for (id in listOf("poi-fuel", "poi-parking", "cartelli", "scritte-vie")) assertTrue(id, id in layers && layers[id]?.has("icon-opacity") != true && layers[id]?.has("text-opacity") != true)
+        assertEquals(0, layers[MapStyle.VEIL_LAYER]!!.getInt("background-opacity"))
+        assertEquals(0, layers[MapStyle.DIM_ISLANDS]!!.getInt("fill-opacity"))
+    }
+
+    /** Il bordo scuro c'è in ogni stile, anche dove le strade brillano, e da vicino resta sottile mentre la strada si allarga. */
+    @Test
+    fun everyStyleHasAThinDarkEdge() {
+        assertEquals(RoadWidths.street.at(15.9) / 2, RoadWidths.edge(15.9), 0.01)
+        assertEquals(RoadWidths.edge(16.2), RoadWidths.edge(18.0), 0.0)
+        for (style in RadarStyle.ALL) {
+            val layers = JSONObject(MapStyle.build(style)).getJSONArray("layers").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }
+            val dark = String.format("#%06x", style.roadOutline and 0xFFFFFF)
+            for (id in listOf("via-bordo", "principale-bordo", "veloce-bordo"))
+                assertEquals("${style.name}, $id", dark, layers.single { it.getString("id") == id }.getJSONObject("paint").getString("line-color"))
+            val ids = layers.map { it.getString("id") }
+            assertTrue(ids.indexOf("divisori-1") < ids.indexOf("principale") && ids.indexOf("divisori-1") > ids.indexOf("servizio"))
+            assertTrue(ids.indexOf("divisori-${RoadShapes.RIDDEN}") < ids.indexOf("strada") && ids.indexOf("divisori-${RoadShapes.RIDDEN}") > ids.indexOf("veloce"))
+        }
+    }
+
+    /** Una via che corre attaccata alla strada del percorso resta divisa da un bordo, che si apre dove le due si collegano. */
+    @Test
+    fun aRoadBesideTheTripKeepsAnEdgeBetweenThem() {
+        val z = 16.5
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val ours = street(at(-150.0, 0.0), at(150.0, 0.0), size = RoadWidths.MAIN)
+        fun edges(vararg others: DrawnRoad) = RoadShapes(45.5).build(listOf(ours) + others, emptyList(), at(0.0, 0.0), z, 250.0, 250.0, ours.points,
+            listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN))).dividers.filter { it.size == RoadShapes.RIDDEN }
+        val beside = street(at(-80.0, 10.0), at(80.0, 10.0))
+        val whole = edges(beside)
+        assertEquals(1, whole.size)
+        assertEquals(160.0, DemoRoute.length(whole[0].points), 12.0)
+        for (p in whole[0].points) assertEquals(RoadWidths.ridden.at(z) * mpd / 2, meters(p, LL(at(0.0, 0.0).lat, p.lon)), 0.2)
+        assertEquals(2, edges(beside, street(at(0.0, 0.0), at(0.0, 10.0))).size)
+        // Più lontana, o di traverso, non serve.
+        assertTrue(edges(street(at(-80.0, 40.0), at(80.0, 40.0))).isEmpty())
+        assertTrue(edges(street(at(0.0, 0.0), at(0.0, 80.0))).isEmpty())
     }
 
     @Test
@@ -829,7 +958,7 @@ class MapTest {
             // Le strade si disegnano sopra tutti i bordi: un bordo disegnato dopo la stradina la staccherebbe dalla via dove sbocca.
             for (small in listOf("servizio", "passaggi", "briciole-servizio")) {
                 assertTrue("$small in ${s.name}", at(small) < at("via"))
-                for (rim in layers.filter { Regex("(via|principale|veloce|strada|raccordi)-(bordo|alone|orlo)(-doppia)?").matches(it) })
+                for (rim in layers.filter { Regex("(via|principale|veloce|strada|raccordi)-(bordo|alone|orlo)").matches(it) })
                     assertTrue("$rim sopra $small in ${s.name}", at(rim) < at(small))
             }
         }
@@ -847,20 +976,56 @@ class MapTest {
             assertTrue(shadow[0].any { meters(it, corner) < 0.1 })
     }
 
+    private fun house(east: Double, north: Double, wide: Double = 10.0, deep: Double = 10.0) =
+        Building(listOf(listOf(at(east, north), at(east, north + deep), at(east + wide, north + deep), at(east + wide, north))), 9.0)
+
+    private fun houses(buildings: List<Building>, roads: List<DrawnRoad>, north: Double = 0.0, zoom: Double = 16.0, shown: Boolean = true, before: RoadPicture? = null, line: TripLine? = null,
+                       tiles: List<RoadTile> = listOf(RoadTile(emptyList(), emptyList(), emptyList(), roads) { buildings })) =
+        RoadPicture.of(RoadPicture.View(at(0.0, north), 0.0, zoom, 170.0, round = true), tiles, line, 0.0, line?.length ?: 0.0, true, emptyList(), emptyList(), emptyList(), shown, before)
+
     @Test
-    fun shadowsAreMadeAgainOnlyWhenNeeded() {
-        val house = Building(listOf(listOf(at(0.0, 0.0), at(0.0, 10.0), at(10.0, 10.0), at(10.0, 0.0), at(0.0, 0.0))), 9.0)
-        val tiles = listOf(RoadTile(emptyList(), emptyList(), emptyList()) { listOf(house) })
-        fun picture(north: Double, zoom: Double, heights: Boolean = true, before: RoadPicture? = null) = RoadPicture.of(RoadPicture.View(at(0.0, north), 0.0, zoom, 170.0, round = true),
-            tiles, null, 0.0, 0.0, true, emptyList(), emptyList(), emptyList(), heights, before)
+    fun housesAreMadeAgainOnlyWhenNeeded() {
+        val tiles = listOf(RoadTile(emptyList(), emptyList(), emptyList()) { listOf(house(0.0, 0.0)) })
+        fun picture(north: Double, zoom: Double, shown: Boolean = true, before: RoadPicture? = null) = houses(emptyList(), emptyList(), north, zoom, shown, before, tiles = tiles)
         val first = picture(0.0, 16.0)
-        assertEquals(1, first.shadows.shapes.size)
-        // Poco più avanti sono le stesse, e non vanno rimandate alla mappa; lontano no.
-        assertTrue(picture(60.0, 16.15, before = first).shadows === first.shadows)
-        assertFalse(picture(200.0, 16.0, before = first).shadows === first.shadows)
-        // Da lontano non si vedrebbero.
-        assertTrue(picture(0.0, MapStyle.SHADOW_MIN_ZOOM - 0.2).shadows.shapes.isEmpty())
-        assertTrue(picture(0.0, 16.0, heights = false).shadows.shapes.isEmpty())
+        assertEquals(1, first.houses.shapes.size)
+        assertEquals(1, first.houses.shadows.size)
+        // Poco più avanti sono le stesse, e non vanno rimandate alla mappa; lontano o con un altro ingrandimento no.
+        assertTrue(picture(60.0, 16.1, before = first).houses === first.houses)
+        assertFalse(picture(200.0, 16.0, before = first).houses === first.houses)
+        assertFalse(picture(0.0, 16.3, before = first).houses === first.houses)
+        // Da lontano bastano quelle dei dati.
+        assertTrue(picture(0.0, MapStyle.HOUSES_MIN_ZOOM - 0.2).houses.shapes.isEmpty())
+        assertTrue(picture(0.0, 16.0, shown = false).houses.shapes.isEmpty())
+    }
+
+    /** Le strade disegnate sono più larghe del vero: la casa di fianco si scosta intera, non resta tagliata. */
+    @Test
+    fun houseBesideARoadStaysWhole() {
+        val z = 16.0
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val clear = (RoadWidths.street.at(z) + RoadWidths.edge(z)) / 2 * mpd
+        val road = street(at(-100.0, 0.0), at(100.0, 0.0))
+        fun north(b: Building) = b.rings[0].map { (it.lat - at(0.0, 0.0).lat) * 111_320 }
+        fun wide(b: Building) = b.rings[0].let { r -> r.maxOf { it.lon } - r.minOf { it.lon } } * 111_320 * cos(Math.toRadians(45.5))
+        val near = house(-5.0, 4.0)
+        val far = house(40.0, 40.0)
+        val (moved, still) = houses(listOf(near, far), listOf(road)).houses.shapes
+        assertTrue("${north(moved)}", north(moved).min() >= clear)
+        assertEquals("stessa grandezza", 10.0, north(moved).max() - north(moved).min(), 0.01)
+        assertEquals(10.0, wide(moved), 0.05)
+        assertTrue("lontano dalle strade non si tocca", still === far)
+        // L'ombra segue la casa.
+        assertTrue(houses(listOf(near), listOf(road)).houses.shadows.flatten().any { s -> moved.rings[0].any { meters(it, s) < 0.01 } })
+        // Tra due strade dove non ci sta si rimpicciolisce, ma resta una casa.
+        val between = houses(listOf(house(-5.0, 6.0, deep = 14.0)), listOf(road, street(at(-100.0, 34.0), at(100.0, 34.0)))).houses.shapes[0]
+        assertTrue("${north(between)}", north(between).min() >= clear && north(between).max() <= 34 - clear)
+        // Una stradina che le entra dentro, come quella di un box, non la sposta.
+        val garage = house(-5.0, 20.0)
+        assertTrue(houses(listOf(garage), listOf(street(at(0.0, 0.0), at(0.0, 25.0), size = RoadWidths.SERVICE))).houses.shapes[0] === garage)
+        // La strada del viaggio è più larga, e la casa si scosta di più.
+        val trip = TripLine(listOf(at(-90.0, 0.0), at(90.0, 0.0)), listOf(road))
+        assertTrue(north(houses(listOf(near), listOf(road), line = trip).houses.shapes[0]).min() > north(moved).min() + 1)
     }
 
     @Test

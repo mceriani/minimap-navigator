@@ -1,5 +1,8 @@
 package it.minimapnav
 
+import kotlin.math.floor
+import kotlin.math.min
+
 /**
  * Quanto sono larghe le strade sulla mappa, in dp, a ogni zoom. Le proporzioni sono quelle del primo prototipo: via 12, principale 18,
  * superstrada 24, bordo 3 per lato. Le usano sia lo stile della mappa sia le forme calcolate dall'app ([RoadShapes]), che devono combaciare.
@@ -23,25 +26,32 @@ object RoadWidths {
         fun times(k: Double) = Table(zooms, dp.map { round2(it * k) })
     }
 
-    private val ZOOMS = listOf(12.0, 13.5, 14.0, 14.4, 15.0, 15.2, 15.5, 16.0, 16.25, 16.6, 17.0, 18.0)
-    val street = Table(ZOOMS, listOf(1.5, 1.9, 2.25, 2.95, 6.1, 7.9, 10.4, 14.63, 17.1, 19.57, 22.14, 29.87))
-    val service = Table(listOf(12.0, 14.0, 14.4, 15.0, 16.0, 17.0, 18.0), listOf(0.4, 1.2, 1.6, 3.4, 8.0, 12.0, 16.5))
+    // Da vicino, cioè sotto i 45 all'ora, non si allargano quasi più: si avvicinano alla larghezza vera, e tra due strade affiancate resta il terreno.
+    // Solo zoom interi: una larghezza che dipende anche dalla strada (rampa, senso unico, strada percorsa) il motore della mappa la calcola solo
+    // lì, e in mezzo va in linea retta. Con altri gradini lo stile e le forme calcolate qui non combacerebbero.
+    private val ZOOMS = listOf(12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0)
+    val street = Table(ZOOMS, listOf(1.5, 1.75, 2.25, 6.1, 14.63, 19.8, 24.0))
+    val service = Table(ZOOMS, listOf(0.4, 0.8, 1.2, 3.4, 8.0, 10.5, 13.0))
     val main = street.times(1.5)
     val fast = street.times(2.0)
 
     /**
-     * La strada che si percorre: larga come una principale anche se è una via, così ai lati del percorso resta sempre visibile, e da
-     * lontano mai sotto una misura che si vede bene.
+     * La strada che si percorre: più larga di una via, così ai lati del percorso resta sempre visibile. Da lontano è come una principale, e mai
+     * sotto una misura che si vede bene. Da vicino quasi non cresce più, se no coprirebbe quello che le corre di fianco.
      */
-    val ridden = Table(ZOOMS, main.dp.zip(listOf(6.6, 8.2, 9.3, 10.3, 11.8, 12.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)) { a, b -> maxOf(a, b) })
+    val ridden = Table(ZOOMS, listOf(6.6, 7.7, 9.3, 11.8, 21.95, 24.0, 29.0))
 
     /** La linea colorata sta dentro la strada: ne occupa metà. */
     val route = ridden.times(0.52)
 
     fun of(size: Int) = when (size) { SERVICE -> service; STREET -> street; MAIN -> main; else -> fast }
 
-    /** Il bordo, contando tutti e due i lati: un quarto della via per lato. */
-    fun edge(zoom: Double): Double = street.at(zoom) / 2
+    /**
+     * Il bordo, contando tutti e due i lati: un quarto della via per lato, come nelle immagini approvate, che sono tra i 37 e i 47 all'ora. Da più
+     * vicino, da fermi o in coda, la strada si allarga ma il bordo resta fine.
+     */
+    fun edge(zoom: Double): Double = min(street.at(zoom) / 2, EDGE_MAX_DP)
+    private const val EDGE_MAX_DP = 7.3
 
     /** Le stradine hanno un bordo più sottile. */
     const val SERVICE_EDGE = 0.45
@@ -49,10 +59,17 @@ object RoadWidths {
     const val RAMP = 0.78
 
     /** Carreggiata a senso unico di una strada grande: più stretta, le due metà insieme fanno la strada intera. */
-    fun half(zoom: Double): Double = when {
-        zoom <= 14.4 -> 0.6
-        zoom >= 15.4 -> 0.76
-        else -> 0.6 + (zoom - 14.4) * 0.16
+    fun half(zoom: Double): Double = 0.6 + (zoom - 14).coerceIn(0.0, 2.0) * 0.08
+
+    /** Quanto è larga la strada [r] disegnata, in dp e senza bordo: rampe e carreggiate separate sono più strette. */
+    fun drawn(r: DrawnRoad, zoom: Double): Double {
+        fun at(z: Double) = of(r.size).at(z) * when {
+            r.ramp && r.size <= STREET -> RAMP
+            r.size > STREET && (r.ramp || r.half) -> half(z)
+            else -> 1.0
+        }
+        val low = floor(zoom)
+        return at(low) + (at(low + 1) - at(low)) * (zoom - low)
     }
 
     private fun round2(v: Double) = Math.round(v * 100) / 100.0

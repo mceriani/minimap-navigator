@@ -20,7 +20,8 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
     val length = DemoRoute.length(path)
     private val n = max(1, ceil(length).toInt())
     private val step = length / n
-    private val line: List<LL> = soften(DemoRoute.steps(path, step).map { it.first }.take(n).plus(path.takeLast(1)))
+    private val sharp: List<LL> = DemoRoute.steps(path, step).map { it.first }.take(n).plus(path.takeLast(1))
+    private val line: List<LL> = soften(sharp)
     private val keep = corners(line)
 
     private val kx = KY * Math.cos(Math.toRadians(path.firstOrNull()?.lat ?: 0.0))
@@ -59,6 +60,23 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
 
     /** La strada percorsa da [from] a [to] metri, divisa per grandezza. */
     fun road(from: Double, to: Double): List<Part> = cut(spans, from, to)
+
+    /**
+     * Gli angoli della strada percorsa da [from] a [to] metri, non arrotondati: la linea lì passa più all'interno, e di fuori spunterebbe
+     * lo spigolo della strada che c'è sotto.
+     */
+    fun elbows(from: Double, to: Double): List<Part> {
+        val out = ArrayList<Part>()
+        val last = min(ceil(to / step).toInt(), line.size - 1)
+        var i = max(0, floor(from / step).toInt())
+        while (i <= last) {
+            val a = i
+            while (i <= last && Geo.distance(sharp[i].lat, sharp[i].lon, line[i].lat, line[i].lon) > ELBOW_M) i++
+            if (i - a > 1) out.add(Part(sharp.subList(a, i), (spans.firstOrNull { (a + i) / 2 * step < it.to } ?: spans.last()).size))
+            i++
+        }
+        return out
+    }
 
     /** Lo stesso per il bagliore attorno alla linea: dove cambia la strada la tinta passa in una ventina di metri. */
     fun glow(from: Double, to: Double): List<Part> = cut(glow, from, to)
@@ -182,6 +200,7 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         val SOFT = DoubleArray(SOFT_REACH + 1) { d -> exp(-(d / 5.0) * (d / 5.0) / 2) }
         const val CORNER_M = 0.03
         const val SIZE_STEP_M = 2.0
+        const val ELBOW_M = 0.2
         const val SHORT_M = 30.0
         /** Su quanti passi prima e dopo passa la tinta del bagliore. */
         const val GLOW_EASE = 5

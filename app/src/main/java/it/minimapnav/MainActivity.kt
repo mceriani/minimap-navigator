@@ -91,6 +91,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val PARKINGS_EVERY_M = 200.0
         /** Quanto spesso, al massimo, si rifanno rotonde, raccordi e strada percorsa. */
         private const val PICTURE_EVERY_MS = 700L
+        private const val HOUSES_READY_MS = 400L
         /** Un fotogramma più lungo di così si vede come uno scatto. */
         private const val SLOW_FRAME_S = 0.025
         private const val LIGHT_ASIDE_DP = 19.0
@@ -559,6 +560,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var pictureTiles = emptySet<TileId>()
     private var pictureTrip: ShownTrip? = null
     private var pictureMinor = true
+    private var pictureBuildings = false
     private var pictureHeights = false
     private var pictureAt = 0L
     private val pictureWork = Executors.newSingleThreadExecutor()
@@ -578,14 +580,16 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val tiles = nearTiles.get(Geo.tilesAround(view.middle, view.reachM))
         val trip = ride?.current()
         val minor = MapStyle.Option.MINOR_ROADS in options
-        val heights = MapStyle.Option.HEIGHTS in options
-        if (tiles.isEmpty() || !pictureOld && tiles.keys == pictureTiles && trip === pictureTrip && minor == pictureMinor && heights == pictureHeights && picture?.made?.covers(view) == true) return
+        val buildings = MapStyle.Option.BUILDINGS in options && detail != MapStyle.Detail.MIN
+        val heights = buildings && MapStyle.Option.HEIGHTS in options
+        if (tiles.isEmpty() || !pictureOld && tiles.keys == pictureTiles && trip === pictureTrip && minor == pictureMinor && buildings == pictureBuildings && heights == pictureHeights && picture?.made?.covers(view) == true) return
         pictureBusy = true
         pictureOld = false
         pictureAt = now
         pictureTiles = tiles.keys
         pictureTrip = trip
         pictureMinor = minor
+        pictureBuildings = buildings
         pictureHeights = heights
         val before = picture
         val done = ride?.done ?: 0.0
@@ -595,8 +599,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val t0 = System.nanoTime()
             // Senza questo disegno la mappa funziona lo stesso: un errore qui non deve chiudere l'app.
             val features = try {
-                PictureFeatures(before, RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
-                    tiles.values.flatMap { it.fuels }.distinct(), lights, heights, before?.made))
+                PictureFeatures(before, heights, trip?.line, RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
+                    tiles.values.flatMap { it.fuels }.distinct(), lights, buildings, before?.made))
             } catch (e: Exception) {
                 Log.e(TAG, "disegno strade saltato", e)
                 null
@@ -615,28 +619,35 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     /** Il disegno già nella forma che vuole la mappa: si prepara insieme al calcolo, perché anche questo prende tempo. */
-    private class PictureFeatures(before: PictureFeatures?, val made: RoadPicture) {
+    private class PictureFeatures(before: PictureFeatures?, private val heights: Boolean, val line: TripLine?, val made: RoadPicture) {
         private fun line(p: List<LL>) = LineString.fromLngLats(p.map { Point.fromLngLat(it.lon, it.lat) })
         private fun ring(p: List<LL>) = Polygon.fromLngLats(listOf((p + p[0]).map { Point.fromLngLat(it.lon, it.lat) }))
         private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(ring(s.points))
         private fun points(p: List<LL>) = FeatureCollection.fromFeatures(p.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
 
-        private val shadows: FeatureCollection = before?.takeIf { it.made.shadows === made.shadows }?.shadows
-            ?: FeatureCollection.fromFeatures(made.shadows.shapes.map { Feature.fromGeometry(ring(it)) })
+        private val same = before?.takeIf { it.made.houses === made.houses }
+        private val shadows: FeatureCollection = same?.takeIf { it.heights == heights }?.shadows
+            ?: FeatureCollection.fromFeatures(if (heights) made.houses.shadows.map { Feature.fromGeometry(ring(it)) } else emptyList())
+        private val houses: FeatureCollection = same?.houses ?: FeatureCollection.fromFeatures(made.houses.shapes.map { h ->
+            Feature.fromGeometry(Polygon.fromLngLats(h.rings.map { r -> (r + r[0]).map { Point.fromLngLat(it.lon, it.lat) } })).apply { addNumberProperty("render_height", h.heightM) }
+        })
 
         /** Per ogni sorgente dello stile, cosa metterci. */
         val sources = listOf(
             MapStyle.RIDDEN_SOURCE to FeatureCollection.fromFeatures(made.shapes.rings.map { r ->
                 Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide) }
-            } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } }),
+            } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } } +
+                made.elbows.map { e -> Feature.fromGeometry(line(e.points)).apply { addNumberProperty("tipo", e.size) } }),
             MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green) } }),
-            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures(made.shapes.joints.map { j -> area(j).apply { addNumberProperty("tipo", j.size) } }),
+            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures(made.shapes.joints.map { j -> area(j).apply { addNumberProperty("tipo", j.size); if (j.bare) addBooleanProperty("senza-bordo", true); if (j.over) addBooleanProperty("sopra", true) } }),
             MapStyle.CRUMB_SOURCE to FeatureCollection.fromFeatures(made.shapes.crumbs.map { c ->
                 area(c).apply { addNumberProperty("tipo", c.size); addNumberProperty("tinta", c.tint) }
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
+            MapStyle.DIVIDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.dividers.map { d -> Feature.fromGeometry(line(d.points)).apply { addNumberProperty("tipo", d.size) } }),
             MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
             MapStyle.SHADOW_SOURCE to shadows,
+            MapStyle.HOUSE_SOURCE to houses,
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
     }
@@ -644,12 +655,19 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** L'ultimo disegno mandato alla mappa, e a quale stile. */
     private var pushed: PictureFeatures? = null
     private var pushedStyle: Style? = null
+    /** Lo stile dove si vedono già i palazzi scostati dalle strade. */
+    private var nearHouses: Style? = null
 
     private fun pushPicture(style: Style, p: PictureFeatures) {
         val had = if (pushedStyle === style) pushed?.sources?.toMap().orEmpty() else emptyMap()
         for ((id, data) in p.sources) if (had[id] !== data) style.getSourceAs<GeoJsonSource>(id)?.setGeoJson(data)
         pushedStyle = style
         pushed = p
+        // I palazzi dei dati restano finché non ci sono quelli dell'app, che la mappa mette a schermo un attimo dopo averli ricevuti.
+        if (p.made.houses.shapes.isNotEmpty() && nearHouses !== style) {
+            nearHouses = style
+            mapView.postDelayed({ if (map?.style === style) for (id in MapStyle.FAR_HOUSES) style.getLayer(id)?.maxZoom = MapStyle.HOUSES_MIN_ZOOM.toFloat() }, HOUSES_READY_MS)
+        }
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */

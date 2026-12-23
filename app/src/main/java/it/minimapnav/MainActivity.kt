@@ -414,7 +414,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (redraw) {
             arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
             val lines = route.map { it.points }
-            arrowsUnder = arrowsNear.map { OneWayArrows.covered(it, lines, scale, RoadWidths.route.at(zoom) / 2) }
+            arrowsUnder = arrowsNear.map { OneWayArrows.covered(it, lines, scale, MapStyle.routeHalf(zoom)) }
             arrowsRoute = route.isNotEmpty()
         }
         val areas = hud.areasFromCar(w, h)

@@ -82,7 +82,7 @@ object OneWayArrows {
     /** Spazio libero tra una freccia e la linea del percorso o un semaforo, in dp: con meno la freccia si spegne. */
     private const val CLEAR_DP = 1.5
 
-    /** Vero se la linea del percorso, larga [halfDp] per lato, copre la freccia anche solo in parte: ne resterebbe una scheggia. */
+    /** Vero se la linea del percorso, larga [halfDp] per lato con il suo bagliore, copre la freccia anche solo in parte: ne resterebbe una scheggia. */
     fun covered(a: OneWayArrow, route: List<List<LL>>, metersPerDp: Double, halfDp: Double): Boolean {
         val reach = (halfDp + CLEAR_DP) * metersPerDp
         val kx = M_PER_DEG * cos(Math.toRadians(a.at.lat))

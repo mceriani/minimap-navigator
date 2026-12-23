@@ -215,6 +215,15 @@ class MapTest {
         assertEquals(100.0, rails(street(at(beside, -90.0), at(beside, 90.0), size = RoadWidths.MAIN)), 2.0)
         // Una strada che ci si unisce non trova il bordo in mezzo.
         assertTrue(rails(street(at(0.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)) in 170.0..195.0)
+        // Tra due rampe che si uniscono vicine resterebbe un trattino: da quel lato si vedono solo i due pezzi lunghi. Più distanti, si vede anche quello in mezzo.
+        fun ramp(y: Double) = street(at(0.0, y), at(80.0, y), size = RoadWidths.MAIN)
+        val gap = beside + 5
+        fun pieces(apart: Double) = shapes(listOf(bridge, ramp(-apart / 2), ramp(apart / 2))).rails.map { DemoRoute.length(it) }
+        assertEquals(3, pieces(gap).size)
+        assertEquals(4, pieces(gap + 15).size)
+        // Un ponticello corto tiene il suo bordo.
+        val small = DrawnRoad(listOf(at(0.0, -2.0), at(0.0, 2.0)), RoadWidths.STREET, half = false, ramp = false, tunnel = false, private = false, bridge = true)
+        assertEquals(2, shapes(listOf(small)).rails.size)
     }
 
     @Test

@@ -361,6 +361,8 @@ object MapStyle {
     private const val GLOW_FULL = 0.55f
     /** Il bagliore del percorso, dal largo allo stretto: larghezza rispetto alla linea, e quanto colore del percorso. */
     private val ROUTE_GLOW = listOf(1.75 to 0.1f, 1.57 to 0.2f, 1.39 to 0.32f, 1.21 to 0.46f)
+    /** Quanto occupa la linea del percorso per lato, bagliore compreso, in dp. */
+    fun routeHalf(zoom: Double): Double = RoadWidths.route.at(zoom) * ROUTE_GLOW[0].first / 2
 
     /** Larghezza della cornice dell'isolato a zoom 16. Con i palazzi è più stretta, altrimenti taglierebbe le case. */
     private const val BAND_DP = 19.5

@@ -266,6 +266,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         styleIndex = (styleIndex + 1) % RadarStyle.ALL.size
         hud.style = RadarStyle.ALL[styleIndex]
         prefs.edit().putInt("style", styleIndex).apply()
+        Log.i(TAG, "stile cambiato: ${hud.style.name}")
         applyStyle()
     }
 
@@ -494,7 +495,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Rifà rotonde, raccordi e strada percorsa quando servono: un calcolo alla volta, fuori dal thread che disegna. */
     private fun updatePicture() {
         if (!hasFix || pictureBusy || zoom == 0.0 || mapView.width == 0) return
-        val style = map?.style ?: return
+        if (map?.style == null) return
         val now = SystemClock.elapsedRealtime()
         if (now - pictureAt < PICTURE_EVERY_MS) return
         val here = LL(lat, lon)
@@ -516,16 +517,23 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val picked = parkingsPicked
         pictureWork.execute {
             val t0 = System.nanoTime()
-            val made = RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked, tiles.values.flatMap { it.fuels }.distinct(), lights)
-            val features = PictureFeatures(made)
+            // Senza questo disegno la mappa funziona lo stesso: un errore qui non deve chiudere l'app.
+            val features = try {
+                PictureFeatures(RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
+                    tiles.values.flatMap { it.fuels }.distinct(), lights))
+            } catch (e: Exception) {
+                Log.e(TAG, "disegno strade saltato", e)
+                null
+            }
             val ns = System.nanoTime() - t0
             runOnUiThread {
                 pictureBusy = false
+                if (features == null) return@runOnUiThread
                 pictureNs += ns
                 pictures++
-                // Se intanto lo stile è stato cambiato, quello nuovo la riceve appena è pronto.
                 picture = features
-                if (map?.style === style) pushPicture(style, features)
+                // Lo stile può essere stato cambiato durante il calcolo: vale quello di adesso. Se non è ancora pronto lo riceve da applyStyle.
+                map?.style?.let { pushPicture(it, features) }
             }
         }
     }
@@ -744,6 +752,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
 
     override fun onDestroy() {
+        Log.i(TAG, "app chiusa")
         demo = null
         demoSearch = null
         licenses?.dismiss()
@@ -1189,6 +1198,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private fun tellWaiting() {
         if (demoWaitTold) return
         demoWaitTold = true
+        Log.i(TAG, "simulazione in attesa delle strade")
         hud.showBanner("Carico le strade qui attorno…", DEMO_WAIT_MS)
     }
 
@@ -1290,15 +1300,26 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private var endPoint: LL? = null
         private val toggleLater = intent.getStringExtra("toggle_later")
             ?.let { n -> MapStyle.Option.values().firstOrNull { it.name == n } }
+        /** Per le prove: dieci secondi dopo la fermata passa allo stile seguente. */
+        private val styleLater = intent.getBooleanExtra("style_later", false)
+        private var styleDone = false
+        private var stoppedAt = 0.0
 
         fun step(dt: Double) {
             if (dt <= 0) return
             time += dt
             // Per le prove: l'auto si ferma a "stop" metri dall'arrivo, per guardare la mappa da ferma.
             if (stopAt > 0 && total >= tripM && remaining() <= stopAt) {
-                if (v > 0) Log.i(TAG, "auto ferma a ${remaining().toInt()} m dall'arrivo")
+                if (v > 0) {
+                    stoppedAt = time
+                    Log.i(TAG, "auto ferma a ${remaining().toInt()} m dall'arrivo")
+                }
                 v = 0.0
                 setTarget(tLat, tLon, null, 0f)
+                if (styleLater && !styleDone && time - stoppedAt > 10) {
+                    styleDone = true
+                    nextStyle()
+                }
                 return
             }
             if (time - lastLimit > 1.0) {

@@ -30,8 +30,9 @@ registro() {
 
 # Il viaggio demo parte dalla strada più vicina: camminando può essere una o un'altra, a seconda di quando arriva la mappa.
 # Con PARTENZA=fissa la posizione è già quella finale, e il viaggio è sempre quello con le due svolte vicine in Via Zambeletti.
+# POSTO="longitudine latitudine" la mette altrove.
 gps_fermo() {
-  for i in 0 1 2 3; do adb emu geo fix 9.2094 45.4779; sleep 1; done
+  for i in 0 1 2 3; do adb emu geo fix ${POSTO:-9.2094 45.4779}; sleep 1; done
 }
 
 gps_walk() {
@@ -256,6 +257,71 @@ indietro_e_tema() {
     return 1
   fi
 }
+# Cambio di stile ad auto ferma (Asfalto, poi Neon), poi si esce con il tasto indietro e si riapre: lo stile resta quello scelto, il
+# viaggio riparte e nel registro non c'è nessun errore dell'app o della mappa.
+stile_e_uscita() {
+  if [ -n "${SOLO:-}" ] && ! echo "6a-cambio-stile" | grep -qE "^($SOLO)$"; then return 0; fi
+  PARTENZA=fissa APERTA=1 WAIT=260 WAIT_FOR="stile cambiato" REQUIRE="auto ferma a|stile cambiato: Neon" PAUSA=20 \
+    shot_retry 6a-cambio-stile "--ez round false --ei style 0 --ei detail 1 --ez demo true --ez style_later true --ef trip 1500 --ef stop 1200" || return 1
+  adb shell input keyevent BACK
+  sleep 5
+  if in_primo_piano; then echo "ERRORE: il tasto indietro non è uscito dall'app"; return 1; fi
+  adb shell am start -n $APP/.MainActivity --ez demo true --ez diag true
+  for t in $(seq 1 60); do
+    [ "$(adb logcat -d | grep -c "simulazione avviata")" -ge 2 ] && break
+    sleep 1
+  done
+  sleep 15
+  adb exec-out screencap -p > schermate/6b-riaperta.png
+  registro schermate/6b-riaperta-logcat.txt
+  local davanti=1
+  in_primo_piano || davanti=0
+  adb shell am force-stop $APP
+  if [ $davanti = 0 ] || ! grep -q "app chiusa" schermate/6b-riaperta-logcat.txt || [ "$(grep -c "simulazione avviata" schermate/6b-riaperta-logcat.txt)" -lt 2 ]; then
+    echo "ERRORE: l'app non è uscita e ripartita come deve"
+    return 1
+  fi
+  if grep -E " E (MinimapNav|Mbgl|AndroidRuntime)|it\.minimapnav.*(Fatal|ANR)" schermate/6b-riaperta-logcat.txt; then
+    echo "ERRORE: errori nel registro dopo uscita e riapertura"
+    return 1
+  fi
+}
+
+# Senza rete e senza i riquadri letti dall'app: la mappa si vede (la tiene MapLibre), ma per la simulazione mancano le strade.
+# Deve comparire l'avviso, e con la rete di nuovo accesa la simulazione deve partire da sola.
+attesa_strade() {
+  if [ -n "${SOLO:-}" ] && ! echo "6c-attesa-strade" | grep -qE "^($SOLO)$"; then return 0; fi
+  adb shell am force-stop $APP
+  adb root
+  sleep 3
+  adb wait-for-device
+  adb shell rm -rf /data/data/$APP/cache/riquadri
+  adb shell svc wifi disable
+  adb shell svc data disable
+  sleep 3
+  gps_fermo
+  adb logcat -c
+  adb shell am start -n $APP/.MainActivity --ez round false --ei style 0 --ei detail 1 --ez demo true --ez diag true
+  gps_fermo
+  for t in $(seq 1 45); do
+    adb logcat -d | grep -q "simulazione in attesa delle strade" && break
+    sleep 1
+  done
+  sleep 2
+  adb exec-out screencap -p > schermate/6c-attesa-strade.png
+  adb shell svc wifi enable
+  adb shell svc data enable
+  for t in $(seq 1 60); do
+    adb logcat -d | grep -q "simulazione avviata" && break
+    sleep 1
+  done
+  registro schermate/6c-attesa-strade-logcat.txt
+  adb shell am force-stop $APP
+  if ! grep -q "simulazione in attesa delle strade" schermate/6c-attesa-strade-logcat.txt || ! grep -q "simulazione avviata" schermate/6c-attesa-strade-logcat.txt; then
+    echo "ERRORE: l'avviso delle strade in arrivo o la partenza dopo l'attesa non ci sono"
+    return 1
+  fi
+}
 A="--ei style 0 --ei detail 1 --ez demo true"
 ZAMBELETTI="svolta: RIGHT in Via Lodovico Zambeletti"
 ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
@@ -295,6 +361,20 @@ for v in "4e-tonda-poi-250 1317" "4f-tonda-poi-120 1187"; do
   PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=20 \
     shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1500 --ef stop $2" || ok=1
 done
+# Auto ferma a 30 m dalla svolta di Via Zambeletti, telefono e tonda, e sul telefono poco prima del semaforo del percorso.
+for v in "1a-zambeletti-ferma false 1097" "4j-zambeletti-ferma-tonda true 1097" "1g-semaforo false 930"; do
+  set -- $v
+  PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=25 \
+    shot_retry "$1" "--ez round $2 --ei detail 1 --ei style 0 --ez demo true --ef trip 1500 --ef stop $3" || ok=1
+done
+# Un paese: strade strette, niente isolati regolari.
+for v in "7a-paese false 7" "7b-paese-tonda true 1"; do
+  set -- $v
+  POSTO="9.8700 45.3995" PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a" PAUSA=25 \
+    shot_retry "$1" "--ez round $2 --ei detail 1 --ei style $3 --ez demo true --ef trip 800 --ef stop 500" || ok=1
+done
+stile_e_uscita || ok=1
+attesa_strade || ok=1
 APERTA=1 shot_retry 5-menu "--ez round false --ez menu true $A" && licenze && indietro_e_tema || ok=1
 # Le prove del permesso stanno qui e non all'inizio: appena acceso, l'emulatore è così carico che la prima mappa può
 # metterci 10 secondi e Android chiude l'app mentre la domanda è aperta.

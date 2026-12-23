@@ -393,10 +393,13 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Le frecce mandate alla mappa, e dov'era l'auto quando sono state scelte. */
     private var arrowsNear = emptyList<OneWayArrow>()
     private var arrowsFrom = LL(0.0, 0.0)
+    /** Per ognuna: la linea del percorso la copre. */
+    private var arrowsUnder = emptyList<Boolean>()
+    private var arrowsRoute = false
 
     /**
      * Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura, e quando una si
-     * avvicina a una scritta o se ne allontana.
+     * avvicina a una scritta, alla linea del percorso o a un suo semaforo, o se ne allontana.
      */
     private fun drawArrows(dt: Double) {
         if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options || zoom < MapStyle.ARROW_MIN_ZOOM) return
@@ -405,11 +408,20 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val car = LL(lat, lon)
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
-        val redraw = abs(zoom - arrowsZoom) >= 0.15 || Geo.distance(lat, lon, arrowsFrom.lat, arrowsFrom.lon) > 60 * scale
+        val redraw = abs(zoom - arrowsZoom) >= 0.15 || Geo.distance(lat, lon, arrowsFrom.lat, arrowsFrom.lon) > 60 * scale ||
+            arrowsRoute != route.isNotEmpty()
         // Alla mappa vanno solo le frecce vicine allo schermo, con un margine per la strada fino al prossimo ridisegno.
-        if (redraw) arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
+        if (redraw) {
+            arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
+            val lines = route.map { it.points }
+            arrowsUnder = arrowsNear.map { OneWayArrows.covered(it, lines, scale, RoadWidths.route.at(zoom) / 2) }
+            arrowsRoute = route.isNotEmpty()
+        }
         val areas = hud.areasFromCar(w, h)
-        val seen = arrowFade.step(arrowsNear.map { it.at }, arrowsNear.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
+        val lights = routeLights.zip(routeLightsSeen).filter { it.second > 0 }.map { TrafficLights.box(it.first, car, heading, scale) }
+        val seen = arrowFade.step(arrowsNear.map { it.at }, arrowsNear.zip(arrowsUnder).map { (a, under) ->
+            if (under) 0.0 else OneWayArrows.visibility(a, car, heading, scale, areas, lights)
+        }, dt)
         if (!redraw && seen == arrowsSeen) return
         if (redraw) {
             arrowsZoom = zoom

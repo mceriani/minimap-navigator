@@ -62,6 +62,7 @@ class RoadShapes(lat: Double) {
         val mpd = Geo.metersPerDp(zoom, center.lat)
         finest = mpd * 0.7
         val lines = ArrayList<Line>()
+        val passages = ArrayList<Shape>()
         for (r in roads) {
             if (r.size == RoadWidths.SERVICE && !seen(r)) continue
             val pts = r.points.map(::toXY)
@@ -72,7 +73,18 @@ class RoadShapes(lat: Double) {
                 big && r.half -> RoadWidths.half(zoom)
                 else -> 1.0
             }
-            lines.add(Line(pts, r.size, RoadWidths.of(r.size).at(zoom) * factor * mpd / 2, r.half, r.tunnel, bridge = r.bridge))
+            val half = RoadWidths.of(r.size).at(zoom) * factor * mpd / 2
+            // Un passaggio sotto le case lungo quanto è larga la stradina, o poco più, non si capisce che è un passaggio: resterebbero due
+            // punte tonde in mezzo a un parcheggio. Si chiude con due rettangoli, il bordo e sopra la stradina.
+            val short = r.tunnel && r.size == RoadWidths.SERVICE && (1 until pts.size).sumOf { dist(pts[it - 1], pts[it]) } < half * 3
+            if (short && dist(pts.first(), pts.last()) > 0.1) {
+                val a = pts.first(); val b = pts.last(); val d = toward(a, b)
+                fun closed(wide: Double, tint: Double) = Shape(listOf(a to 1, b to 1, b to -1, a to -1).map { (p, side) ->
+                    toLL(P(p.x - d.y * wide * side, p.y + d.x * wide * side)) }, RoadWidths.SERVICE, tint)
+                passages.add(closed(half + RoadWidths.edge(zoom) * RoadWidths.SERVICE_EDGE / 2 * mpd, 0.0))
+                passages.add(closed(half, 1.0))
+            }
+            lines.add(Line(pts, r.size, half, r.half, r.tunnel && !short, bridge = r.bridge))
         }
         val riddenHalf = RoadWidths.ridden.at(zoom) * mpd / 2
         val ours = ridden.map { Line(it.points.map(::toXY), it.size, riddenHalf, oneWay = false, ridden = true) }
@@ -81,7 +93,7 @@ class RoadShapes(lat: Double) {
         val drawn = open.filter { it.size >= RoadWidths.STREET }
         val (rings, islands, circles) = rings(drawn, greens, zoom, mpd, track)
         val joints = joints(drawn, ours, zoom, mpd, circles, track)
-        return Shapes(rings, islands, joints, crumbs(open + ours, c, zoom, mpd, crumbsM), rails(drawn, joints, zoom, mpd))
+        return Shapes(rings, islands, joints, passages + crumbs(open + ours, c, zoom, mpd, crumbsM), rails(drawn, joints, zoom, mpd))
     }
 
     // --- Ponti ---

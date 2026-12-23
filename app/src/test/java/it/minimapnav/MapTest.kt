@@ -98,6 +98,11 @@ class MapTest {
             val green = MapStyle.Option.GREEN in opts && d != MapStyle.Detail.MIN
             for (i in listOf("verde", "verde-unito", "parchi")) assertEquals(green, ids.contains(i))
             assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("via-ponte"))
+            // I sottopassi stanno sotto a tutte le strade all'aperto: quella che ci passa sopra resta intera. E non si disegnano due volte.
+            assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("gallerie") && ids.contains("gallerie-bordo"))
+            if (ids.contains("gallerie")) assertTrue(ids.indexOf("gallerie-bordo") < ids.indexOf("gallerie") && ids.indexOf("gallerie") < ids.indexOf("servizio-bordo"))
+            for (i in listOf("via", "via-bordo", "principale", "principale-doppia", "veloce"))
+                assertEquals(i, MapStyle.Option.BRIDGES in opts, layer(i).getJSONArray("filter").toString().contains("tunnel"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
             // Le scritte hanno bisogno dei caratteri (glyphs).
@@ -738,6 +743,42 @@ class MapTest {
         val far = listOf(100.0, 300.0, 900.0).map { d -> OneWayArrow(Geo.move(car.lat, car.lon, 1.0, d).let { LL(it.first, it.second) }, 0.0, 100.0) }
         assertEquals("alla mappa solo quelle vicine", far.take(2), OneWayArrows.near(far, car, 400.0))
         assertEquals("senza scritte si vedono tutte", 1.0, OneWayArrows.visibility(OneWayArrow(car, 0.0, 100.0), car, 0.0, 1.0, emptyList()), 0.0)
+    }
+
+    /** Una freccia coperta in parte dalla linea del percorso, o da un suo semaforo, si spegne: ne resterebbe una scheggia. Accanto resta intera. */
+    @Test
+    fun arrowsGiveWayToTheRouteAndItsLights() {
+        val car = LL(45.48, 9.2)
+        fun at(east: Double, north: Double) = Geo.move(car.lat, car.lon, 0.0, north).let { Geo.move(it.first, it.second, Math.PI / 2, east) }.let { LL(it.first, it.second) }
+        val route = listOf(listOf(at(0.0, 0.0), at(0.0, 50.0)), listOf(at(0.0, 50.0), at(0.0, 200.0)))
+        fun under(east: Double, dir: Double, north: Double = 100.0) = OneWayArrows.covered(OneWayArrow(at(east, north), dir, 100.0), route, 1.0, 7.5)
+        for (side in listOf(1.0, -1.0)) {
+            assertTrue("sotto la linea", under(0.0, 0.0) && under(8.0 * side, 0.0))
+            assertTrue("spunta di lato", under(12.0 * side, 0.0))
+            assertTrue("accanto", !under(14.0 * side, 0.0))
+            assertTrue("di traverso la punta tocca la linea", under(14.0 * side, Math.PI / 2))
+            assertTrue("di traverso ma lontana", !under(18.0 * side, Math.PI / 2))
+        }
+        assertTrue("oltre la fine della linea", !under(0.0, 0.0, north = 230.0))
+        assertTrue("senza percorso", !OneWayArrows.covered(OneWayArrow(at(0.0, 100.0), 0.0, 100.0), emptyList(), 1.0, 7.5))
+
+        fun seen(east: Double, heading: Double = 0.0) = OneWayArrows.visibility(OneWayArrow(at(east, 100.0), 0.0, 100.0), car, heading, 1.0, emptyList(),
+            listOf(TrafficLights.box(LightIcon(at(19.0, 100.0), true), car, heading, 1.0)))
+        assertEquals("sotto il semaforo", 0.0, seen(19.0), 0.0)
+        assertEquals("tagliata a metà", 0.0, seen(29.0), 0.0)
+        assertEquals("accanto resta intera", 1.0, seen(33.0), 0.0)
+        assertEquals("la mappa girata", 0.0, seen(19.0, 2.0), 0.0)
+    }
+
+    /** Un passaggio sotto le case più corto della larghezza di una stradina si chiude, uno lungo resta un'interruzione. */
+    @Test
+    fun shortPassagesAreClosed() {
+        fun lane(from: Double, to: Double, tunnel: Boolean = false) = DrawnRoad(listOf(at(from, 0.0), at(to, 0.0)), RoadWidths.SERVICE, half = false, ramp = false, tunnel = tunnel, private = false)
+        fun closed(m: Double) = RoadShapes(45.5).build(listOf(lane(-40.0, 0.0), lane(0.0, m, tunnel = true), lane(m, 60.0)), emptyList(), at(0.0, 0.0), 16.5, 200.0, 100.0,
+            emptyList(), emptyList()).crumbs.filter { it.size == RoadWidths.SERVICE && it.tint == 1.0 && it.points.size == 4 }
+        assertEquals(1, closed(4.0).size)
+        assertEquals(1, closed(7.0).size)
+        assertEquals(0, closed(20.0).size)
     }
 
     /** Una freccia che sfiora una scritta si spegne una volta e torna solo dopo due secondi lontano: non lampeggia. */

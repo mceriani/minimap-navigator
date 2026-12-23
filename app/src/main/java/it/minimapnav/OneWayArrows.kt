@@ -60,21 +60,46 @@ object OneWayArrows {
     /**
      * Quanto si vede la freccia, da 0 a 1 a passi di un decimo. Si spegne poco a poco mentre si avvicina a una scritta: tagliata a
      * metà dal riquadro disturberebbe la lettura. [areas]: riquadri delle scritte rispetto
-     * all'auto, in dp, sinistra, alto, destra, basso. [heading]: direzione verso l'alto dello schermo, in radianti.
+     * all'auto, in dp, sinistra, alto, destra, basso. [heading]: direzione verso l'alto dello schermo, in radianti. [lights]: i riquadri dei
+     * semafori sul percorso, che la coprono: accanto può restare intera, sotto no.
      */
-    fun visibility(a: OneWayArrow, car: LL, heading: Double, metersPerDp: Double, areas: List<FloatArray>): Double {
-        if (areas.isEmpty()) return 1.0
+    fun visibility(a: OneWayArrow, car: LL, heading: Double, metersPerDp: Double, areas: List<FloatArray>, lights: List<FloatArray> = emptyList()): Double {
+        if (areas.isEmpty() && lights.isEmpty()) return 1.0
         val (x, y) = LabelFade.onScreen(a.at, car, heading, metersPerDp)
         val dx = sin(a.bearing - heading) * ARROW_DP / 2
         val dy = -cos(a.bearing - heading) * ARROW_DP / 2
-        val nearest = areas.minOf { r ->
+        fun gap(boxes: List<FloatArray>) = boxes.minOf { r ->
             (-1..1).minOf { k ->
                 val px = x + dx * k
                 val py = y + dy * k
                 hypot(maxOf(r[0] - px, px - r[2], 0.0), maxOf(r[1] - py, py - r[3], 0.0))
             }
         } - HALF_WIDTH * ARROW_DP
-        return LabelFade.near(nearest)
+        if (lights.isNotEmpty() && gap(lights) < CLEAR_DP) return 0.0
+        return if (areas.isEmpty()) 1.0 else LabelFade.near(gap(areas))
+    }
+
+    /** Spazio libero tra una freccia e la linea del percorso o un semaforo, in dp: con meno la freccia si spegne. */
+    private const val CLEAR_DP = 1.5
+
+    /** Vero se la linea del percorso, larga [halfDp] per lato, copre la freccia anche solo in parte: ne resterebbe una scheggia. */
+    fun covered(a: OneWayArrow, route: List<List<LL>>, metersPerDp: Double, halfDp: Double): Boolean {
+        val reach = (halfDp + CLEAR_DP) * metersPerDp
+        val kx = M_PER_DEG * cos(Math.toRadians(a.at.lat))
+        fun away(p: LL, from: LL, to: LL): Double {
+            val ax = (from.lon - p.lon) * kx; val ay = (from.lat - p.lat) * M_PER_DEG
+            val dx = (to.lon - from.lon) * kx; val dy = (to.lat - from.lat) * M_PER_DEG
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else (-(ax * dx + ay * dy) / len2).coerceIn(0.0, 1.0)
+            return hypot(ax + dx * t, ay + dy * t)
+        }
+        val shape by lazy { outline(a, metersPerDp).orEmpty() }
+        return route.any { l ->
+            (1 until l.size).any { i ->
+                val d = away(a.at, l[i - 1], l[i])
+                d < reach || d < reach + ARROW_DP / 2 * metersPerDp && shape.any { away(it, l[i - 1], l[i]) < reach }
+            }
+        }
     }
 
     /** Le frecce entro [meters] dall'auto. */

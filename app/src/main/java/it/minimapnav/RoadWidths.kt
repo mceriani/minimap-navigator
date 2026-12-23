@@ -43,6 +43,9 @@ object RoadWidths {
     /** Il bordo, contando tutti e due i lati: un quarto della via per lato. */
     fun edge(zoom: Double): Double = street.at(zoom) / 2
 
+    /** Le stradine hanno un bordo più sottile. */
+    const val SERVICE_EDGE = 0.45
+
     const val RAMP = 0.78
 
     /** Carreggiata a senso unico di una strada grande: più stretta, le due metà insieme fanno la strada intera. */

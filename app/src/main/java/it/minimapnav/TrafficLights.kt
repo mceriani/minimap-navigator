@@ -117,6 +117,12 @@ class TrafficLights(private val data: ByteArray) {
         private const val HALF_W = 8.0
         private const val HALF_H = 17.5
 
+        /** Il riquadro di un semaforo sul percorso rispetto all'auto, in dp: sinistra, alto, destra, basso. */
+        fun box(l: LightIcon, car: LL, heading: Double, metersPerDp: Double): FloatArray =
+            LabelFade.onScreen(l.at, car, heading, metersPerDp).let { (x, y) ->
+                floatArrayOf((x - HALF_W).toFloat(), (y - HALF_H).toFloat(), (x + HALF_W).toFloat(), (y + HALF_H).toFloat())
+            }
+
         /**
          * Quanto si vede un semaforo sul percorso, da 0 a 1: vicino a una scritta, o al bordo della mappa rotonda, si spegne prima di
          * toccarlo. [areas]: i riquadri delle scritte; [border]: centro e raggio del cerchio. Tutto rispetto all'auto, in dp.

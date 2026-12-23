@@ -17,8 +17,13 @@ adb shell cmd overlay list | grep -iE "cutout|navbar" || true
 adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
 # Appena acceso l'emulatore può restare qualche minuto senza rete: senza strade ogni prova fallirebbe.
-for t in $(seq 1 60); do
-  adb shell dumpsys connectivity | grep -q "VALIDATED" && break
+# A volte non arriva affatto: spengo e riaccendo il Wi-Fi e i dati. ("VALIDATED" da solo compare anche senza rete.)
+rete() { adb shell dumpsys connectivity | grep -q "Active default network: [0-9]"; }
+for t in $(seq 1 100); do
+  rete && break
+  if [ "$t" = 30 ] || [ "$t" = 65 ]; then
+    for c in disable enable; do adb shell svc wifi $c; adb shell svc data $c; sleep 3; done
+  fi
   sleep 3
 done
 
@@ -68,6 +73,8 @@ shot() {
   if [ -n "${WAIT_FOR:-}" ]; then
     for t in $(seq 1 "${WAIT:-60}"); do
       adb logcat -d | grep -q "$WAIT_FOR" && break
+      # Dopo due minuti senza nemmeno una strada l'attesa non serve più.
+      if [ "$t" = 45 ] && ! adb logcat -d | grep -q "strade visibili"; then break; fi
       sleep 1
     done
     sleep "${PAUSA:-2}"
@@ -132,11 +139,18 @@ shot() {
   return 0
 }
 
+# Quante scene di fila sono finite senza nessuna strada sulla mappa.
+senza_strade=0
 # Se il sistema dell'emulatore si blocca da solo (succede, non dipende dall'app), aspetto che riparta e riprovo una volta.
 shot_retry() {
   # SOLO: solo le schermate con questi nomi (espressione regolare), per rifarne una senza tutto il giro.
   if [ -n "${SOLO:-}" ] && ! echo "$1" | grep -qE "^($SOLO)$"; then return 0; fi
-  shot "$@" && return 0
+  shot "$@" && { senza_strade=0; return 0; }
+  if grep -q "strade visibili" "schermate/$1-logcat.txt" 2>/dev/null; then senza_strade=0; else senza_strade=$((senza_strade + 1)); fi
+  if [ "$senza_strade" -ge 2 ]; then
+    echo "ERRORE GRAVE: due scene di fila senza strade, mi fermo a $1"
+    exit 1
+  fi
   if grep -q "WATCHDOG KILLING" "schermate/$1-logcat.txt"; then
     echo "Il sistema dell'emulatore si è bloccato durante $1: aspetto che riparta e riprovo"
     adb wait-for-device
@@ -159,6 +173,12 @@ shot_retry() {
 adb shell am start -n $APP/.MainActivity
 gps_walk
 sleep 25
+# Senza rete non compare nessuna strada, e ogni scena aspetterebbe minuti per niente: meglio fermarsi subito.
+if ! rete && ! adb logcat -d | grep -q "Mbgl-ConnectivityReceiver: connected - true"; then
+  adb shell dumpsys connectivity | head -40
+  echo "ERRORE GRAVE: l'emulatore non ha la rete, mi fermo prima delle scene (non dipende dall'app: basta rilanciare)"
+  exit 1
+fi
 
 ok=0
 

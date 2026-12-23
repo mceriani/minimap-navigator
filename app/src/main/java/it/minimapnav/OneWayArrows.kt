@@ -12,7 +12,7 @@ import kotlin.math.sin
 class OneWayArrow(val at: LL, val bearing: Double, val blockM: Double, val cls: String = "")
 
 /**
- * Come si spengono e si riaccendono le frecce accanto alle scritte. Si spengono subito, ma tornano solo dopo un secondo passato
+ * Come si spengono e si riaccendono le frecce accanto alle scritte. Si spengono subito, ma tornano solo dopo due secondi passati
  * lontano da tutte le scritte: quando l'auto gira o cambia lo zoom, una freccia che sfiora un riquadro lampeggerebbe.
  */
 class ArrowFade {

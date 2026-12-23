@@ -33,13 +33,15 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     private val known = File(dir, "indirizzo.txt")
     @Volatile private var address: String? = null
     private var noAddressUntil = Long.MIN_VALUE
+    /** Quante volte di fila il server ha risposto con un errore, e fino a quando lasciarlo in pace. */
+    private var refusals = 0
+    @Volatile private var pausedUntil = Long.MIN_VALUE
 
     init {
         disk.execute {
             // Vale subito l'indirizzo dell'ultima volta. Se intanto i dati sono cambiati, quello nuovo serve dal prossimo avvio: così
             // riquadri vicini sono sempre della stessa data e le strade si agganciano.
             address = try { if (known.exists()) known.readText() else null } catch (e: IOException) { null }
-            address?.let { a -> dir.listFiles { f -> f.isDirectory && f != folder(a) }?.forEach { it.deleteRecursively() } }
             if (address != null) network.execute { askAddress()?.let { if (it != address) save(known, it.toByteArray()) } }
         }
     }
@@ -52,11 +54,11 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         for (t in tiles) {
             if (t in loaded || (retryAt[t] ?: Long.MIN_VALUE) > now || !asked.add(t)) continue
             disk.execute {
-                val tile = address?.let { fromDisk(t, it) }
+                val tile = address?.let { fromDisk(t, file(t, it)) }
                 if (tile != null) arrived(t, tile) else network.execute {
                     // Nel frattempo l'auto può essere andata altrove.
                     if (t !in wanted) asked.remove(t)
-                    else arrived(t, try { fromNetwork(t) } catch (e: Exception) { null })
+                    else arrived(t, try { fromNetwork(t) } catch (e: Exception) { fromOldData(t) })
                 }
             }
         }
@@ -81,22 +83,44 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** L'indirizzo contiene la data dei dati: a dati nuovi la cartella cambia. */
     private fun folder(address: String) = File(dir, address.hashCode().toUInt().toString(16))
 
-    private fun file(t: TileId, address: String) = File(folder(address), "${t.first}-${t.second}.pbf")
+    private fun name(t: TileId) = "${t.first}-${t.second}.pbf"
 
-    private fun fromDisk(t: TileId, address: String): RoadTile? {
-        val file = file(t, address)
+    private fun file(t: TileId, address: String) = File(folder(address), name(t))
+
+    private fun fromDisk(t: TileId, file: File): RoadTile? {
         if (!file.exists()) return null
         return try { read(file.readBytes(), t) } catch (e: Exception) { file.delete(); null }
     }
 
     private fun fromNetwork(t: TileId): RoadTile {
+        if (now() < pausedUntil) throw IOException("il server ha chiesto una pausa")
         val a = address ?: firstAddress()
         val (code, body) = fetch(a.replace("{z}", "14").replace("{x}", "${t.first}").replace("{y}", "${t.second}"))
         // I dati di questa data non ci sono più: alla prossima richiesta si chiede l'indirizzo nuovo.
         if (code == 404) address = null
+        answered(code)
         if (code != 200 && code != 204) throw IOException("HTTP $code")
-        return read(body, t).also { save(file(t, a), body) }
+        return read(body, t).also {
+            save(file(t, a), body)
+            others(a).forEach { it.deleteRecursively() }
+        }
     }
+
+    /** A ogni errore del server l'attesa raddoppia, fino a un minuto: OpenFreeMap è gratuito e non va martellato. */
+    @Synchronized
+    private fun answered(code: Int) {
+        if (code != 429 && code < 500) { refusals = 0; return }
+        if (now() < pausedUntil) return
+        pausedUntil = now() + minOf(RETRY_MS shl refusals, MAX_PAUSE_MS)
+        if (refusals < 10) refusals++
+    }
+
+    /** Dati nuovi ma niente rete: meglio il riquadro di prima che nessuno. Quelli vecchi si buttano quando arriva il primo nuovo. */
+    private fun fromOldData(t: TileId): RoadTile? =
+        address?.let { others(it) }.orEmpty().firstNotNullOfOrNull { fromDisk(t, File(it, name(t))) }
+
+    /** Le cartelle dei riquadri di altre date. */
+    private fun others(address: String): List<File> = dir.listFiles { f -> f.isDirectory && f != folder(address) }.orEmpty().toList()
 
     private fun read(body: ByteArray, t: TileId) = if (body.isEmpty()) RoadTile.EMPTY else RoadTile.read(body, t.first, t.second)
 
@@ -104,7 +128,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     @Synchronized
     private fun firstAddress(): String {
         address?.let { return it }
-        if (now() < noAddressUntil) throw IOException("indirizzo dei riquadri non disponibile")
+        if (now() < maxOf(noAddressUntil, pausedUntil)) throw IOException("indirizzo dei riquadri non disponibile")
         val a = askAddress()
         if (a == null) {
             noAddressUntil = now() + RETRY_MS
@@ -118,6 +142,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** Dove stanno i riquadri: lo dice OpenFreeMap, e cambia a ogni aggiornamento dei dati. */
     private fun askAddress(): String? = try {
         val (code, body) = fetch(sourceUrl)
+        answered(code)
         if (code == 200) JSONObject(String(RoadTile.unzip(body))).getJSONArray("tiles").getString(0) else null
     } catch (e: Exception) { null }
 
@@ -140,6 +165,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
 
     companion object {
         private const val RETRY_MS = 5_000L
+        private const val MAX_PAUSE_MS = 60_000L
         /** Quanti riquadri tenere in memoria prima di lasciare andare quelli lontani, e quanti file (circa 200 KB l'uno in città). */
         private const val KEEP = 40
         private const val MAX_FILES = 400

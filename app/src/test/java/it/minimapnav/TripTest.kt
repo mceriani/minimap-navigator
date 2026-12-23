@@ -514,12 +514,30 @@ class TripTest {
         waitFor { first.ready(listOf(9 to 9)) && File(dir, "indirizzo.txt").readText().startsWith("dati-2") }
         assertTrue("dati-1/14/9/9" in asked)
         first.close()
+        // Se i dati sono nuovi ma la rete non c'è, quelli di prima servono ancora.
+        val offline = NearTiles(dir, "mappa") { throw java.io.IOException("senza rete") }
+        offline.want(listOf(a))
+        waitFor { offline.get(listOf(a)).isNotEmpty() }
+        offline.close()
         val second = NearTiles(dir, "mappa", newer)
         second.want(listOf(a))
         waitFor { second.ready(listOf(a)) }
         assertTrue("dati-2/14/1/2" in asked)
         assertEquals(1, dir.listFiles()!!.count { it.isDirectory })
         second.close()
+        // Un server che rifiuta non viene richiamato per ogni riquadro in coda.
+        val refused = java.util.concurrent.atomic.AtomicInteger()
+        val busy = NearTiles(dir, "mappa") { url ->
+            if (url == "mappa") throw java.io.IOException("senza rete")
+            refused.incrementAndGet()
+            429 to ByteArray(0)
+        }
+        val many = (20 until 60).map { it to it }
+        busy.want(many)
+        waitFor { refused.get() > 0 }
+        Thread.sleep(100)
+        assertTrue("richieste ${refused.get()}", refused.get() <= 3)
+        busy.close()
         dir.deleteRecursively()
     }
 

@@ -104,6 +104,16 @@ class TrafficLights(private val data: ByteArray) {
             return out
         }
 
+        /** Come [along] per un percorso lungo: [near] dà i semafori entro una distanza da un punto. */
+        fun onLongRoute(path: List<LL>, near: (LL, Double) -> List<LL>): List<Double> {
+            val found = HashSet<LL>()
+            for ((p, _) in DemoRoute.steps(path, LOOK_EVERY_M)) found.addAll(near(p, LOOK_EVERY_M))
+            path.lastOrNull()?.let { found.addAll(near(it, LOOK_EVERY_M)) }
+            return along(path, found.toList())
+        }
+
+        private const val LOOK_EVERY_M = 1000.0
+
         /**
          * "Gira al secondo semaforo": quale semaforo è quello della manovra a [turnM] metri, contando da quello davanti
          * all'auto che è a [done]. 0 se la manovra non è a un semaforo.

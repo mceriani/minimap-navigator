@@ -1,0 +1,107 @@
+package it.minimapnav
+
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * Le frasi con i nomi delle vie. Non si possono registrare tutte prima, quindi si creano in rete appena si sa il percorso e restano sul
+ * telefono: la strada di tutti i giorni si paga una volta sola. Se manca la rete non succede niente, si dice la frase senza nome.
+ *
+ * [make] chiede il suono al servizio e lancia IOException se non ci riesce. [voice] entra nel nome dei file: cambiando voce quelli
+ * vecchi non si usano più.
+ */
+class VoiceNames(
+    private val dir: File,
+    private val voice: String,
+    private val make: (String) -> ByteArray,
+    private val clock: () -> Long,
+    /** Caratteri già chiesti questo mese, e come ricordarne altri: oltre [MONTH_CHARS] ci si ferma, perché poi si paga. */
+    private val spent: () -> Int,
+    private val spend: (Int) -> Unit,
+) {
+    private val lock = Object()
+    private var wanted: List<Words> = emptyList()
+    private var retryAt = 0L
+    private var failures = 0
+    private var closed = false
+    private val maker = Thread({ while (true) fetch(take() ?: break) }, "voce-nomi").apply { isDaemon = true; start() }
+
+    /** Il file con il suono di [w] con il nome, se c'è già. */
+    fun find(w: Words): File? = if (w.full == w.plain) null else file(w).takeIf { it.length() > 0 }
+
+    /** Le frasi che serviranno, dalla più vicina. Sostituisce la lista di prima: dopo un ricalcolo quelle vecchie non servono. */
+    fun prepare(words: List<Words>): Unit = synchronized(lock) {
+        wanted = words.filter { it.full != it.plain }.distinct()
+        lock.notifyAll()
+    }
+
+    /** È tornata la rete: riprova subito invece di aspettare. */
+    fun retry(): Unit = synchronized(lock) {
+        retryAt = 0
+        failures = 0
+        lock.notifyAll()
+    }
+
+    fun close(): Unit = synchronized(lock) {
+        closed = true
+        lock.notifyAll()
+    }
+
+    private fun file(w: Words): File {
+        val id = MessageDigest.getInstance("SHA-1").digest("$voice|${w.full}".toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(dir, "$id.ogg")
+    }
+
+    private fun take(): Words? = synchronized(lock) {
+        while (!closed) {
+            val wait = retryAt - clock()
+            val w = if (wait > 0) null else wanted.firstOrNull { find(it) == null && spent() + it.full.length <= MONTH_CHARS }
+            if (w != null) return w
+            if (wait > 0) lock.wait(wait) else lock.wait()
+        }
+        null
+    }
+
+    private fun fetch(w: Words) {
+        try {
+            // Si contano prima di chiedere: se la risposta si perde per strada, il servizio li ha contati lo stesso.
+            spend(w.full.length)
+            val sound = make(w.full)
+            if (sound.isEmpty()) throw IOException("Risposta vuota")
+            dir.mkdirs()
+            // Prima con un altro nome: un file scritto a metà non deve sembrare pronto.
+            val part = File(dir, "nuovo.parte")
+            part.writeBytes(sound)
+            if (!part.renameTo(file(w))) throw IOException("Non posso salvare la frase")
+            synchronized(lock) { failures = 0 }
+            tidy()
+        } catch (e: IOException) {
+            synchronized(lock) {
+                // Una chiave sbagliata non si aggiusta da sola: si riprova sempre più di rado, fino a un quarto d'ora.
+                retryAt = clock() + minOf(RETRY_MS shl minOf(failures, 5), RETRY_MAX_MS)
+                failures++
+            }
+        }
+    }
+
+    /** Oltre il limite si buttano le frasi più vecchie. */
+    private fun tidy() {
+        val all = dir.listFiles { f -> f.name.endsWith(".ogg") } ?: return
+        var size = all.sumOf { it.length() }
+        if (size <= MAX_BYTES) return
+        for (f in all.sortedBy { it.lastModified() }) {
+            size -= f.length()
+            f.delete()
+            if (size <= MAX_BYTES * 3 / 4) return
+        }
+    }
+
+    companion object {
+        /** Il servizio ne regala un milione al mese: un margine per le frasi create altrove. */
+        const val MONTH_CHARS = 800_000
+        private const val RETRY_MS = 30_000L
+        private const val RETRY_MAX_MS = 900_000L
+        private const val MAX_BYTES = 80_000_000L
+    }
+}

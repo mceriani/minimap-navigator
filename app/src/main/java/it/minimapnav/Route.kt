@@ -1,0 +1,277 @@
+package it.minimapnav
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
+
+/** Un incrocio attraversato dal percorso, e com'è la strada da lì al prossimo. */
+class Crossing(
+    /** Metri dall'inizio del percorso e punto corrispondente della linea. */
+    val m: Double, val index: Int,
+    /** In quante strade si può entrare da qui, compresa quella del percorso. */
+    val ways: Int,
+    val motorway: Boolean, val tunnel: Boolean, val toll: Boolean,
+    /** Secondi per arrivare al prossimo incrocio. */
+    val seconds: Double,
+    /** Sigla o nome della strada. */
+    val road: String = "",
+)
+
+/**
+ * Un percorso calcolato: la linea, gli incroci e le manovre. Le distanze sono metri lungo la linea, dall'inizio.
+ * [number] distingue un percorso da quello ricalcolato dopo.
+ */
+class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>, val plan: List<Maneuver>) {
+    /** Metri dall'inizio di ogni punto. */
+    val along: DoubleArray = along(points)
+    val length = along.last()
+    val seconds = crossings.sumOf { it.seconds }
+    val hasTolls = crossings.any { it.toll }
+
+    /** Le gallerie, in metri. Quelle separate da pochi metri all'aperto valgono come una: lì il GPS non fa in tempo a tornare. */
+    val tunnels: List<ClosedFloatingPointRange<Double>> = run {
+        val out = ArrayList<ClosedFloatingPointRange<Double>>()
+        for ((i, c) in crossings.withIndex()) {
+            if (!c.tunnel) continue
+            val end = crossings.getOrNull(i + 1)?.m ?: length
+            val last = out.lastOrNull()
+            if (last != null && c.m - last.endInclusive < TUNNEL_GAP_M) out[out.size - 1] = last.start..end else out.add(c.m..end)
+        }
+        out
+    }
+
+    /** Secondi che mancano all'arrivo da [m] metri. */
+    fun timeLeft(m: Double): Double {
+        val i = crossingAt(m)
+        val c = crossings.getOrNull(i) ?: return 0.0
+        val end = crossings.getOrNull(i + 1)?.m ?: length
+        val part = if (end > c.m) ((end - m) / (end - c.m)).coerceIn(0.0, 1.0) else 0.0
+        return c.seconds * part + crossings.subList(i + 1, crossings.size).sumOf { it.seconds }
+    }
+
+    /** L'ultimo incrocio prima di [m] metri. */
+    fun crossingAt(m: Double): Int {
+        var a = 0
+        var b = crossings.size - 1
+        while (a < b) {
+            val mid = (a + b + 1) / 2
+            if (crossings[mid].m <= m) a = mid else b = mid - 1
+        }
+        return a
+    }
+
+    /** Autostrada o strada che si percorre veloce, come le superstrade, dopo l'incrocio [i]. */
+    fun fastAfter(i: Int): Boolean {
+        val c = crossings.getOrNull(i) ?: return false
+        if (c.motorway) return true
+        // Un pezzo di pochi metri ha dentro il tempo dell'incrocio: guardo la velocità su almeno 200 m.
+        var j = i
+        var s = 0.0
+        while (j < crossings.size && (crossings.getOrNull(j)?.m ?: length) - c.m < FAST_OVER_M) s += crossings[j++].seconds
+        val end = crossings.getOrNull(j)?.m ?: length
+        return s > 0 && (end - c.m) / s > FAST_MS
+    }
+
+    /** Il punto a [m] metri e la direzione della linea lì, in radianti. */
+    fun at(m: Double): Pair<LL, Double> {
+        val i = segmentAt(m)
+        val a = points[i]
+        val b = points[i + 1]
+        val seg = along[i + 1] - along[i]
+        val t = if (seg > 0) ((m - along[i]) / seg).coerceIn(0.0, 1.0) else 0.0
+        return LL(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t) to Geo.bearing(a.lat, a.lon, b.lat, b.lon)
+    }
+
+    /** Il tratto della linea che contiene [m] metri. */
+    fun segmentAt(m: Double): Int {
+        var a = 0
+        var b = points.size - 2
+        while (a < b) {
+            val mid = (a + b + 1) / 2
+            if (along[mid] <= m) a = mid else b = mid - 1
+        }
+        return a
+    }
+
+    companion object {
+        private val EUROPE = Regex("E\\s?\\d+")
+        private val RAMPS = setOf(Turn.EXIT_LEFT, Turn.EXIT_RIGHT, Turn.FORK_LEFT, Turn.FORK_RIGHT)
+        private const val TUNNEL_GAP_M = 200.0
+        private const val FAST_OVER_M = 200.0
+        private const val FAST_MS = 75 / 3.6
+        /** Quanto prima e dopo una rotonda si guarda la direzione delle strade: attaccato all'anello curvano. */
+        private const val RING_LOOK_M = 25.0
+
+        private fun along(p: List<LL>) = DoubleArray(p.size).also { a ->
+            for (i in 1 until p.size) a[i] = a[i - 1] + Geo.distance(p[i - 1].lat, p[i - 1].lon, p[i].lat, p[i].lon)
+        }
+
+        /** Legge la risposta di Valhalla in formato OSRM. Null se non c'è un percorso. */
+        fun parse(json: String, number: Int): Route? {
+            val r = JSONObject(json).optJSONArray("routes")?.optJSONObject(0) ?: return null
+            // I punti doppi non servono e danno tratti senza direzione, ma gli incroci li contano: tengo la corrispondenza.
+            val raw = Polyline.decode(r.getString("geometry"))
+            val place = IntArray(raw.size)
+            val points = ArrayList<LL>()
+            for ((i, p) in raw.withIndex()) {
+                if (points.lastOrNull() != p) points.add(p)
+                place[i] = points.size - 1
+            }
+            if (points.size < 2) return null
+            val along = along(points)
+            val steps = r.getJSONArray("legs").objects().flatMap { it.getJSONArray("steps").objects() }
+            val crossings = ArrayList<Crossing>()
+            for (s in steps) for (c in s.getJSONArray("intersections").objects()) {
+                val i = place[c.getInt("geometry_index").coerceIn(0, raw.size - 1)]
+                val classes = c.optJSONArray("classes")?.strings().orEmpty()
+                crossings.add(Crossing(along[i], i, c.getJSONArray("entry").let { e -> (0 until e.length()).count { k -> e.getBoolean(k) } },
+                    "motorway" in classes, "tunnel" in classes, "toll" in classes, c.optDouble("duration", 0.0), ref(s.optString("ref")).ifEmpty { s.optString("name") }))
+            }
+            // L'ultimo incrocio di ogni indicazione arriva senza la sua durata: è quella che manca al totale dell'indicazione.
+            var k = 0
+            for (s in steps) {
+                val list = s.getJSONArray("intersections").objects()
+                val missing = list.indices.filter { !list[it].has("duration") }
+                val known = list.sumOf { it.optDouble("duration", 0.0) }
+                for (i in missing) crossings[k + i] = crossings[k + i].timed(max(0.0, s.getDouble("duration") - known) / missing.size)
+                k += list.size
+            }
+            val route = Route(number, points, crossings, emptyList())
+            return Route(number, points, crossings, plan(route, steps, number))
+        }
+
+        private fun Crossing.timed(s: Double) = Crossing(m, index, ways, motorway, tunnel, toll, s, road)
+
+        private fun plan(route: Route, steps: List<JSONObject>, number: Int): List<Maneuver> {
+            val out = ArrayList<Maneuver>()
+            var first = 0
+            for ((n, s) in steps.withIndex()) {
+                val list = s.getJSONArray("intersections").objects()
+                val c = route.crossings[first]
+                val end = route.crossings.getOrNull(first + list.size)?.m ?: route.length
+                val man = s.getJSONObject("maneuver")
+                val type = man.getString("type")
+                val turn = turn(type, man.optString("modifier"))
+                if (turn != null) {
+                    val ring = turn == Turn.ROUNDABOUT
+                    // Da una rotonda si esce con l'indicazione dopo: è quella che sa in che strada si va.
+                    val into = if (ring) steps.getOrNull(n + 1)?.takeIf { it.getJSONObject("maneuver").getString("type").startsWith("exit") } ?: s else s
+                    val signs = into.optString("destinations")
+                    // La strada in cui si entra. Il cartello parla anche di quelle più avanti: "SP30, A7: ABBIATEGRASSO" sta sulla SP30.
+                    // Su una rampa invece la sigla del cartello è proprio dove si va, e la rampa di suo spesso non ne ha.
+                    val own = ref(into.optString("ref"))
+                    val ramp = turn in RAMPS || type == "on ramp"
+                    val ref = if (own.isEmpty() || EUROPE.matches(own)) (if (ramp) signRef(signs) else "").ifEmpty { own } else own
+                    val street = into.optString("name").ifEmpty { ref }
+                    val before = if (first > 0) first - 1 else 0
+                    val entry = route.at(max(0.0, c.m - RING_LOOK_M / 2)).second
+                    out.add(Maneuver(
+                        turn, if (turn == Turn.ARRIVE) route.length else c.m, route.points[c.index],
+                        street = street,
+                        exit = if (ring) man.optInt("exit") else 0,
+                        lengthM = if (ring) end - c.m else 0.0,
+                        degrees = if (ring) side(route.at(end + RING_LOOK_M / 2).second, entry) else 0.0,
+                        others = if (ring) others(list, entry) else emptyList(),
+                        ref = ref, toward = toward(signs, ref, street), fast = route.fastAfter(before), key = number * 1000 + out.size + 1))
+                }
+                first += list.size
+            }
+            return out
+        }
+
+        /** Le altre uscite della rotonda. La strada appena lasciata e quella che si prende non contano. */
+        private fun others(list: List<JSONObject>, entry: Double): List<Double> = list.drop(1).flatMap { c ->
+            val e = c.getJSONArray("entry")
+            val b = c.getJSONArray("bearings")
+            (0 until b.length()).filter { e.getBoolean(it) && it != c.optInt("out", -1) }.map { side(Math.toRadians(b.getDouble(it)), entry) }
+        }
+
+        /** Direzione rispetto a come si entra, in gradi: 0 dritto, destra positiva. In rotonda oltre 150 a destra si è già girato a sinistra. */
+        private fun side(bearing: Double, entry: Double) = Math.toDegrees(Geo.angleDiff(bearing, entry)).let { if (it > 150) it - 360 else it }
+
+        /** La manovra da mostrare, o null quando non c'è niente da fare: la strada cambia solo nome, o le corsie si uniscono. */
+        private fun turn(type: String, modifier: String): Turn? = when (type) {
+            "arrive" -> Turn.ARRIVE
+            "roundabout", "rotary" -> Turn.ROUNDABOUT
+            "off ramp" -> if ("left" in modifier) Turn.EXIT_LEFT else Turn.EXIT_RIGHT
+            "fork" -> if ("left" in modifier) Turn.FORK_LEFT else if ("right" in modifier) Turn.FORK_RIGHT else null
+            "turn", "end of road", "on ramp" -> byModifier(modifier)
+            // La strada resta la stessa: la si annuncia solo se gira davvero.
+            "continue" -> byModifier(modifier).takeIf { it != Turn.SLIGHT_LEFT && it != Turn.SLIGHT_RIGHT }
+            else -> null
+        }
+
+        private fun byModifier(modifier: String): Turn? = when (modifier) {
+            "uturn" -> Turn.UTURN_LEFT
+            "sharp left" -> Turn.SHARP_LEFT
+            "left" -> Turn.LEFT
+            "slight left" -> Turn.SLIGHT_LEFT
+            "slight right" -> Turn.SLIGHT_RIGHT
+            "right" -> Turn.RIGHT
+            "sharp right" -> Turn.SHARP_RIGHT
+            else -> null
+        }
+
+        /** Tra le sigle di una strada ("E 62; A7") quella scritta sui cartelli italiani: prima l'autostrada, per ultima l'europea. */
+        fun ref(all: String): String = all.split(";", ",").map { it.trim() }.filter { it.isNotEmpty() }
+            .minByOrNull { if (Regex("(A|RA|T)\\s?\\d.*").matches(it)) 0 else if (EUROPE.matches(it)) 2 else 1 }.orEmpty()
+
+        /** Da "SS617, A1 A21: CREMONA" la prima sigla, cioè la strada che si raggiunge subito. */
+        fun signRef(destinations: String): String = if (":" !in destinations) "" else destinations.substringBefore(":").split(",", ";")
+            .mapNotNull { Regex("(?i)^(?:RA|SS|SR|SP|NSA|A|T)(?:ex)?(?:SS)?\\s?\\d+\\p{L}*").find(it.trim())?.value }.firstOrNull().orEmpty()
+
+        /** Da "A7, A50: GENOVA, Aeroporti" la prima direzione, saltando quelle già dette: "A51 verso A51" non serve. */
+        fun toward(destinations: String, vararg said: String): String = destinations.substringAfter(":").split(",", ";").map { it.trim() }
+            .firstOrNull { d -> said.none { it.isNotEmpty() && it.filterNot(Char::isWhitespace).equals(d.filterNot(Char::isWhitespace), true) } }.orEmpty()
+
+        private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+        private fun JSONArray.strings() = (0 until length()).map { getString(it) }
+    }
+}
+
+/** Linee scritte come testo, sei decimali: è il formato di Valhalla. */
+object Polyline {
+    fun decode(s: String): List<LL> {
+        val out = ArrayList<LL>()
+        var i = 0
+        var lat = 0L
+        var lon = 0L
+        fun next(): Long {
+            var r = 0L
+            var shift = 0
+            while (true) {
+                val b = s[i++].code - 63
+                r = r or ((b and 31).toLong() shl shift)
+                shift += 5
+                if (b < 32) return if (r and 1L != 0L) (r shr 1).inv() else r shr 1
+            }
+        }
+        while (i < s.length) {
+            lat += next()
+            lon += next()
+            out.add(LL(lat / 1e6, lon / 1e6))
+        }
+        return out
+    }
+
+    fun encode(p: List<LL>): String = buildString {
+        var lat = 0L
+        var lon = 0L
+        fun put(d: Long) {
+            var v = if (d < 0) (d shl 1).inv() else d shl 1
+            while (v >= 32) {
+                append(((v and 31L or 32L) + 63).toInt().toChar())
+                v = v shr 5
+            }
+            append((v + 63).toInt().toChar())
+        }
+        for (q in p) {
+            val a = Math.round(q.lat * 1e6)
+            val b = Math.round(q.lon * 1e6)
+            put(a - lat)
+            put(b - lon)
+            lat = a
+            lon = b
+        }
+    }
+}

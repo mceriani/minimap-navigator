@@ -16,6 +16,13 @@ android {
         // Commit da cui è stata compilata l'app, mostrato in piccolo sullo schermo. Chi la firma lavora su una copia dei file, in
         // un altro repository, e il commit giusto lo passa con APP_COMMIT.
         val commit = System.getenv("APP_COMMIT") ?: System.getenv("GITHUB_SHA")
+        // Percorsi e ricerca. Nelle prove si passano gli indirizzi di un motore finto o in locale, per non disturbare i server pubblici: solo
+        // allora si accettano anche indirizzi non protetti.
+        val testRoutes = System.getenv("PROVA_PERCORSI")
+        val testSearch = System.getenv("PROVA_RICERCA")
+        buildConfigField("String", "ROUTES", "\"" + (testRoutes ?: "https://valhalla1.openstreetmap.de/route") + "\"")
+        buildConfigField("String", "SEARCH", "\"" + (testSearch ?: "https://photon.komoot.io/api/") + "\"")
+        manifestPlaceholders["cleartext"] = (testRoutes ?: testSearch ?: "https").startsWith("http://").toString()
         buildConfigField("String", "GIT_SHA", "\"" + (commit?.take(7) ?: "locale") + "\"")
     }
 

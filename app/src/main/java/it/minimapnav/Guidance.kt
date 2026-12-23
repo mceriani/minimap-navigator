@@ -19,6 +19,14 @@ data class Maneuver(
     val others: List<Double> = emptyList(),
     /** L'auto è già dentro la rotonda: [distanceM] arriva all'uscita, ma sullo schermo conta solo quale uscita è. */
     val inside: Boolean = false,
+    /** Sigla della strada in cui si entra ("A4", "SP14") e prima direzione scritta sul cartello ("GENOVA"). Vuote se non si sanno. */
+    val ref: String = "", val toward: String = "",
+    /** A quanti semafori da qui è la manovra, 0 se non si sa. */
+    val lights: Int = 0,
+    /** Ci si arriva da un'autostrada o da una superstrada: va annunciata prima. */
+    val fast: Boolean = false,
+    /** Uguale per tutto il viaggio per la stessa manovra, diversa dopo un ricalcolo. 0 = non c'è (viaggio demo). */
+    val key: Int = 0,
 )
 
 /** Una strada con il suo nome, come arriva dai dati della mappa. */
@@ -39,6 +47,23 @@ object Guidance {
     private val MAX_STREET_ANGLE = Math.toRadians(30.0)
     /** Sotto questa distanza la manovra è adesso: i metri non servono più. */
     private const val NOW_M = 20.0
+    private val MOTORWAY = Regex("(A|RA|T)\\s?\\d.*")
+
+    /**
+     * La strada in cui si entra, da scrivere sotto la distanza. In autostrada sui cartelli c'è la sigla e non "Autostrada dei Giovi"; le
+     * tangenziali le chiamano tutti per nome. Se il nome manca resta la direzione del cartello: "A7 verso Genova", "Verso Pavia".
+     */
+    fun roadLabel(m: Maneuver): String {
+        val name = m.street.takeIf { it != m.ref }.orEmpty()
+        val sign = SpokenText.toward(m.toward)
+        val road = when {
+            MOTORWAY.matches(m.ref) && !name.startsWith("Tangenziale", true) -> m.ref
+            // Lo svincolo ha a volte un nome tecnico ("A7 dir. Genova - Svincolo Ronco Scrivia"): meglio il cartello, se c'è.
+            (name.isEmpty() || name.contains("svinc", true)) && (sign.isNotEmpty() || m.ref.isNotEmpty()) -> m.ref
+            else -> return name
+        }
+        return (road + sign).trim().replaceFirstChar(Char::uppercase)
+    }
 
     /**
      * Prima manovra lungo [route] (che parte dall'auto). Se non ci sono svolte, l'arrivo in fondo.

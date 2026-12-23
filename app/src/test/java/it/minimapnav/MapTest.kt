@@ -619,6 +619,22 @@ class MapTest {
         assertEquals("senza scritte si vedono tutte", 1.0, OneWayArrows.visibility(OneWayArrow(car, 0.0, 100.0), car, 0.0, 1.0, emptyList()), 0.0)
     }
 
+    /** Una freccia che sfiora una scritta si spegne una volta e torna solo dopo un secondo lontano: non lampeggia. */
+    @Test
+    fun arrowsDoNotBlinkNearLabels() {
+        val a = listOf(OneWayArrow(LL(45.48, 9.2), 0.0, 100.0))
+        val fade = ArrowFade()
+        fun run(target: Double, frames: Int) = (1..frames).map { fade.step(a, listOf(target), 1 / 30.0)[0] }
+        assertEquals("all'inizio è già come deve essere", 1.0, run(1.0, 1)[0], 0.0)
+        val off = run(0.0, 10)
+        assertTrue("si spegne in pochi fotogrammi, non in uno", off[0] in 0.5..0.9 && off.last() == 0.0)
+        assertTrue("sfiora la scritta: resta spenta", (1..10).flatMap { run(1.0, 10) + run(0.5, 3) }.all { it == 0.0 })
+        val on = run(1.0, 60)
+        assertEquals("prima di un secondo non torna", 0.0, on[27], 0.0)
+        assertEquals(1.0, on.last(), 0.0)
+        assertTrue(on.zipWithNext().all { (x, y) -> y - x in 0.0..0.11 })
+    }
+
     @Test
     fun arrowsContrastWithEveryRoadInEveryStyle() {
         fun light(c: Int) = (c shr 16 and 255) * 0.3 + (c shr 8 and 255) * 0.59 + (c and 255) * 0.11

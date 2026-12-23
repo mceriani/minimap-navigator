@@ -12,6 +12,38 @@ import kotlin.math.sin
 class OneWayArrow(val at: LL, val bearing: Double, val blockM: Double, val cls: String = "")
 
 /**
+ * Come si spengono e si riaccendono le frecce accanto alle scritte. Si spengono subito, ma tornano solo dopo un secondo passato
+ * lontano da tutte le scritte: quando l'auto gira o cambia lo zoom, una freccia che sfiora un riquadro lampeggerebbe.
+ */
+class ArrowFade {
+    private class State(var seen: Double, var clearS: Double)
+    private var states = HashMap<LL, State>()
+
+    /** [targets]: quanto si vedrebbe ogni freccia per la sua posizione ([OneWayArrows.visibility]). [dt]: secondi passati. */
+    fun step(arrows: List<OneWayArrow>, targets: List<Double>, dt: Double): List<Double> {
+        val now = HashMap<LL, State>(arrows.size * 2)
+        val out = arrows.indices.map { i ->
+            val target = targets[i]
+            val s = states[arrows[i].at]?.also { s ->
+                s.clearS = if (target == 1.0) s.clearS + dt else 0.0
+                if (target < s.seen) s.seen = maxOf(target, s.seen - dt / OFF_S)
+                else if (s.clearS >= WAIT_S) s.seen = minOf(1.0, s.seen + dt / ON_S)
+            } ?: State(target, if (target == 1.0) WAIT_S else 0.0)
+            now[arrows[i].at] = s
+            (s.seen * 10).roundToInt() / 10.0
+        }
+        states = now
+        return out
+    }
+
+    private companion object {
+        const val OFF_S = 0.15
+        const val ON_S = 0.4
+        const val WAIT_S = 2.0
+    }
+}
+
+/**
  * Decide dove mettere le frecce dei sensi unici: una sola a metà di ogni isolato, cioè tra un incrocio e il
  * successivo. Se la mappa le mettesse da sola le conterebbe sui pezzi di strada dei dati, e un isolato
  * corto diviso in due pezzi ne avrebbe due.
@@ -62,7 +94,7 @@ object OneWayArrows {
 
     /**
      * Quanto si vede la freccia, da 0 a 1 a passi di un decimo. Si spegne poco a poco mentre si avvicina a una scritta: tagliata a
-     * metà dal riquadro disturberebbe la lettura, e sparendo di colpo lampeggerebbe. [areas]: riquadri delle scritte rispetto
+     * metà dal riquadro disturberebbe la lettura. [areas]: riquadri delle scritte rispetto
      * all'auto, in dp, sinistra, alto, destra, basso. [heading]: direzione verso l'alto dello schermo, in radianti.
      */
     fun visibility(a: OneWayArrow, car: LL, heading: Double, metersPerDp: Double, areas: List<FloatArray>): Double {

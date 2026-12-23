@@ -322,6 +322,7 @@ class HudView(context: Context) : View(context) {
         // Fascetta un po' più scura delle altre: la riga è sottile e deve staccare da qualsiasi strada.
         fill.color = if (solidLabels) CARD else Color.argb(204, 9, 11, 15)
         canvas.drawRoundRect(Geo.DIAL_TRIP_LEFT, y - 12, Geo.DIAL_TRIP_RIGHT, y + 12, 12f, 12f, fill)
+        dialArea(Geo.DIAL_TRIP_LEFT, y - 12, Geo.DIAL_TRIP_RIGHT, y + 12)
         stroke.strokeWidth = 7f
         stroke.color = Color.argb(61, 255, 255, 255)
         canvas.drawLine(x0, y, x1, y, stroke)
@@ -333,9 +334,14 @@ class HudView(context: Context) : View(context) {
     private fun dialBox(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, r: Float) {
         fill.color = labelBack()
         canvas.drawRoundRect(x, y, x + w, y + h, r, r, fill)
+        dialArea(x, y, x + w, y + h)
+    }
+
+    /** Segna che in questo riquadro del cerchio (720 punti) c'è una scritta: la mappa ci lascia libero. */
+    private fun dialArea(left: Float, top: Float, right: Float, bottom: Float) {
         val (cx, cy, radius) = circle(width.toFloat(), height.toFloat())
         val k = radius / 360f
-        labelAreas.add(RectF(cx - radius + x * k, cy - radius + y * k, cx - radius + (x + w) * k, cy - radius + (y + h) * k))
+        labelAreas.add(RectF(cx - radius + left * k, cy - radius + top * k, cx - radius + right * k, cy - radius + bottom * k))
     }
 
     /** Scritta con un bordo scuro sottile, che resta leggibile anche se sotto passa una strada chiara. */

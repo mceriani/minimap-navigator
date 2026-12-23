@@ -12,9 +12,6 @@ on:
         description: Giro completo, anche tutte le opzioni e gli altri stili (prima di pubblicare)
         type: boolean
         default: false
-      grafica:
-        description: Come l'emulatore disegna (opzione -gpu). Con quella solita icone e testi della mappa vengono sbagliati
-        default: swiftshader_indirect
   push:
     branches-ignore: [main]
 
@@ -60,7 +57,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          emulator-options: -dns-server 8.8.8.8 -no-window -gpu ${{ inputs.grafica || 'swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -dns-server 8.8.8.8 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           disk-size: 3000M
           cores: 4

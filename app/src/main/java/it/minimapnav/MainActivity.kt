@@ -398,17 +398,18 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Quanto si vedeva ogni freccia nell'ultimo disegno. */
     private var arrowsSeen = emptyList<Double>()
+    private val arrowFade = ArrowFade()
 
     /**
      * Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura, e quando una si
      * avvicina a una scritta o se ne allontana.
      */
-    private fun drawArrows() {
+    private fun drawArrows(dt: Double) {
         if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options || zoom < MapStyle.ARROW_MIN_ZOOM) return
         val scale = Geo.metersPerDp(zoom, lat)
         val areas = hud.areasFromCar(mapView.width.toFloat(), mapView.height.toFloat())
         val car = LL(lat, lon)
-        val seen = placed.map { OneWayArrows.visibility(it, car, heading, scale, areas) }
+        val seen = arrowFade.step(placed, placed.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
         if (abs(zoom - arrowsZoom) < 0.15 && seen == arrowsSeen) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ARROW_SOURCE) ?: return
         arrowsZoom = zoom
@@ -751,7 +752,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.speed = speed
         checkRoads()
         updateArrows()
-        drawArrows()
+        drawArrows(dt)
         drawLights()
         drawParkings()
         pushHudAreas()

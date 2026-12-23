@@ -431,6 +431,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     private var parkings = emptyList<Parking>()
+    private var parkingsShown = emptySet<LL>()
     private var parkingsStyle: Style? = null
     private var parkingsAround = LL(0.0, 0.0)
     private var parkingsStep = 0.0
@@ -451,7 +452,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             parkingsTries = 3
             parkingsNext = now
         }
-        val step = Parkings.step(zoom)
+        val step = Parkings.step(zoom, parkingsStep)
         val read = parkingsTries > 0 && now >= parkingsNext
         if (!read && step == parkingsStep) return
         val source = style.getSourceAs<GeoJsonSource>(MapStyle.PARKING_SOURCE) ?: return
@@ -470,7 +471,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
         parkingsStyle = style
         parkingsStep = step
-        source.setGeoJson(FeatureCollection.fromFeatures(Parkings.pick(parkings, zoom).map { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) }))
+        val shown = Parkings.pick(parkings, step, parkingsShown)
+        parkingsShown = shown.map { it.at }.toSet()
+        source.setGeoJson(FeatureCollection.fromFeatures(shown.map { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) }))
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */

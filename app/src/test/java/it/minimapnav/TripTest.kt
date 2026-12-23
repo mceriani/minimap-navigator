@@ -298,16 +298,23 @@ class TripTest {
         val rnd = java.util.Random(5)
         val all = List(400) { Parking(LL(45.55 + rnd.nextDouble() * 0.01, 9.07 + rnd.nextDouble() * 0.014), 1 + rnd.nextInt(90)) }
         for (z in listOf(14.0, 15.5, 16.2)) {
-            val shown = Parkings.pick(all, z)
+            val shown = Parkings.pick(all, Parkings.step(z))
             val room = 200 * Geo.metersPerDp(Parkings.step(z), 45.55)
             assertTrue("$z: ${shown.size}", shown.isNotEmpty() && shown.size < all.size / 2)
             for ((i, a) in shown.withIndex()) for (b in shown.drop(i + 1))
                 assertTrue(Geo.distance(a.at.lat, a.at.lon, b.at.lat, b.at.lon) > room * 0.7)
             // Con altri parcheggi lontani e in un altro ordine la scelta qui non cambia.
             val more = (all + List(50) { Parking(LL(45.60, 9.0 + it * 0.001), 1) }).shuffled(rnd)
-            assertEquals(shown.map { it.at }.toSet(), Parkings.pick(more, z + 0.2).map { it.at }.filter { it.lat < 45.59 }.toSet())
+            assertEquals(shown.map { it.at }.toSet(), Parkings.pick(more, Parkings.step(z + 0.2)).map { it.at }.filter { it.lat < 45.59 }.toSet())
         }
         assertEquals(emptyList<Parking>(), Parkings.pick(emptyList(), 16.0))
+        // Quando lo zoom cambia, quelli già sullo schermo non si scambiano con i vicini.
+        val near = Parkings.pick(all, 16.0).map { it.at }.toSet()
+        val far = Parkings.pick(all, 15.5, near).map { it.at }.toSet()
+        assertTrue("${far.count { it in near }} su ${far.size}", far.count { it in near } >= far.size * 0.9)
+        assertEquals(far, Parkings.pick(all, 15.5, far).map { it.at }.toSet())
+        // Uno zoom che oscilla sul confine tra due livelli non fa scegliere da capo.
+        assertEquals(listOf(16.0, 16.0, 15.5, 15.5, 16.0), listOf(16.2, 15.95, 15.85, 16.05, 16.15).runningFold(0.0) { b, z -> Parkings.step(z, b) }.drop(1))
     }
 
     private val italy by lazy {

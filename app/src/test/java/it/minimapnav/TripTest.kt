@@ -523,6 +523,29 @@ class TripTest {
         dir.deleteRecursively()
     }
 
+    /** Chiudere l'app mentre i riquadri stanno arrivando non deve lasciare eccezioni non raccolte: su Android la farebbero cadere. */
+    @Test
+    fun nearTilesCloseQuietly() {
+        val dir = java.nio.file.Files.createTempDirectory("riquadri").toFile()
+        File(dir, "indirizzo.txt").writeText("dati-1/{z}/{x}/{y}")
+        val uncaught = java.util.concurrent.atomic.AtomicInteger()
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> uncaught.incrementAndGet() }
+        try {
+            for (i in 0 until 300) {
+                val near = NearTiles(dir, "mappa") { 200 to handmadeTile(1000) }
+                if (i % 2 == 0) near.want((0 until 9).map { i to it })
+                if (i % 4 == 0) Thread.sleep(1)
+                near.close()
+            }
+            Thread.sleep(200)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+        assertEquals(0, uncaught.get())
+        dir.deleteRecursively()
+    }
+
     /** Se il viaggio ripassa sulla strada appena fatta, la linea si ferma prima: alle spalle dell'auto non si colora niente. */
     @Test
     fun routeIsNotDrawnOnTheRoadJustDone() {

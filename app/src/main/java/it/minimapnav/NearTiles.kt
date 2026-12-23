@@ -5,7 +5,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
@@ -26,8 +27,8 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** Quando riprovare i riquadri non arrivati, in millisecondi. */
     private val retryAt: MutableMap<TileId, Long> = ConcurrentHashMap()
     /** I riquadri su disco si leggono a parte: con la rete bloccata non devono aspettare quelli da scaricare. */
-    private val disk = Executors.newSingleThreadExecutor()
-    private val network = Executors.newFixedThreadPool(3)
+    private val disk = workers(1)
+    private val network = workers(3)
     @Volatile private var wanted: Set<TileId> = emptySet()
     private val known = File(dir, "indirizzo.txt")
     @Volatile private var address: String? = null
@@ -37,7 +38,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         disk.execute {
             // Vale subito l'indirizzo dell'ultima volta. Se intanto i dati sono cambiati, quello nuovo serve dal prossimo avvio: così
             // riquadri vicini sono sempre della stessa data e le strade si agganciano.
-            address = if (known.exists()) known.readText() else null
+            address = try { if (known.exists()) known.readText() else null } catch (e: IOException) { null }
             address?.let { a -> dir.listFiles { f -> f.isDirectory && f != folder(a) }?.forEach { it.deleteRecursively() } }
             if (address != null) network.execute { askAddress()?.let { if (it != address) save(known, it.toByteArray()) } }
         }
@@ -142,6 +143,10 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         /** Quanti riquadri tenere in memoria prima di lasciare andare quelli lontani, e quanti file (circa 200 KB l'uno in città). */
         private const val KEEP = 40
         private const val MAX_FILES = 400
+
+        /** Dopo la chiusura i lavori nuovi si scartano: uno già partito può ancora chiederne un altro, e un rifiuto chiuderebbe l'app. */
+        private fun workers(n: Int) =
+            ThreadPoolExecutor(n, n, 0, TimeUnit.SECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())
 
         private fun download(url: String): Pair<Int, ByteArray> {
             val c = URL(url).openConnection() as HttpURLConnection

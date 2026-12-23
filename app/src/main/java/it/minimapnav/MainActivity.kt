@@ -89,7 +89,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
-    private val nearTiles by lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
+    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
+    private val nearTiles by nearTilesMade
     private val routeSearch = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("impostazioni", MODE_PRIVATE) }
     private var styleIndex = 0
@@ -663,7 +664,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         licenses?.dismiss()
         routeSearch.shutdown()
         arrowSearch.shutdown()
-        nearTiles.close()
+        if (nearTilesMade.isInitialized()) nearTiles.close()
         super.onDestroy()
         mapView.onDestroy()
     }

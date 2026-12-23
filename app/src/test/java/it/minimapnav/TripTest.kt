@@ -2,7 +2,9 @@ package it.minimapnav
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import kotlin.math.PI
@@ -408,5 +410,98 @@ class TripTest {
         val fade = LabelFade(1.0)
         fade.step(keys, listOf(1.0, 1.0), 0.1)
         assertEquals(listOf(0.0, 1.0), fade.step(keys, listOf(0.0, 1.0), 1.0))
+    }
+
+    // Un riquadro scritto a mano nel formato delle mappe vettoriali.
+    private fun varint(v: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var x = v
+        while (x ushr 7 != 0L) { out.write((x and 0x7f or 0x80).toInt()); x = x ushr 7 }
+        out.write(x.toInt())
+        return out.toByteArray()
+    }
+    private fun number(field: Int, v: Long) = varint(field * 8L) + varint(v)
+    private fun message(field: Int, body: ByteArray) = varint(field * 8L + 2) + varint(body.size.toLong()) + body
+    private fun line(vararg xy: Pair<Int, Int>): ByteArray {
+        fun step(v: Int) = varint(((v shl 1) xor (v shr 31)).toLong() and 0xffffffffL)
+        var out = varint(9)
+        var before = 0 to 0
+        for ((i, q) in xy.withIndex()) {
+            if (i == 1) out += varint(((xy.size - 1) shl 3 or 2).toLong())
+            out += step(q.first - before.first) + step(q.second - before.second)
+            before = q
+        }
+        return out
+    }
+    private fun handmadeTile(roadAt: Int): ByteArray {
+        val road = message(2, message(2, varint(0) + varint(0) + varint(1) + varint(1)) + number(3, 2) + message(4, line(0 to roadAt, 4096 to roadAt)))
+        val path = message(2, message(2, varint(0) + varint(2)) + number(3, 2) + message(4, line(0 to 5, 9 to 5)))
+        val roads = number(15, 2) + message(1, "transportation".toByteArray()) + road + path +
+            message(3, "class".toByteArray()) + message(3, "oneway".toByteArray()) +
+            message(4, message(1, "minor".toByteArray())) + message(4, number(4, -1)) + message(4, message(1, "path".toByteArray())) + number(5, 4096)
+        val names = number(15, 2) + message(1, "transportation_name".toByteArray()) +
+            message(2, message(2, varint(0) + varint(0)) + number(3, 2) + message(4, line(0 to roadAt, 4096 to roadAt))) +
+            message(3, "name".toByteArray()) + message(4, message(1, "Via Città".toByteArray()))
+        val poi = number(15, 2) + message(1, "poi".toByteArray()) +
+            message(2, message(2, varint(0) + varint(0) + varint(1) + varint(1)) + number(3, 1) + message(4, line(2048 to 2048))) +
+            message(3, "class".toByteArray()) + message(3, "rank".toByteArray()) +
+            message(4, message(1, "parking".toByteArray())) + message(4, number(4, 7))
+        return message(3, roads) + message(3, names) + message(3, poi)
+    }
+
+    @Test
+    fun roadTileIsReadFromTheMapFormat() {
+        val t = RoadTile.read(handmadeTile(1000), 8611, 5862)
+        assertEquals("solo le strade su cui si può passare", 1, t.roads.size)
+        assertEquals(-1, t.roads[0].oneway)
+        assertEquals("minor", t.roads[0].cls)
+        assertEquals("Via Città", t.names.single().name)
+        assertEquals(7, t.parkings.single().rank)
+        assertEquals(setOf(8611 to 5862), Geo.tilesAround(t.parkings.single().at, 0.0))
+        // La strada che continua nel riquadro accanto si aggancia esattamente.
+        assertEquals(t.roads[0].points.last(), RoadTile.read(handmadeTile(1000), 8612, 5862).roads[0].points.first())
+        // Anche compresso, come arriva dalla rete.
+        val zip = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(zip).use { it.write(handmadeTile(1000)) }
+        assertEquals(1, RoadTile.read(zip.toByteArray(), 8611, 5862).roads.size)
+    }
+
+    @Test
+    fun nearTilesAreKeptAndRetried() {
+        val dir = java.nio.file.Files.createTempDirectory("riquadri").toFile()
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        var online = true
+        val fetch = { url: String ->
+            asked.add(url)
+            when {
+                !online -> throw java.io.IOException("senza rete")
+                url == "mappa" -> 200 to """{"tiles":["dati-1/{z}/{x}/{y}"]}""".toByteArray()
+                url.endsWith("/3/4") -> 500 to ByteArray(0)
+                else -> 200 to handmadeTile(1000)
+            }
+        }
+        fun waitFor(what: () -> Boolean) { for (i in 0 until 200) if (what()) return else Thread.sleep(10); fail("tempo scaduto") }
+        val a = 1 to 2
+        val broken = 3 to 4
+        val near = NearTiles(dir, "mappa", fetch)
+        assertFalse(near.ready(listOf(a)))
+        near.want(listOf(a, broken))
+        waitFor { near.ready(listOf(a, broken)) }
+        assertEquals(setOf(a), near.get(listOf(a, broken)).keys)
+        assertTrue("dati-1/14/1/2" in asked)
+        // Chiesto di nuovo subito: quello arrivato non si riscarica, quello rotto aspetta.
+        val before = asked.size
+        near.want(listOf(a, broken))
+        Thread.sleep(50)
+        assertEquals(before, asked.size)
+        near.close()
+        // Senza rete, a un nuovo avvio, valgono i riquadri tenuti.
+        online = false
+        val again = NearTiles(dir, "mappa", fetch)
+        again.want(listOf(a))
+        waitFor { again.ready(listOf(a)) }
+        assertEquals(1, again.get(listOf(a)).values.single().roads.size)
+        again.close()
+        dir.deleteRecursively()
     }
 }

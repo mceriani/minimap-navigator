@@ -312,7 +312,11 @@ class MapTest {
         println("Tile $url: HTTP $tc, ${tile.size} byte")
         assertEquals("tile", 200, tc)
         assertTrue("tile vuota", tile.size > 5000)
-        assertTrue("niente strade nella tile", String(tile, Charsets.ISO_8859_1).contains("transportation"))
+        val read = RoadTile.read(tile, x, y)
+        println("Riquadro letto: ${read.roads.size} strade, ${read.names.size} nomi, ${read.parkings.size} parcheggi")
+        assertTrue("strade nel riquadro: ${read.roads.size}", read.roads.size > 200)
+        assertTrue("nomi delle vie nel riquadro", read.names.size > 50)
+        assertTrue("un punto fuori dal riquadro", read.roads.all { r -> r.points.all { Geo.distance(it.lat, it.lon, lat, lon) < 3000 } })
 
         // Semafori: ci sono nei dati della mappa? (solo per saperlo, la prova non fallisce)
         val text = String(tile, Charsets.ISO_8859_1)

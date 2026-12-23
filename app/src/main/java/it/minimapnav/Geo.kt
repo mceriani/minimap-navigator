@@ -14,6 +14,8 @@ object Geo {
     private const val EARTH_M_PER_DEG = 111_320.0
     /** Da qui in su MapLibre usa i riquadri di zoom 14, i più precisi che ci sono. */
     const val FINEST_ZOOM = 14.01
+    /** Quanti riquadri di zoom 14 ci sono in un giro del mondo. */
+    const val TILES = 16384
 
     /**
      * Livello di zoom di MapLibre per vedere [viewRadiusM] metri in [radiusDp] punti di schermo.
@@ -103,7 +105,7 @@ object Geo {
     fun tilesAround(p: LL, meters: Double): Set<Pair<Int, Int>> {
         val (north, east) = move(p.lat, p.lon, PI / 4, meters * sqrt(2.0))
         val (south, west) = move(p.lat, p.lon, PI * 5 / 4, meters * sqrt(2.0))
-        val n = 1 shl 14
+        val n = TILES
         fun x(lon: Double) = ((lon + 180) / 360 * n).toInt()
         fun y(lat: Double) = ((1 - ln(tan(Math.toRadians(lat)) + 1 / cos(Math.toRadians(lat))) / PI) / 2 * n).toInt()
         val out = HashSet<Pair<Int, Int>>()

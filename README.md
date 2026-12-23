@@ -13,8 +13,8 @@ In sviluppo, versione 0.5. L'app:
 - con il tasto "strada chiusa" cerca un'altra strada che evita quel tratto;
 - simula un viaggio verso una destinazione, con la pausa, per provarla da fermi.
 
-Mancano ancora traffico, corsie e autovelox. Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o
-tonda, voce, opzioni della mappa.
+Mancano ancora traffico, corsie e autovelox. Tutto si cambia dal tasto menu: opzioni di viaggio, aspetto della mappa (vista
+intera o rotonda, stile, dettaglio, cosa si vede) e voce.
 
 ## Internet e dati personali
 
@@ -33,7 +33,7 @@ Il codice è distribuito con licenza [MIT](LICENSE). I dati delle mappe e le lib
 
 © OpenFreeMap, © OpenMapTiles, strade © [OpenStreetMap](https://www.openstreetmap.org/copyright) e collaboratori (licenza ODbL).
 Le strade arrivano dalle tile vettoriali gratuite di [OpenFreeMap](https://openfreemap.org) (schema OpenMapTiles), disegnate con [MapLibre](https://maplibre.org).
-Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Licenze" del menu.
+Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Versione e licenze" del menu.
 I semafori d'Italia (`app/src/main/assets/semafori.bin`) sono un estratto di OpenStreetMap, sotto ODbL: lo rifà il lavoro
 "Semafori d'Italia" con [scripts/semafori.py](scripts/semafori.py), dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
 Anche le strade e il percorso usati nelle prove (`strade-milano.txt.gz`, `percorso-vero.json` e `rotonde-vere.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`) vengono da OpenStreetMap e

@@ -110,6 +110,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private lateinit var hud: HudView
     private lateinit var search: SearchPanel
     private lateinit var voicePanel: VoicePanel
+    private lateinit var menu: MenuPanel
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
@@ -185,6 +186,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         root.addView(hud)
         search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo, ::simulate) { if (!traveling) toggleDemo() }
         root.addView(search)
+        menu = MenuPanel(this, ::menuState, menuCommands)
+        root.addView(menu)
         voicePanel = VoicePanel(this, journey.voice, journey.googleKey) { journey.place != null }
         root.addView(voicePanel)
         // I tasti del volume regolano la voce anche quando non sta parlando.
@@ -201,7 +204,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (intent.hasExtra("nero")) hud.solidLabels = intent.getBooleanExtra("nero", false)
         detail = MapStyle.Detail.values()[prefs.getInt("detail", 1).coerceIn(0, 1)]
         if (intent.hasExtra("detail")) detail = MapStyle.Detail.values()[intent.getIntExtra("detail", 1).coerceIn(0, 1)]
-        hud.detailLabel = detail.label
         options = loadOptions()
         // Rete di sicurezza: se l'ultima opzione cambiata non è stata confermata (l'app si è chiusa
         // nei secondi dopo il cambio, magari per colpa dell'opzione), torno alle ultime opzioni buone.
@@ -215,9 +217,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             options = if (o == "all") MapStyle.Option.MENU.toSet()
             else o.split(",").mapNotNull { n -> MapStyle.Option.MENU.firstOrNull { it.name == n.trim() } }.toSet()
         }
-        hud.options = options
-        hud.panelOpen = intent.getBooleanExtra("panel", false)
-        hud.menuOpen = intent.getBooleanExtra("menu", false)
         if (intent.hasExtra("style")) {
             styleIndex = intent.getIntExtra("style", 0).coerceIn(0, RadarStyle.ALL.size - 1)
             hud.style = RadarStyle.ALL[styleIndex]
@@ -233,10 +232,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             hud.insetBottom = bars.bottom.toFloat()
             v.onApplyWindowInsets(insets)
         }
-        hud.tolls = prefs.getBoolean("tolls", true)
+        tolls = prefs.getBoolean("tolls", true)
         // Un viaggio può essere già in corso, se l'app era stata chiusa solo sullo schermo.
         if (Journey.running() != null) showJourney()
         updateStatus()
+        // Per le prove automatiche: il menu già aperto, su una pagina.
+        if (intent.getBooleanExtra("menu", false)) menu.open()
+        if (intent.getBooleanExtra("panel", false)) menu.open(MenuPanel.Page.MAP)
+        intent.getStringExtra("pagina")?.let { n -> MenuPanel.Page.values().firstOrNull { it.name == n }?.let(menu::open) }
 
         mapView.onCreate(savedInstanceState)
         // Parte solo se lo stile della mappa non è valido; le tile mancanti le controlla checkRoads().
@@ -256,46 +259,17 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (hud.panelOpen) {
-                    val o = hud.optionAt(e.x, e.y)
-                    if (o == null) hud.panelOpen = false else toggleOption(o)
-                    return true
-                }
-                if (hud.menuOpen) {
-                    // Stile e dettaglio lasciano il menu aperto, per provarli uno dopo l'altro.
-                    when (hud.menuAt(e.x, e.y)) {
-                        HudView.Button.STYLE -> nextStyle()
-                        HudView.Button.DETAIL -> nextDetail()
-                        HudView.Button.VIEW -> { hud.menuOpen = false; toggleView() }
-                        HudView.Button.LABELS -> toggleLabels()
-                        HudView.Button.BARS -> {
-                            hud.sideBars = !hud.sideBars
-                            prefs.edit().putBoolean("side_bars", hud.sideBars).apply()
-                        }
-                        HudView.Button.OPTIONS -> { hud.menuOpen = false; hud.panelOpen = true }
-                        HudView.Button.VOICE -> { hud.menuOpen = false; voicePanel.open() }
-                        HudView.Button.DEMO -> { hud.menuOpen = false; if (simulating) stopSimulation() else openSearch(simulated = true) }
-                        HudView.Button.LICENSES -> showLicenses()
-                        HudView.Button.SEARCH -> { hud.menuOpen = false; openSearch() }
-                        HudView.Button.END -> { hud.menuOpen = false; endTrip() }
-                        HudView.Button.REOPEN -> { hud.menuOpen = false; undoClosed() }
-                        HudView.Button.TOLLS -> toggleTolls()
-                        else -> hud.menuOpen = false
-                    }
-                    return true
-                }
                 when (hud.buttonAt(e.x, e.y)) {
-                    HudView.Button.MENU -> hud.menuOpen = true
+                    HudView.Button.MENU -> menu.open()
                     HudView.Button.SEARCH -> openSearch()
                     HudView.Button.CLOSED -> closeRoad()
                     // Compare sotto il dito che ha appena premuto "strada chiusa": un secondo tocco, o un dito che rimbalza, non deve riaprirla.
                     HudView.Button.REOPEN -> if (SystemClock.elapsedRealtime() - undoSince >= UNDO_WAIT_MS) undoClosed()
                     HudView.Button.PAUSE -> togglePause()
                     HudView.Button.FASTER -> journey.faster()
-                    // Fuori dal menu è l'"Annulla" della destinazione che aspetta il GPS.
+                    // L'"Annulla" della destinazione che aspetta il GPS.
                     HudView.Button.END -> pendingPlace = null
                     null -> return false
-                    else -> {}
                 }
                 return true
             }
@@ -305,38 +279,67 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.setOnTouchListener { _, ev -> gestures.onTouchEvent(ev) }
     }
 
+    private fun menuState() = MenuState(
+        traveling = traveling,
+        simulating = simulating,
+        waiting = pendingPlace != null,
+        tolls = tolls,
+        voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
+        look = look(),
+    )
+
+    private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
+
+    private val menuCommands = object : MenuCommands {
+        override fun search() = openSearch()
+        override fun endTrip() = this@MainActivity.endTrip()
+        override fun dropWaiting() { pendingPlace = null }
+        override fun simulate() = openSearch(simulated = true)
+        override fun stopSimulation() = this@MainActivity.stopSimulation()
+        override fun setTolls(on: Boolean) = this@MainActivity.setTolls(on)
+        override fun openVoice() = voicePanel.open()
+        override fun showLicenses() = this@MainActivity.showLicenses()
+        override fun setLook(look: MapLook) = this@MainActivity.setLook(look)
+    }
+
     private var licenses: AlertDialog? = null
 
-    /** Crediti della mappa e licenze dei programmi usati: chi li ha scritti chiede che chi ha l'app possa leggerle. */
+    /** La versione, i crediti della mappa e le licenze dei programmi usati: chi li ha scritti chiede che chi ha l'app possa leggerle. */
     private fun showLicenses() {
         if (licenses?.isShowing == true) return
         val body = TextView(this).apply {
-            text = LICENSE_FILES.joinToString("\n\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
+            text = "Versione ${hud.version}\n\n" + LICENSE_FILES.joinToString("\n\n") { f -> assets.open(f).bufferedReader().use { it.readText() } }
             textSize = 14f
             val pad = (20 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, pad / 2)
         }
         licenses = AlertDialog.Builder(this)
-            .setTitle("Licenze")
+            .setTitle("Versione e licenze")
             .setView(ScrollView(this).apply { addView(body) })
             .setPositiveButton("Chiudi", null)
             .show()
         Log.i(TAG, "licenze aperte: ${body.text.length} caratteri")
     }
 
-    private fun nextStyle() {
-        styleIndex = (styleIndex + 1) % RadarStyle.ALL.size
+    /** Applica e salva quello che è cambiato dell'aspetto della mappa. */
+    private fun setLook(new: MapLook) {
+        val old = look()
+        styleIndex = new.style
         hud.style = RadarStyle.ALL[styleIndex]
-        prefs.edit().putInt("style", styleIndex).apply()
-        Log.i(TAG, "stile cambiato: ${hud.style.name}")
-        applyStyle()
-    }
-
-    private fun nextDetail() {
-        detail = MapStyle.Detail.values()[(detail.ordinal + 1) % MapStyle.Detail.values().size]
-        hud.detailLabel = detail.label
-        prefs.edit().putInt("detail", detail.ordinal).apply()
-        applyStyle()
+        detail = new.detail
+        hud.solidLabels = new.solidLabels
+        hud.sideBars = new.sideBars
+        prefs.edit().putInt("style", styleIndex).putInt("detail", detail.ordinal).putBoolean("round", new.round)
+            .putBoolean("solid_labels", new.solidLabels).putBoolean("side_bars", new.sideBars).apply()
+        if (new.round != old.round) {
+            hud.round = new.round
+            // Con tutto fermo lo zoom non ci arriverebbe da solo.
+            if (paused) zoom = 0.0
+        }
+        if (new.style != old.style) Log.i(TAG, "stile cambiato: ${hud.style.name}")
+        if (new.options != old.options) changeOptions(new.options)
+        if (new.style != old.style || new.detail != old.detail || new.options != old.options) applyStyle()
+        menu.refresh()
     }
 
     private fun loadOptions(): Set<MapStyle.Option> =
@@ -351,26 +354,13 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Momento (elapsedRealtime) dell'ultimo cambio di opzioni non ancora confermato, 0 se nessuno. */
     private var optionsPendingSince = 0L
 
-    private fun toggleOption(o: MapStyle.Option) {
-        options = MapStyle.Option.toggle(options, o)
-        hud.options = options
+    private fun changeOptions(new: Set<MapStyle.Option>) {
+        val changed = MapStyle.Option.MENU.filter { (it in new) != (it in options) }
+        options = new
         // Prima segno il cambio "in sospeso" (scritto subito su disco), lo confermo dopo 8 secondi di mappa viva.
         prefs.edit().putString("options_pending", MapStyle.Option.names(options)).commit()
         optionsPendingSince = SystemClock.elapsedRealtime()
-        Log.i(TAG, "opzione cambiata: ${o.name} -> ${o in options}")
-        applyStyle()
-    }
-
-    private fun toggleLabels() {
-        hud.solidLabels = !hud.solidLabels
-        prefs.edit().putBoolean("solid_labels", hud.solidLabels).apply()
-    }
-
-    private fun toggleView() {
-        hud.round = !hud.round
-        prefs.edit().putBoolean("round", hud.round).apply()
-        // Con tutto fermo lo zoom non ci arriverebbe da solo.
-        if (paused) zoom = 0.0
+        for (o in changed) Log.i(TAG, "opzione cambiata: ${o.name} -> ${o in options}")
     }
 
     private fun applyStyle() {
@@ -740,8 +730,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** "Percorso in risalto": scurisce tutto tranne il percorso, ma solo se un percorso c'è. */
     private fun pushFocus() {
         val st = map?.style ?: return
-        hud.hasRoute = hasLine
-        val on = MapStyle.Option.FOCUS in options && hud.hasRoute
+        val on = MapStyle.Option.FOCUS in options && hasLine
         // Il percorso si aggiorna di continuo mentre si viaggia: il velo si tocca solo quando cambia qualcosa.
         if (focusStyle === st && focusOn == on) return
         focusStyle = st
@@ -834,14 +823,13 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         Log.i(TAG, "permesso di posizione: " + if (onlyApproximate) "solo approssimativa" else "negato")
     }
 
-    /** Con il menu o il pannello aperti, il tasto indietro chiude quelli e non l'app. */
+    /** Con qualcosa di aperto sopra la mappa, il tasto indietro torna indietro lì e non chiude l'app. */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
             search.isOpen -> search.close()
             voicePanel.isOpen -> voicePanel.close()
-            hud.panelOpen -> hud.panelOpen = false
-            hud.menuOpen -> { hud.menuOpen = false; Log.i(TAG, "menu chiuso con il tasto indietro") }
+            menu.isOpen -> menu.back()
             // Durante un viaggio si esce senza chiudere niente: la voce e il percorso vanno avanti.
             traveling -> moveTaskToBack(true)
             else -> @Suppress("DEPRECATION") super.onBackPressed()
@@ -1002,6 +990,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (hasFix && !onLine && SystemClock.elapsedRealtime() - lastFixAt > 5000) tSpeed = 0f
         hud.speed = speed
         hud.simulating = simulating
+        menu.refresh()
         hud.canPause = demo != null || journey.simulated
         hud.paused = paused
         offerClosed()
@@ -1370,7 +1359,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             hud.showBanner("Niente GPS: simulazione dall'ultima posizione nota", NO_GPS_NOTE_MS)
         }
         remember(place)
-        journey.start(place, hud.tolls, Fix(LL(lat, lon), null, 0.0, 5.0, Journey.now()), simulated = true)
+        journey.start(place, tolls, Fix(LL(lat, lon), null, 0.0, 5.0, Journey.now()), simulated = true)
         showJourney()
     }
 
@@ -1401,7 +1390,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (search.isSimulating) search.close()
         holdUntil = 0L
         remember(place)
-        journey.start(place, hud.tolls, from)
+        journey.start(place, tolls, from)
         showJourney()
         askForNotes()
         if (place.notice.isNotEmpty()) hud.showBanner(place.notice, 6000)
@@ -1414,7 +1403,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTES)
     }
 
-    /** "Fine del viaggio" nel menu, o la rinuncia a una destinazione che aspetta il GPS. */
+    /** "Fine del viaggio" nel menu. Se si stava anche cambiando destinazione, si lascia perdere tutto. */
     private fun endTrip() {
         pendingPlace = null
         journey.stop()
@@ -1428,7 +1417,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         journey.ended = ::hideJourney
         journey.roadsNear = { p -> nearTiles.get(Geo.tilesAround(p, 50.0)).values.flatMap { it.roads } }
         hud.traveling = true
-        hud.closedRoads = journey.closedCount
         hud.offerUndo = false
     }
 
@@ -1436,7 +1424,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         live = null
         failed = null
         hud.traveling = false
-        hud.closedRoads = 0
         hud.offerUndo = false
         hud.progress = null
         route = emptyList()
@@ -1451,16 +1438,18 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private fun undoClosed() {
         failed = null
         journey.undoClosed()
-        hud.closedRoads = journey.closedCount
         hud.offerUndo = false
         hud.showBanner("Strada di nuovo aperta", 3000)
     }
 
-    private fun toggleTolls() {
+    /** I percorsi possono passare da strade a pedaggio. */
+    private var tolls = true
+
+    private fun setTolls(on: Boolean) {
         failed = null
-        hud.tolls = !hud.tolls
-        prefs.edit().putBoolean("tolls", hud.tolls).apply()
-        Journey.running()?.setTolls(hud.tolls)
+        tolls = on
+        prefs.edit().putBoolean("tolls", on).apply()
+        Journey.running()?.setTolls(on)
     }
 
     /** Quando è comparso "Annulla". */
@@ -1495,7 +1484,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             failed = null
             closedOffer.taken()
             closing = closed.name
-            hud.closedRoads = journey.closedCount
             hud.offerUndo = true
             undoSince = SystemClock.elapsedRealtime()
             main.removeCallbacks(hideUndo)
@@ -1832,7 +1820,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 setTarget(tLat, tLon, null, 0f)
                 if (styleLater && !styleDone && time - stoppedAt > 10) {
                     styleDone = true
-                    nextStyle()
+                    setLook(look().copy(style = (styleIndex + 1) % RadarStyle.ALL.size))
                 }
                 return
             }
@@ -1872,7 +1860,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 pushRoute()
             }
             // Per le prove automatiche: cambio un'opzione a viaggio in corso (ricarica dello stile).
-            if (toggleLater != null && time > 6 && time - dt <= 6) toggleOption(toggleLater)
+            if (toggleLater != null && time > 6 && time - dt <= 6) setLook(look().let { it.copy(options = MapStyle.Option.toggle(it.options, toggleLater)) })
         }
 
         override fun current(): DemoTrip = trip

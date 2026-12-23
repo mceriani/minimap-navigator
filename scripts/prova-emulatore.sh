@@ -260,7 +260,7 @@ approssimativa() {
 
 in_primo_piano() { adb shell dumpsys activity activities | grep -E "ResumedActivity" | grep -q "$APP"; }
 
-# Dopo 5-menu: tocco "Licenze", l'ultima voce del menu (91 dp sopra il suo bordo, che sta 30 dp sopra i tre tasti alti 48).
+# Dopo 5-menu: tocco "Versione e licenze", l'ultima voce del menu (73 dp sopra i tre tasti, alti 48).
 # Deve aprirsi il testo, e il tasto indietro deve chiudere solo quello.
 licenze() {
   if [ -n "${SOLO:-}" ] && ! echo "5-menu" | grep -qE "^($SOLO)$"; then return 0; fi
@@ -268,12 +268,12 @@ licenze() {
   read -r w h < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr 'x' ' ')
   d=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
   adb logcat -c
-  adb shell input tap $((w / 2)) $((h - 169 * d / 160))
+  adb shell input tap $((w / 2)) $((h - 121 * d / 160))
   sleep 8
   adb exec-out screencap -p > schermate/5a-licenze.png
   registro schermate/5a-licenze-logcat.txt
   if ! in_primo_piano || ! grep -q "licenze aperte: [0-9]\{6,\}" schermate/5a-licenze-logcat.txt; then
-    echo "ERRORE: la voce Licenze non si è aperta"
+    echo "ERRORE: la voce \"Versione e licenze\" non si è aperta"
     return 1
   fi
   adb shell input keyevent BACK
@@ -455,6 +455,10 @@ if [ -n "${COMPLETA:-}" ]; then
     PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI$risalto" PAUSA=20 shot_retry "$1" \
       "--ez round $3 --ei style $2 --ei detail 1 --es options $4 --ez demo true --ef trip 1500 --ef stop 1367" || ok=1
   done
+  # "Aspetto della mappa" nelle due viste, e "Opzioni di viaggio".
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 5c-aspetto "--ez round false --ei style 0 --ei detail 1 --es pagina LOOK" || ok=1
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 5d-aspetto-tonda "--ez round true --ei style 1 --ei detail 1 --es pagina LOOK" || ok=1
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 5e-opzioni-di-viaggio "--ez round false --ei style 0 --ei detail 1 --es pagina TRIP" || ok=1
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
 fi

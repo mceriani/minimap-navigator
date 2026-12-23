@@ -7,9 +7,11 @@ import java.util.Collections
 import java.util.Random
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -233,7 +235,7 @@ class VoiceTest {
             var broken = true
             val errors = Collections.synchronizedList(ArrayList<Exception>())
             val n = VoiceNames(dir, { "voce" }, { _, _ -> if (broken) throw IllegalStateException("rotto"); byteArrayOf(1) }, { now }, { 0 }, {},
-                { throw IllegalArgumentException("suono illeggibile") }, { errors += it })
+                { throw IllegalArgumentException("suono illeggibile") }, failed = { errors += it })
             val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
             n.prepare(listOf(verdi))
             until("il guasto") { errors.size == 1 }
@@ -296,6 +298,51 @@ class VoiceTest {
         }
         assertEquals(0.0, ToneCheck.rise(FloatArray(24_000), 24_000), 0.0)
         assertEquals(0.0, ToneCheck.rise(FloatArray(10), 24_000), 0.0)
+    }
+
+    /** Un respiro è un fruscio debole prima della voce: si salta quello, mai la voce. */
+    @Test fun ilRespiroPrimaDellaVoceSiSalta() {
+        val noise = Random(1)
+        for (rate in listOf(24_000, 48_000)) {
+            val voice = hum(rate, 1.5) { t -> 240 - 60 * t }
+            fun after(seconds: Double) = FloatArray((seconds * rate).toInt()) { (noise.nextFloat() - 0.5f) * 0.06f } + voice
+            assertEquals(0.4 - 0.075, ToneCheck.start(after(0.4), rate), 0.02)
+            assertEquals("già pronta", 0.0, ToneCheck.start(after(0.1), rate), 0.0)
+            assertEquals("troppo tardi per essere un respiro", 0.0, ToneCheck.start(after(1.5), rate), 0.0)
+        }
+        assertEquals(0.0, ToneCheck.start(FloatArray(24_000), 24_000), 0.0)
+        assertEquals(0.0, ToneCheck.start(FloatArray(10), 24_000), 0.0)
+    }
+
+    @Test fun ilFileSiAccorciaSenzaRifarlo() {
+        val ogg = listOf("src/main/assets", "app/src/main/assets").map { File(it, "voce/silenzio.ogg") }.first { it.exists() }.readBytes()
+        fun skipped(b: ByteArray) = (b[38].toInt() and 255) or (b[39].toInt() and 255 shl 8)
+        // Con zero secondi non cambia niente: vuol dire che la somma di controllo è fatta come quella di chi ha creato il file.
+        assertArrayEquals(ogg, OpusSkip.skip(ogg, 0.0))
+        val short = OpusSkip.skip(ogg, 0.25)
+        assertEquals(skipped(ogg) + 12_000, skipped(short))
+        assertEquals("cambiano solo il salto e la somma", emptyList<Int>(), ogg.indices.filter { ogg[it] != short[it] } - (22..25) - (38..39))
+        assertThrows(IOException::class.java) { OpusSkip.skip(byteArrayOf(1, 2), 0.1) }
+
+        val dir = Files.createTempDirectory("respiro").toFile()
+        try {
+            val errors = Collections.synchronizedList(ArrayList<Exception>())
+            var broken = false
+            val n = VoiceNames(dir, { "voce" }, { _, _ -> ogg }, { 0L }, { 0 }, {}, start = { if (broken) throw IllegalStateException("rotto") else 0.25 }, failed = { errors += it })
+            val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
+            val roma = Words("Gira a destra in via Roma.", "Gira a destra.")
+            n.prepare(listOf(verdi))
+            until("la frase accorciata") { n.find(verdi) != null }
+            assertArrayEquals(short, n.find(verdi)!!.readBytes())
+            broken = true
+            n.prepare(listOf(roma))
+            until("la frase com'era, se il taglio non riesce") { n.find(roma) != null }
+            assertArrayEquals(ogg, n.find(roma)!!.readBytes())
+            assertEquals(1, errors.size)
+            n.close()
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun lOttavaUscita() {

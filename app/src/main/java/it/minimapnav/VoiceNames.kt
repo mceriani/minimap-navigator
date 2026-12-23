@@ -10,6 +10,7 @@ import java.security.MessageDigest
  *
  * [make] chiede al servizio il suono di una frase con una certa voce, e lancia IOException se non ci riesce. [voice] è la voce scelta adesso:
  * entra nel nome dei file, così ognuna ha i suoi. [rise] dice quanto un suono finisce come una domanda ([ToneCheck]): se troppo, si rifà.
+ * [start] dice quanti secondi saltare all'inizio, prima che cominci a parlare.
  */
 class VoiceNames(
     private val dir: File,
@@ -20,6 +21,7 @@ class VoiceNames(
     private val spent: () -> Int,
     private val spend: (Int) -> Unit,
     private val rise: (File) -> Double = { 0.0 },
+    private val start: (File) -> Double = { 0.0 },
     private val failed: (Exception) -> Unit = {},
 ) {
     private val lock = Object()
@@ -106,6 +108,9 @@ class VoiceNames(
             if (r < least && part.renameTo(best)) least = r
             if (r <= RISE_OK) break
         }
+        // Anche con il respiro la frase è buona: se qui qualcosa non va resta com'è.
+        val short = try { start(best).takeIf { it > 0 }?.let { OpusSkip.skip(best.readBytes(), it) } } catch (e: Exception) { failed(e); null }
+        if (short != null) best.writeBytes(short)
         return best
     }
 

@@ -27,7 +27,7 @@ class Voice(context: Context, private val key: GoogleKey) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("voce", Context.MODE_PRIVATE)
     private val recorded = Speaker.entries.associateWith { app.assets.list(it.folder).orEmpty().toSet() }
-    private val names = VoiceNames(File(app.filesDir, "voce"), { speaker.google }, ::make, SystemClock::elapsedRealtime, ::spent, ::spend, ::rise) { Log.w("Voce", "Nome non creato: ${it.javaClass.simpleName}") }
+    private val names = VoiceNames(File(app.filesDir, "voce"), { speaker.google }, ::make, SystemClock::elapsedRealtime, ::spent, ::spend, ::rise, ::start) { Log.w("Voce", "Nome non creato: ${it.javaClass.simpleName}") }
     private val player = VoicePlayer(app)
     private val queue = VoiceQueue(::find, player::play, SystemClock::elapsedRealtime) { Log.w("Voce", "Frase non detta: ${it.javaClass.simpleName}") }
 
@@ -86,6 +86,8 @@ class Voice(context: Context, private val key: GoogleKey) {
     }
 
     private fun rise(f: File): Double = SoundReader.read(f).let { (x, rate) -> ToneCheck.rise(x, rate) }
+
+    private fun start(f: File): Double = SoundReader.read(f).let { (x, rate) -> ToneCheck.start(x, rate) }
 
     /**
      * Chiede a Google una parola con la chiave [k]: null se funziona, altrimenti cosa non va, con parole da mostrare. Aspetta la rete, quindi

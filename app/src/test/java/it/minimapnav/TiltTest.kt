@@ -58,6 +58,17 @@ class TiltTest {
     }
 
     @Test
+    fun aSmallBridgeInAWideJunctionHasNoRim() {
+        fun road(bridge: Boolean, vararg p: Pair<Double, Double>) = LandRoad(p.map { at(it.first, it.second) }, "minor", false, false, bridge)
+        val street = listOf(road(false, -200.0 to 0.0, 0.0 to 0.0), road(true, 0.0 to 0.0, 14.0 to 0.0), road(false, 14.0 to 0.0, 200.0 to 0.0))
+        val beside = listOf(road(false, -200.0 to 11.0, 200.0 to 11.0), road(false, -200.0 to -11.0, 200.0 to -11.0))
+        fun rim(roads: List<LandRoad>) = BlockMaker.make(cell, listOf(LandTile(roads, emptyList(), emptyList(), emptyList(), emptyList()))).bridges.single().let { FlatShapes.minus(it.rim, it.deck).area }
+        assertTrue("da solo i bordi ci sono", rim(street) > 30)
+        assertTrue("in mezzo all'asfalto no", rim(street + beside) < 1)
+        assertTrue("sopra un'altra strada sì", rim(street + beside + road(false, 7.0 to -200.0, 7.0 to 200.0)) > 30)
+    }
+
+    @Test
     fun neighbouringCellsMatch() {
         val a = make(cell)
         val b = make(CellId(cell.x + 1, cell.y))

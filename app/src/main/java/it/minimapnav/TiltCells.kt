@@ -10,9 +10,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * I quadrati della vista inclinata ([Blocks]), calcolati sul telefono dai riquadri di zoom 14 man mano che servono, dal più vicino.
  *
  * [land] legge un riquadro (null se non c'è ancora); [settled] dice se un riquadro è arrivato o non si riesce ad avere: finché può ancora
- * arrivare si aspetta, sennò il quadrato si dovrebbe rifare. [failed] riceve gli errori: uno sbaglio qui non deve chiudere l'app.
+ * arrivare si aspetta, sennò il quadrato si dovrebbe rifare. [done] riceve i tempi di ogni quadrato, in millisecondi: quello passato e quello
+ * speso davvero a fare conti, preso da [cpuMs]. [failed] riceve gli errori: uno sbaglio qui non deve chiudere l'app.
  */
-class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (TileId) -> Boolean, private val failed: (CellId, Throwable) -> Unit = { _, _ -> }) {
+class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (TileId) -> Boolean,
+                private val done: (CellId, Long, Long) -> Unit = { _, _, _ -> }, private val cpuMs: () -> Long = { 0 },
+                private val failed: (CellId, Throwable) -> Unit = { _, _ -> }) {
     private class Made(val blocks: Blocks, val tiles: Set<TileId>)
 
     private val made: MutableMap<CellId, Made> = ConcurrentHashMap()
@@ -59,6 +62,7 @@ class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (T
 
     private fun make(c: CellId, tiles: Set<TileId>) {
         val t0 = System.nanoTime()
+        val c0 = cpuMs()
         try {
             val lands = c.tiles.map { t -> if (t in tiles) landOf(t) else null }
             // Un riquadro può essere stato buttato nel frattempo: allora non conta come usato.
@@ -75,6 +79,7 @@ class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (T
             val ms = (System.nanoTime() - t0) / 1_000_000
             synchronized(this) { count++; totalMs += ms; worstMs = maxOf(worstMs, ms); version++ }
             busy.remove(c)
+            done(c, ms, cpuMs() - c0)
         }
     }
 
@@ -123,7 +128,8 @@ class TiltCells(private val land: (TileId) -> LandTile?, private val settled: (T
     }
 
     companion object {
-        private const val WORKERS = 2
+        /** Quanti quadrati insieme: tre sui telefoni con otto processori, sempre lasciandone liberi per il disegno. */
+        private val WORKERS = (Runtime.getRuntime().availableProcessors() / 2 - 1).coerceIn(2, 3)
         /** Quanti quadrati tenere in memoria, e quanti riquadri letti. */
         private const val KEEP = 48
         private const val LANDS = 9

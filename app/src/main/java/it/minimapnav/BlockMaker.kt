@@ -105,6 +105,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
     private val square = Envelope(-half, half, -half, half)
     private val wide = Envelope(square).apply { expandBy(MARGIN_M) }
     private val area: Geometry = FlatShapes.factory.toGeometry(wide)
+    /** Il quadrato e poco più: gli isolati che non arrivano qui non si disegnano. */
+    private val near = Envelope(square).apply { expandBy(40.0) }
 
     /** Una strada nel piano. [ring]: è un pezzo di rotonda. */
     private class Way(val points: List<Coordinate>, val cls: String, val link: Boolean, val oneWay: Boolean, val bridge: Boolean, lanes: Int?, val ring: Boolean) {
@@ -145,14 +147,14 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
 
     init {
         fun flat(l: List<Coordinate>) = l.map { plane.fromGrid.transform(it, Coordinate()) }
-        fun near(l: List<Coordinate>) = Envelope().also { e -> l.forEach(e::expandToInclude) }.apply { expandBy(12.0) }.intersects(wide)
+        fun close(l: List<Coordinate>) = Envelope().also { e -> l.forEach(e::expandToInclude) }.apply { expandBy(12.0) }.intersects(wide)
         fun flat(g: Geometry): Geometry = plane.fromGrid.transform(g)
         val raw = tiles.flatMap { t -> t.roads.map { it to flat(it.points) } }
-        val joined = join(raw.filter { near(it.second) })
+        val joined = join(raw.filter { close(it.second) })
         rings = findRings(joined)
         ways = joined.flatMap { (r, l) -> splitAtRings(r, l) }
         for (w in ways) for (p in w.points) degree.merge(p, 1, Int::plus)
-        lanes = tiles.flatMap { it.lanes }.map(::flat).filter(::near)
+        lanes = tiles.flatMap { it.lanes }.map(::flat).filter(::close)
         val around = Envelope(wide)
         buildings = tiles.flatMap { it.buildings }.map { LandBuilding(flat(it.shape), it.heightM) }.filter { it.shape.envelopeInternal.intersects(around) }
         names = tiles.flatMap { it.names }.map { BlockName(it.name, flat(it.points)) }.filter { n -> Envelope().also { e -> n.points.forEach(e::expandToInclude) }.intersects(square) }
@@ -390,14 +392,15 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
 
     /** Angoli tondi quanto la forma permette. */
     private fun rounded(q: Polygon): List<Polygon> {
-        if (!large(q)) {
+        if (!large(q) && q.area < 110) return emptyList()
+        if (!large(q) && !FlatShapes.surelyWider(q, 10.0)) {
             val r = FlatShapes.innerRadius(q)
-            if (r < 1.3 || q.area < 110) return emptyList()
+            if (r < 1.3) return emptyList()
             if (r < 10) return FlatShapes.polygons(FlatShapes.open(q, r * .8)).filter { it.area > 95 }
         }
         val main = FlatShapes.open(q, 8.0)
         // Le strisce lasciate fuori: attaccate all'isolato restano se sono larghe, da sole (tra due strade vicine) quasi sempre.
-        val attached = FlatShapes.polygons(FlatShapes.minus(FlatShapes.open(q, 3.0), main)).filter { it.area > 600 && FlatShapes.innerRadius(it) > 5.5 }
+        val attached = FlatShapes.polygons(FlatShapes.minus(FlatShapes.open(q, 3.0), main)).filter { it.area > 600 && (FlatShapes.surelyWider(it, 5.5) || FlatShapes.innerRadius(it) > 5.5) }
         val alone = if (!large(q)) emptyList() else FlatShapes.polygons(FlatShapes.minus(FlatShapes.open(q, 1.1), main)).filter { it.area > 110 && !it.isWithinDistance(main, .5) }
             .flatMap { s -> FlatShapes.innerRadius(s).let { r -> if (r < 1.3) emptyList() else FlatShapes.polygons(FlatShapes.open(s, min(8.0, r * .8))) } }
         val all = if (attached.isEmpty()) main else FlatShapes.union(attached.map { FlatShapes.grow(it, .05) } + main)
@@ -641,7 +644,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             if (v.isEmpty()) 12.0 else (v[(v.size - 1) / 2] + v[v.size / 2]) / 2
         }
         all.filter { it.h.isNaN() }.forEachIndexed { i, b -> b.h = guessed[i] }
-        val tall = all.filter { it.h >= SHOWN_FROM_M }
+        val here = Envelope(square).apply { for (b in blocks) if (b.envelopeInternal.intersects(square)) expandToInclude(b.envelopeInternal) }.apply { expandBy(60.0) }
+        val tall = all.filter { it.h >= SHOWN_FROM_M && it.shape.envelopeInternal.intersects(here) }
         if (tall.isEmpty()) return emptyList()
         val index = STRtree()
         for (b in all) index.insert(b.shape.envelopeInternal, b)
@@ -652,8 +656,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             if (group.isEmpty()) continue
             var u = FlatShapes.growSharp(FlatShapes.growSharp(FlatShapes.union(group.map { it.shape }), 6.0), -6.0)
             if (out.isNotEmpty()) u = FlatShapes.minus(u, FlatShapes.grow(FlatShapes.union(out.map { it.shape }), .6))
-            val here = u.envelopeInternal
-            val free = FlatShapes.minus(FlatShapes.grow(FlatShapes.union(blocks.filter { it.envelopeInternal.intersects(here) && it !in islands }
+            val around = u.envelopeInternal
+            val free = FlatShapes.minus(FlatShapes.grow(FlatShapes.union(blocks.filter { it.envelopeInternal.intersects(around) && it !in islands }
                 .map { DouglasPeuckerSimplifier.simplify(it, .1) }), -3.2), FlatShapes.grow(lanesShape, 2.4))
             u = FlatShapes.growSharp(FlatShapes.growSharp(FlatShapes.common(u, free), -4.5), 4.5)
             for (raw in FlatShapes.polygons(u)) {
@@ -711,13 +715,15 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         val islands = ArrayList<Polygon>()
         val rough = ArrayList<Polygon>()
         for (q in FlatShapes.polygons(ground)) {
+            // Gli isolati tutti nel margine sono serviti a trovare le strade: disegnarli tocca ai quadrati vicini.
+            if (!q.envelopeInternal.intersects(near)) continue
             val ring = if (large(q)) null else centerOf(q).let { p -> rings.firstOrNull { r -> r.envelopeInternal.contains(p) && r.contains(FlatShapes.factory.createPoint(p)) } }
             val isle = ring?.let(::island)
             if (isle != null && q.area > .55 * isle.area) { if (isle !in islands) islands.add(isle) } else rough.addAll(rounded(q))
         }
         var blocks = underBridges(rough.map(FlatShapes::straighten), bare)
-        blocks = (blocks + FlatShapes.polygons(median).filter { it.area > 60 }.map(FlatShapes::straighten)).map { FlatShapes.polish(it) }
-        blocks = (blocks.flatMap { FlatShapes.polygons(DouglasPeuckerSimplifier.simplify(it, .06)) } + islands).filter { it.envelopeInternal.intersects(wide) }
+        blocks = (blocks + FlatShapes.polygons(median).filter { it.area > 60 && it.envelopeInternal.intersects(near) }.map(FlatShapes::straighten)).map { FlatShapes.polish(it) }
+        blocks = (blocks.flatMap { FlatShapes.polygons(DouglasPeuckerSimplifier.simplify(it, .06)) } + islands)
         val whole = FlatShapes.union(blocks)
 
         val lanesShape = FlatShapes.lighter(FlatShapes.close(FlatShapes.grow(FlatShapes.factory.createMultiLineString(lanesWorthDrawing()
@@ -737,13 +743,13 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         val edges = blocks.filter { it.envelopeInternal.intersects(square) }.flatMap { FlatShapes.inside(it.boundary, exact) }
         val roads = ways.withIndex().filter { (_, w) -> w.line.envelopeInternal.intersects(square) }
             .map { (i, w) -> BlockRoad(w.points, widths[i], w.cls, w.link, w.oneWay, w.ring, w.laneCount) }
-        return Blocks(cell, plane, roads, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median), names)
+        return Blocks(cell, plane, roads, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median, blocks), names)
     }
 
     /** Un numero per ogni metro di mondo: basta a distinguere palazzi e ponti. */
     private fun keyOf(p: Coordinate) = plane.toLL(p).let { Math.round(it.lat * 1e5).toInt() to Math.round(it.lon * 1e5).toInt() }
 
-    private fun bridges(median: Geometry): List<Bridge> = ways.indices.filter { ways[it].bridge && mine(ways[it].soft.let { l -> l[l.size / 2] }) }.map { i ->
+    private fun bridges(median: Geometry, blocks: List<Polygon>): List<Bridge> = ways.indices.filter { ways[it].bridge && mine(ways[it].soft.let { l -> l[l.size / 2] }) }.map { i ->
         val w = ways[i]
         val l = FlatShapes.line(w.soft)
         var deck = FlatShapes.growFlat(l, widths[i] / 2)
@@ -757,7 +763,23 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             deck = FlatShapes.minus(deck, FlatShapes.growSharp(FlatShapes.union(along), 1.4))
             rim = FlatShapes.minus(rim, FlatShapes.growSharp(FlatShapes.union(along), 1.5))
         }
-        Bridge(w.points, deck, rim, keyOf(w.soft[w.soft.size / 2]))
+        Bridge(w.points, deck, rimToShow(i, rim, blocks), keyOf(w.soft[w.soft.size / 2]))
+    }
+
+    /**
+     * Vicino ai capi del ponte [i] l'asfalto attorno è alla sua altezza, e lì il bordo resta solo dove dà su un isolato o su una strada che passa
+     * sotto: un ponticello dentro un incrocio largo lascerebbe due righe in mezzo alla strada.
+     */
+    private fun rimToShow(i: Int, rim: Geometry, blocks: List<Polygon>): Geometry {
+        val w = ways[i]
+        val line = FlatShapes.line(w.points)
+        val ends = FlatShapes.common(FlatShapes.union(listOf(w.from, w.to).map { FlatShapes.grow(FlatShapes.factory.createPoint(it), LEVEL_M) }), rim)
+        if (ends.isEmpty) return rim
+        val e = Envelope(ends.envelopeInternal).apply { expandBy(2.0) }
+        val beside = blocks.filter { it.envelopeInternal.intersects(e) }.map { FlatShapes.grow(FlatShapes.common(it, FlatShapes.factory.toGeometry(e)), 1.6) }
+        val under = ways.filter { o -> o.line.envelopeInternal.intersects(line.envelopeInternal) && o.points.none { it in w.points } && FlatShapes.line(o.points).intersects(line) }
+            .map { FlatShapes.grow(it.line, it.widthM / 2 + 4) }
+        return FlatShapes.minus(rim, FlatShapes.minus(ends, FlatShapes.union(beside + under)))
     }
 
     companion object {
@@ -765,6 +787,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         private const val MARGIN_M = 250.0
         private const val JOIN_M = .7
         private const val INNER_M = 6.5
+        /** Fin dove, attorno ai capi di un ponte, le strade sono di sicuro alla sua altezza. */
+        private const val LEVEL_M = 20.0
         private const val LANE_M = 2.7
         private const val SHORT_LANE_M = 35.0
         /** Come in GTA 6 si vedono solo i palazzi alti. */

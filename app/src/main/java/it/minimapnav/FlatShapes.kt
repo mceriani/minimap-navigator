@@ -65,6 +65,12 @@ internal object FlatShapes {
     /** Raggio del cerchio più grande che ci sta dentro. */
     fun innerRadius(q: Polygon): Double = MaximumInscribedCircle(q, max(.05, max(q.envelopeInternal.width, q.envelopeInternal.height) / 1000)).radiusLine.length
 
+    /** true se un cerchio di raggio [m] ci sta di sicuro. [innerRadius] costa molto di più, e quasi sempre basta guardare dal centro. */
+    fun surelyWider(q: Polygon, m: Double): Boolean {
+        val edge = q.boundary
+        return listOf(q.centroid, q.interiorPoint).any { q.contains(it) && !edge.isWithinDistance(it, m) }
+    }
+
     fun length(l: List<Coordinate>): Double { var m = 0.0; for (i in 1 until l.size) m += l[i].distance(l[i - 1]); return m }
 
     /** Punti alla stessa distanza tra loro, circa [step] metri. */

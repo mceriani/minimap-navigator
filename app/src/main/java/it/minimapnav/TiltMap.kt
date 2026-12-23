@@ -1,5 +1,6 @@
 package it.minimapnav
 
+import android.graphics.PointF
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
@@ -29,7 +30,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
  * Due lavori in sottofondo: [slow] prepara la linea e le forme ferme quando arriva un quadrato, [fast] la foschia e i semafori mentre si va.
  */
 class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val post: (() -> Unit) -> Unit) {
-    private val cells = TiltCells({ t -> tiles.raw(t)?.let { LandTile.read(it, t.first, t.second) } }, tiles::settled) { c, e -> Log.e(TAG, "quadrato saltato: $c", e) }
+    private val cells = TiltCells({ t -> tiles.raw(t)?.let { LandTile.read(it, t.first, t.second) } }, tiles::settled,
+        { c, ms, cpu -> Log.i(TAG, "quadrato ${c.x}/${c.y}: $ms ms, di cui $cpu di conti") }, SystemClock::currentThreadTimeMillis) { c, e -> Log.e(TAG, "quadrato saltato: $c", e) }
     private val slow = worker()
     private val fast = worker()
     @Volatile private var closed = false
@@ -140,7 +142,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         if (view.width == 0 || hud.width == 0) return
         val dp = hud.resources.displayMetrics.density
         val now = take(given)
-        allowPitch(map)
+        allowPitch(map, hud, view, now)
         val t = trip
         val ready = t != null && now.onLine && t.ready(now.doneM)
         val p = if (t != null && ready) t.at(now.doneM) else LL(now.lat, now.lon)
@@ -202,7 +204,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
      * Il motore accetta un massimo più alto e allora i 60 gradi ci stanno tutti, ma la classe Java lo rifiuta: si passa dal campo privato.
      * Se una versione nuova lo cambia la mappa resta un po' meno inclinata, e nel registro si legge.
      */
-    private fun allowPitch(map: MapLibreMap) {
+    private fun allowPitch(map: MapLibreMap, hud: HudView, view: MapView, now: Now) {
         if (pitchOf !== map) {
             pitchOf = map
             try {
@@ -214,7 +216,13 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         } else if (!pitchTold && scale > 0) {
             // Al primo giro la telecamera non si è ancora mossa.
             pitchTold = true
-            Log.i(TAG, "inclinazione vera: ${map.cameraPosition.tilt.roundToInt()} gradi")
+            // Quanta strada si vede davanti all'auto, chiesta alla mappa e secondo i nostri conti: devono tornare.
+            val dp = hud.resources.displayMetrics.density
+            val see = standing(hud, now).let { TiltView(it.car, it.heading, scale, it.width, it.height, it.carX, it.carY) }
+            fun ahead(y: Double) = map.projection.fromScreenLocation(PointF((see.carX * dp).toFloat(), (y * dp).toFloat())).let { Geo.distance(wasLat, wasLon, it.latitude, it.longitude).roundToInt() }
+            fun told(y: Double) = "${ahead(y)} m (attesi ${see.aheadAt(y).roundToInt()})"
+            val panel = if (hud.round) "" else ", sotto il pannello ${told((hud.tiltFree().top - view.top) / dp.toDouble())}"
+            Log.i(TAG, "inclinazione vera: ${map.cameraPosition.tilt.roundToInt()} gradi, si vede fino a ${told(0.0)}$panel, ${if (hud.round) "mappa rotonda" else "telefono"}")
         }
     }
 
@@ -250,13 +258,14 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
                 val seen = see.cells()
                 list.addAll(seen)
                 if (t != null) {
-                    // La linea guarda anche un po' dietro e un po' più avanti di quello che si vede.
-                    list.addAll(t.cells(now.doneM - 60, now.doneM + LINE_AHEAD_M))
+                    // La linea guarda anche un po' dietro e un po' più avanti di quello che si vede. Il pezzo lontano viene per ultimo.
+                    list.addAll(t.cells(now.doneM - 60, now.doneM + AHEAD_STEPS * AHEAD_STEP_M))
                     // Quello che si vedrà più avanti, dopo le svolte.
                     for (m in 1..AHEAD_STEPS) {
                         val at = now.doneM + m * AHEAD_STEP_M
                         if (at < t.endM) list.addAll(TiltView(t.at(at), t.mapBearing(at), see.metersPerDp, see.width, see.height, see.carX, see.carY).cells())
                     }
+                    list.addAll(t.cells(now.doneM, now.doneM + LINE_AHEAD_M))
                 }
                 val order = list.toList()
                 wantedTiles = order.flatMap { it.tiles }.distinct()

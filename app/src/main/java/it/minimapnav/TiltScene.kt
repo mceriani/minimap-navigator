@@ -68,12 +68,12 @@ object TiltShapes {
         for (i in 0 until BANDS) {
             val y0 = end * i / BANDS
             val y1 = end * (i + 1) / BANDS
-            // In cima un margine: girando, da dietro non deve spuntare un pezzo senza foschia.
-            val a = view.aheadAt(if (i == 0) -20.0 else y0)
+            // Margini larghi in cima e ai lati: girando, prima che la foschia si rifaccia, non deve spuntare un pezzo senza.
+            val a = view.aheadAt(if (i == 0) -.1 * view.height else y0)
             val b = view.aheadAt(y1)
             val v = TiltStyle.hazeAt(colors, (y0 + y1) / 2, view.carY)
             fun corner(right: Boolean, ahead: Double) = view.metersPerDpAt(ahead).let { m ->
-                plane.fromLL(view.ground(if (right) (view.width * 1.25 - view.carX) * m else -(view.carX + view.width * .25) * m, ahead))
+                plane.fromLL(view.ground(if (right) (view.width * 2 - view.carX) * m else -(view.carX + view.width) * m, ahead))
             }
             val band = FlatShapes.factory.createPolygon(arrayOf(corner(false, a), corner(true, a), corner(true, b), corner(false, b), corner(false, a)))
             var rest: Geometry = band

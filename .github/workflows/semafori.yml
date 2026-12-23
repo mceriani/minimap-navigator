@@ -3,8 +3,6 @@ name: Semafori d'Italia
 # Rifà il file dei semafori dentro l'app, partendo dai dati di OpenStreetMap di Geofabrik.
 on:
   workflow_dispatch:
-  push:
-    branches: [semafori]
 
 permissions:
   contents: write

@@ -113,7 +113,7 @@ class MapTest {
         }
     }
 
-    /** Scelte approvate da Marco sulle immagini: percorso circa metà della strada, vie e principali quasi della stessa misura di colore. */
+    /** Scelte approvate sulle immagini: percorso circa metà della strada, vie e principali quasi della stessa misura di colore. */
     @Test
     fun roadsKeepTheApprovedWidths() {
         for (z in listOf(15.0, 15.5, 16.0, 17.0, 18.0)) {

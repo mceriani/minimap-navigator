@@ -45,6 +45,8 @@ gps_walk() {
   done
 }
 
+# Come si riconosce nel registro che si è chiusa la nostra app, e non una di sistema dell'emulatore.
+CADUTA='Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)|>>> it\.minimapnav <<<'
 shot() {
   # $1 = nome, $2 = extra per la vista e lo stile
   adb shell am force-stop $APP
@@ -86,7 +88,7 @@ shot() {
   adb exec-out screencap -p > "schermate/$1.png"
   registro "schermate/$1-logcat.txt"
   # Conta solo i crash della nostra app: a volte cadono app di sistema dell'emulatore, che non c'entrano.
-  if grep -qE "Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)|>>> it\.minimapnav <<<" "schermate/$1-logcat.txt"; then
+  if grep -qE "$CADUTA" "schermate/$1-logcat.txt"; then
     grep -B 5 -A 40 -E "Process: it\.minimapnav|Fatal signal.*\(it\.minimapnav\)" "schermate/$1-logcat.txt" | head -80
     echo "ERRORE: l'app si è chiusa ($1)"
     return 1
@@ -144,6 +146,11 @@ shot_retry() {
     done
     sleep 30
     shot "$@" && return 0
+  fi
+  # L'app chiusa o bloccata è un errore grave: il resto del giro andrebbe rifatto comunque, e un giro costa più di un'ora.
+  if grep -qE "$CADUTA|ANR in it\.minimapnav" "schermate/$1-logcat.txt" 2>/dev/null && ! grep -q "WATCHDOG KILLING" "schermate/$1-logcat.txt"; then
+    echo "ERRORE GRAVE: mi fermo a $1"
+    exit 1
   fi
   return 1
 }

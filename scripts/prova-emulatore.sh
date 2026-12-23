@@ -16,17 +16,6 @@ adb shell pm disable-user --user 0 com.google.android.googlesdksetup || true
 adb shell cmd overlay list | grep -iE "cutout|navbar" || true
 adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
-# Appena acceso l'emulatore può restare qualche minuto senza rete: senza strade ogni prova fallirebbe.
-# A volte non arriva affatto: spengo e riaccendo il Wi-Fi e i dati. ("VALIDATED" da solo compare anche senza rete.)
-rete() { adb shell dumpsys connectivity | grep -q "Active default network: [0-9]"; }
-for t in $(seq 1 100); do
-  rete && break
-  if [ "$t" = 30 ] || [ "$t" = 65 ]; then
-    for c in disable enable; do adb shell svc wifi $c; adb shell svc data $c; sleep 3; done
-  fi
-  sleep 3
-done
-
 # Appena acceso, Android fa partire decine di servizi insieme e per qualche minuto blocca chiunque, anche la nostra app: aspetto
 # che il carico scenda, al massimo quattro minuti.
 for t in $(seq 1 48); do
@@ -35,6 +24,22 @@ for t in $(seq 1 48); do
   sleep 5
 done
 echo "carico prima di cominciare: $carico"
+
+# L'emulatore può restare qualche minuto senza rete, o perderla mentre Android finisce di accendersi: senza strade ogni prova
+# fallirebbe. A volte non arriva affatto: spengo e riaccendo il Wi-Fi e i dati. ("VALIDATED" da solo compare anche senza rete.)
+rete() { adb shell dumpsys connectivity | grep -q "Active default network: [0-9]"; }
+aspetta_rete() {
+  for t in $(seq 1 100); do
+    rete && return 0
+    if [ "$t" = 30 ] || [ "$t" = 65 ]; then
+      for c in disable enable; do adb shell svc wifi $c; adb shell svc data $c; sleep 3; done
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+aspetta_rete
 
 # Salva in $1 solo le righe del registro che servono: quelle dell'app e quelle di Android su crash, blocchi e finestre. Le
 # altre app dell'emulatore ci scrivono di tutto, e le schermate finiscono nel repository.
@@ -194,7 +199,7 @@ adb shell am start -n $APP/.MainActivity
 gps_walk
 sleep 25
 # Senza rete non compare nessuna strada, e ogni scena aspetterebbe minuti per niente: meglio fermarsi subito.
-if ! rete && ! adb logcat -d | grep -q "Mbgl-ConnectivityReceiver: connected - true"; then
+if ! aspetta_rete && ! adb logcat -d | grep -q "Mbgl-ConnectivityReceiver: connected - true"; then
   adb shell dumpsys connectivity | head -40
   echo "ERRORE GRAVE: l'emulatore non ha la rete, mi fermo prima delle scene (non dipende dall'app: basta rilanciare)"
   exit 1

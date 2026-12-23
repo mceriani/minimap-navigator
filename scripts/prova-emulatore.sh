@@ -27,6 +27,15 @@ for t in $(seq 1 100); do
   sleep 3
 done
 
+# Appena acceso, Android fa partire decine di servizi insieme e per qualche minuto blocca chiunque, anche la nostra app: aspetto
+# che il carico scenda, al massimo quattro minuti.
+for t in $(seq 1 48); do
+  carico=$(adb shell cat /proc/loadavg | cut -d. -f1)
+  adb shell am get-started-user-state 0 | grep -q RUNNING_UNLOCKED && [ "${carico:-99}" -lt 5 ] && break
+  sleep 5
+done
+echo "carico prima di cominciare: $carico"
+
 # Salva in $1 solo le righe del registro che servono: quelle dell'app e quelle di Android su crash, blocchi e finestre. Le
 # altre app dell'emulatore ci scrivono di tutto, e le schermate finiscono nel repository.
 registro() {
@@ -153,7 +162,8 @@ shot_retry() {
     echo "ERRORE GRAVE: due scene di fila senza strade, mi fermo a $1"
     exit 1
   fi
-  if grep -q "WATCHDOG KILLING" "schermate/$1-logcat.txt"; then
+  # Lo stesso se insieme alla nostra si è bloccata un'app di Android: è l'emulatore in affanno. Se succede ancora, vale come errore.
+  if grep -qE "WATCHDOG KILLING|ANR in (com\.google|com\.android|android)\." "schermate/$1-logcat.txt"; then
     echo "Il sistema dell'emulatore si è bloccato durante $1: aspetto che riparta e riprovo"
     adb wait-for-device
     for t in $(seq 1 60); do

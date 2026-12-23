@@ -485,6 +485,9 @@ class TripTest {
         val broken = 3 to 4
         val near = NearTiles(dir, "mappa", fetch)
         assertFalse(near.ready(listOf(a)))
+        near.want(listOf(a))
+        waitFor { near.ready(listOf(a)) }
+        // Dopo, non insieme: se il riquadro rotto arrivasse per primo, la pausa chiesta dal server fermerebbe anche quello buono.
         near.want(listOf(a, broken))
         waitFor { near.ready(listOf(a, broken)) }
         assertEquals(setOf(a), near.get(listOf(a, broken)).keys)

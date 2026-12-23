@@ -115,10 +115,51 @@ class JourneyTest {
         }
         assertEquals(r.length, car.m, 0.1)
         assertEquals(0.0, car.speed, 0.0)
-        assertTrue("in autostrada $tops", tops[true]!! in 105.0..130.0)
-        assertTrue("sulle altre strade $tops", tops[false]!! in 45.0..90.0)
-        // Più o meno il tempo che dà il motore: le strade più lente di 20 all'ora qui si fanno a 20.
-        assertTrue("${t / 1000} s contro ${r.seconds}", t / 1000.0 in r.seconds * 0.6..r.seconds * 1.3)
+        assertTrue("in autostrada $tops", tops[true]!! in 110.0..130.0)
+        assertTrue("sulle altre strade $tops", tops[false]!! in 60.0..90.0)
+        // Un po' meno del tempo che dà il motore, che conta anche semafori e soste.
+        assertTrue("${t / 1000} s contro ${r.seconds}", t / 1000.0 in r.seconds * 0.4..r.seconds)
+    }
+
+    /**
+     * Il motore pubblico dà le medie di chi ci guida, soste comprese: in paese dai 14 ai 19 all'ora. Prese alla lettera l'auto simulata andava a
+     * 20 all'ora fissi per interi viaggi. La risposta registrata viene dallo stesso motore con le stesse medie.
+     */
+    @Test fun auto_simulata_in_paese_non_va_a_passo_d_uomo() {
+        val r = Route.parse(javaClass.getResource("/percorso-vero.json")!!.readText(), 1)!!
+        // Le vie di paese, a cui il motore dà meno di 20 all'ora. Sotto i 9 sono strade private: lì si va piano davvero.
+        val slow = r.crossings.withIndex().filter { (i, c) ->
+            val end = r.crossings.getOrNull(i + 1)?.m ?: r.length
+            end - c.m > 60 && (end - c.m) / c.seconds in 9 / 3.6..20 / 3.6
+        }
+        assertTrue("servono strade lente", slow.size >= 3)
+        val pace = SimulatedCar.Pace(r)
+        for ((i, c) in slow) {
+            val end = r.crossings.getOrNull(i + 1)?.m ?: r.length
+            val top = generateSequence(c.m) { it + 5 }.takeWhile { it < end }.maxOf { pace.at(it) } * 3.6
+            assertTrue("a ${c.m.toInt()} m si va al massimo a ${top.toInt()} all'ora", top > 28)
+        }
+        // E mai più di un minuto di fila sotto i 23.
+        val car = SimulatedCar(Fix(r.points[0], null, 0.0, 5.0, 0))
+        car.follow(pace)
+        var t = 0L
+        var since = 0L
+        while (car.m < r.length - 1 && t < 7_200_000) {
+            t += 200
+            car.drive(t)
+            if (car.speed * 3.6 > 23) since = t
+            assertTrue("da ${since / 1000} a ${t / 1000} s sempre piano", t - since < 60_000)
+        }
+    }
+
+    /** Una superstrada per il motore è da circa 72 all'ora di media, una provinciale da 47: solo la prima è una strada veloce. */
+    @Test fun superstrade_riconosciute_dalle_velocita_medie() {
+        fun road(kmh: Double) = (0..9).map { LL(45.0 + it * 0.001, 9.0) }.let { p ->
+            val step = Geo.distance(p[0], p[1])
+            Route(1, p, (0..8).map { Crossing(it * step, it, 2, false, false, false, step / (kmh / 3.6)) }, emptyList())
+        }
+        for (v in listOf(62.0, 72.0, 105.0)) assertTrue("$v", road(v).fastAfter(2))
+        for (v in listOf(15.0, 31.0, 47.0, 57.0)) assertTrue("$v", !road(v).fastAfter(2))
     }
 
     @Test fun auto_simulata_passa_al_percorso_nuovo_solo_se_ci_sta_sopra() {

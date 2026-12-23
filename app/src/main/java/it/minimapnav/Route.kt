@@ -107,7 +107,11 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
         /** Fin dove si allargano e si richiudono le corsie di un casello. */
         private const val GATE_BEFORE_M = 300.0
         private const val GATE_AFTER_M = 300.0
-        private const val FAST_MS = 75 / 3.6
+        /**
+         * Da quanti metri al secondo una strada è veloce. Il motore non dà i limiti ma le medie di chi ci guida: in Italia una superstrada ne ha
+         * da 62 a 100 all'ora, una provinciale fuori dai paesi attorno a 47.
+         */
+        private const val FAST_MS = 60 / 3.6
         /** Quanto prima e dopo una rotonda si guarda la direzione delle strade: attaccato all'anello curvano. */
         private const val RING_LOOK_M = 25.0
 

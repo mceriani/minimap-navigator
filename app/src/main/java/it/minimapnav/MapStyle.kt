@@ -217,7 +217,7 @@ object MapStyle {
         }
         // Stradine e accessi privati. Dove passano a lungo sotto una casa o una strada sono sbiaditi come le gallerie, ma senza bordo.
         val service = ex("any", if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads(), CLOSED_STREET)
-        val quiet = blend(s.ground, s.service, QUIET_TINT)
+        val quiet = quiet(s)
         if (bridges) put("gallerie-servizio", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.service, 0.35f)), "line-width" to width(RoadWidths.SERVICE)),
             ROUND, ex("all", service, IN_TUNNEL), 14.0, "transportation")
         // Le sterrate stanno sotto a tutte le strade asfaltate: sottili, tratteggiate e senza bordo.
@@ -428,6 +428,8 @@ object MapStyle {
 
     /** Quanto resta del colore delle stradine in quelle spente, e quanto del loro bordo. */
     private const val QUIET_TINT = 0.5f
+    /** Quanto le stradine spente si devono staccare almeno dal terreno o dal loro bordo: negli stili più bui metà del colore non basta. */
+    private const val QUIET_CONTRAST = 1.45
     private const val QUIET_EDGE = 0.7
 
     /** Larghezza di una strada a ogni zoom: le rampe, e le carreggiate a senso unico delle strade grandi, sono più strette. [add] = in più, in dp. */
@@ -557,10 +559,11 @@ object MapStyle {
     }
 
     /** Colore della freccia della svolta sul quadrato del colore del percorso: bianca, o scura se il percorso è giallo. */
-    fun inkOn(c: Int): Int {
+    fun inkOn(c: Int): Int = if (luminance(c) > 0.4) 0xFF15181D.toInt() else 0xFFFFFFFF.toInt()
+
+    private fun luminance(c: Int): Double {
         fun part(shift: Int) = ((c shr shift and 255) / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
-        val luminance = 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
-        return if (luminance > 0.4) 0xFF15181D.toInt() else 0xFFFFFFFF.toInt()
+        return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
     }
 
     fun needsGlyphs(options: Set<Option>) =
@@ -568,6 +571,16 @@ object MapStyle {
 
     /** Filtro: ["in", ["get", "class"], ["literal", [...]]] */
     private fun inClass(classes: List<String>) = ex("in", get("class"), ex("literal", JSONArray(classes)))
+
+    /** Colore delle corsie di parcheggio e delle vie private: più spento delle altre stradine, ma sempre visibile. */
+    fun quiet(s: RadarStyle): Int = (0..10).map { blend(s.ground, s.service, QUIET_TINT + it * (1 - QUIET_TINT) / 10) }
+        .let { all -> all.firstOrNull { maxOf(contrast(it, s.ground), contrast(it, s.roadOutline)) >= QUIET_CONTRAST } ?: all.last() }
+
+    /** Da 1, colori ugualmente chiari, a 21, bianco e nero. */
+    fun contrast(a: Int, b: Int): Double {
+        val (dark, light) = listOf(luminance(a), luminance(b)).sorted()
+        return (light + 0.05) / (dark + 0.05)
+    }
 
     /** Mescola due colori: f = 0 tutto [a], f = 1 tutto [b]. */
     fun blend(a: Int, b: Int, f: Float): Int {

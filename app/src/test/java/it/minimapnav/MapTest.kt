@@ -324,6 +324,7 @@ class MapTest {
         assertEquals(100.0 + 24.0, long.quietMeters(), 4.0)
         // Più sottile delle altre, ma non sparisce.
         assertEquals(RoadWidths.service.at(17.0) * RoadWidths.QUIET, RoadWidths.drawn(long.first { it.quiet }, 17.0), 0.01)
+        for (s in RadarStyle.ALL) assertTrue(s.name, maxOf(MapStyle.contrast(MapStyle.quiet(s), s.ground), MapStyle.contrast(MapStyle.quiet(s), s.roadOutline)) >= 1.45)
     }
 
     @Test

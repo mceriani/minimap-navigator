@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -46,6 +47,20 @@ class LiveTripTest {
         assertTrue(t.tripM > r.length)
         assertEquals("il semaforo prima dell'anello non si sposta", 100.0, t.lights[0], 1.0)
         assertTrue(t.lights[1] > 500)
+    }
+
+    @Test
+    fun roundaboutsAreLookedForOnlyWhenTheTilesChange() {
+        val loop = (0..12).map { p(20 * Math.cos(it * PI / 6), 20 * Math.sin(it * PI / 6)) }
+        fun tile(vararg roads: Road) = RoadTile(roads.toList(), emptyList(), emptyList())
+        val a = tile(Road(loop, 1))
+        val b = tile(Road(listOf(p(20.0, 0.0), p(200.0, 0.0))))
+        val around = RingsAround()
+        val first = around.of(listOf(a, b))
+        assertEquals(1, first.size)
+        assertSame("stessi riquadri, in un altro ordine", first, around.of(listOf(b, a)))
+        assertEquals("un riquadro riscaricato", 0, around.of(listOf(tile(), b)).size)
+        assertEquals(1, around.of(listOf(a, b)).size)
     }
 
     @Test

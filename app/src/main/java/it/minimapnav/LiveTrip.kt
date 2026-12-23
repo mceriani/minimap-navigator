@@ -5,6 +5,25 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
+ * Le rotonde qui attorno. Trovarle è la parte lenta di una linea nuova: si cercano solo quando i riquadri cambiano, così dopo un ricalcolo
+ * sono già pronte. Si usa da un thread solo.
+ */
+class RingsAround {
+    private var tiles: Set<RoadTile> = emptySet()
+    private var rings: List<Ring> = emptyList()
+
+    fun of(here: Collection<RoadTile>): List<Ring> {
+        // Contano i riquadri, non il loro nome: uno riscaricato può avere strade diverse. RoadTile si confronta per identità.
+        val now = here.toSet()
+        if (now != tiles) {
+            rings = Roundabouts.find(here.flatMap { it.roads })
+            tiles = now
+        }
+        return rings
+    }
+}
+
+/**
  * Il pezzo di percorso vero attorno all'auto, pronto da disegnare. Un viaggio può essere lungo centinaia di chilometri: si prepara solo
  * quello che si vede, e si rifà andando avanti ([goodFor]). Si prepara fuori dal thread che disegna.
  *

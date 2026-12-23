@@ -140,6 +140,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         if (view.width == 0 || hud.width == 0) return
         val dp = hud.resources.displayMetrics.density
         val now = take(given)
+        allowPitch(map)
         val t = trip
         val ready = t != null && now.onLine && t.ready(now.doneM)
         val p = if (t != null && ready) t.at(now.doneM) else LL(now.lat, now.lon)
@@ -193,6 +194,29 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     }
 
     private var diameterWas: Double? = null
+    private var pitchOf: MapLibreMap? = null
+    private var pitchTold = false
+
+    /**
+     * Con l'auto in basso MapLibre non inclina fino al suo massimo: a 60 gradi toglie quello che l'auto sta sotto il centro, e ne restano 53.
+     * Il motore accetta un massimo più alto e allora i 60 gradi ci stanno tutti, ma la classe Java lo rifiuta: si passa dal campo privato.
+     * Se una versione nuova lo cambia la mappa resta un po' meno inclinata, e nel registro si legge.
+     */
+    private fun allowPitch(map: MapLibreMap) {
+        if (pitchOf !== map) {
+            pitchOf = map
+            try {
+                val engine = MapLibreMap::class.java.getDeclaredField("nativeMapView").apply { isAccessible = true }.get(map)!!
+                engine.javaClass.getMethod("setMaxPitch", Double::class.javaPrimitiveType).apply { isAccessible = true }.invoke(engine, TiltView.PITCH + PITCH_ROOM)
+            } catch (e: Exception) {
+                Log.w(TAG, "inclinazione massima non cambiata", e)
+            }
+        } else if (!pitchTold && scale > 0) {
+            // Al primo giro la telecamera non si è ancora mossa.
+            pitchTold = true
+            Log.i(TAG, "inclinazione vera: ${map.cameraPosition.tilt.roundToInt()} gradi")
+        }
+    }
 
     /** Se il viaggio è cambiato rifà la linea, tenendo quello che resta buono. Ritorna [now] con i metri contati come in [trip]. */
     private fun take(now: Now): Now {
@@ -417,6 +441,8 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     companion object {
         private const val TAG = "MinimapNav"
         private const val LINE_AHEAD_M = 1400.0
+        /** Quanto il massimo del motore deve stare sopra: con l'auto in fondo allo schermo ne toglie 15. */
+        private const val PITCH_ROOM = 20.0
         private const val AHEAD_STEPS = 4
         private const val SHAPE_RETRY_MS = 5000L
         private const val AHEAD_STEP_M = 150.0

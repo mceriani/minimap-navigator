@@ -120,6 +120,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
     private val nearTiles by nearTilesMade
     private val routeSearch = Executors.newSingleThreadExecutor()
+    /** Solo per [routeSearch]. */
+    private val ringsAround = RingsAround()
     private val prefs by lazy { getSharedPreferences("impostazioni", MODE_PRIVATE) }
     private var styleIndex = 0
     private var detail = MapStyle.Detail.MED
@@ -753,6 +755,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Percorso da colorare sulla mappa, diviso per grandezza della strada sotto. */
     private var route: List<TripLine.Part> = emptyList()
 
+    /** C'è un percorso disegnato, o dopo un ricalcolo sta per tornare: in quell'attimo il resto della mappa non deve cambiare. */
+    private val hasLine: Boolean get() = route.isNotEmpty() || live?.lineComing == true
+
     /** Mappa a cui è già stato applicato il velo di "Percorso in risalto", e se era acceso. */
     private var focusStyle: Style? = null
     private var focusOn = false
@@ -760,7 +765,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** "Percorso in risalto": scurisce tutto tranne il percorso, ma solo se un percorso c'è. */
     private fun pushFocus() {
         val st = map?.style ?: return
-        hud.hasRoute = route.isNotEmpty()
+        hud.hasRoute = hasLine
         val on = MapStyle.Option.FOCUS in options && hud.hasRoute
         // Il percorso si aggiorna di continuo mentre si viaggia: il velo si tocca solo quando cambia qualcosa.
         if (focusStyle === st && focusOn == on) return
@@ -784,7 +789,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Dice alla mappa dove passa tutto il viaggio, per non scriverci sopra: solo quando il viaggio cambia, non a ogni passo. */
     private fun pushClearLine() {
         val st = map?.style ?: return
-        val line = if (route.isEmpty()) null else ride?.current()?.line
+        val line = if (!hasLine) null else ride?.current()?.line
         if (clearStyle === st && clearLine === line) return
         val src = st.getSourceAs<GeoJsonSource>(MapStyle.CLEAR_SOURCE) ?: return
         clearStyle = st
@@ -1203,7 +1208,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun tiltNow(): TiltMap.Now {
         val r = ride
-        val trip = r?.current()
+        // Appena arriva un percorso nuovo la linea vecchia non si deve più vedere, anche se quella nuova non è pronta.
+        val trip = if (live?.lineComing == true) null else r?.current()
         val done = r?.done ?: 0.0
         return TiltMap.Now(lat, lon, heading, speed * 3.6, trip, onLine, done, trip?.shownTo(done, TILT_SHOWN_M) ?: 0.0, r?.end(), MapStyle.Option.LIGHTS in options,
             setOf(hud.streetName, hud.maneuverStreet))
@@ -1615,6 +1621,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private var checked = 0L
         private val glide = Glide()
         private var glideOn: Route? = null
+        /** L'ultimo percorso arrivato, e da quando la sua linea si sta preparando. */
+        private var wanted: Route? = null
+        private var wantedAt = 0L
+        /** La linea vecchia è già stata tolta e quella nuova non è ancora pronta. */
+        var lineComing = false
+            private set
         /** Quanto è spostata la freccia dalla linea, in gradi, mentre ci entra: sparisce in un secondo. */
         private var asideLat = 0.0
         private var asideLon = 0.0
@@ -1629,9 +1641,23 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (t == null) return
             prepare(t)
             val s = shown
+            if (wanted !== t.route) {
+                wanted = t.route
+                wantedAt = SystemClock.elapsedRealtime()
+            }
             val good = s != null && s.route === t.route && !t.offRoute
             if (!good) {
                 onLine = false
+                // Le indicazioni sono già quelle del percorso nuovo: quella vecchia non può restare disegnata, manderebbe da un'altra parte.
+                if (s?.route !== t.route && route.isNotEmpty()) {
+                    lineComing = true
+                    lastRouteUpdate = 0L
+                    route = emptyList()
+                    pushRoute()
+                } else if (route.isEmpty() && s != null && s.route === t.route) {
+                    // Già di nuovo fuori dal percorso, e magari senza rete: la strada a cui tornare si deve vedere lo stesso.
+                    showLine(s, s.lineM(t.done))
+                }
                 return
             }
             s!!
@@ -1656,10 +1682,17 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             setTarget(p.lat + asideLat, p.lon + asideLon, s.mapBearing(done), if (t.blind) 0f else t.speed.toFloat())
             if (now - lastRouteUpdate >= 100) {
                 lastRouteUpdate = now
-                val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
-                route = s.line.glow(done + hidden, s.shownTo(done, ROUTE_SHOWN_M))
-                pushRoute()
+                showLine(s, done)
             }
+        }
+
+        /** Colora la strada davanti, da [m] metri della linea. */
+        private fun showLine(s: LiveTrip, m: Double) {
+            done = m
+            val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
+            route = s.line.glow(m + hidden, s.shownTo(m, ROUTE_SHOWN_M))
+            lineComing = false
+            pushRoute()
         }
 
         /** Rifà la linea quando cambia il percorso, quando si è andati avanti, e quando arrivano strade nuove: danno la larghezza e le rotonde. */
@@ -1676,12 +1709,15 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             tilesUsed = tiles.keys
             val lights = journey.routeLights
             routeSearch.execute {
-                val made = LiveTrip(t.route, t.done, Roundabouts.direct(tiles.values.flatMap { it.roads }).rings, tiles.values.flatMap { it.drawn }, lights)
+                val made = LiveTrip(t.route, t.done, ringsAround.of(tiles.values), tiles.values.flatMap { it.drawn }, lights)
                 runOnUiThread {
                     if (making !== mine) return@runOnUiThread
                     making = null
                     if (live !== this || journey.trip == null) return@runOnUiThread
-                    if (shown?.route !== made.route) arrowsZoom = 0.0
+                    if (shown?.route !== made.route) {
+                        arrowsZoom = 0.0
+                        if (made.route === wanted) Log.i(TAG, "linea nuova dopo ${SystemClock.elapsedRealtime() - wantedAt} ms")
+                    }
                     shown = made
                     pictureOld = true
                 }

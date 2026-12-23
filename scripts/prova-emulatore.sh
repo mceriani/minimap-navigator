@@ -454,7 +454,7 @@ inclinata() {
   if [ -z "${SOLO:-}" ] || ! echo "$nome" | grep -qE "^($SOLO)$"; then return 0; fi
   case "$nome" in *-vulkan) adb install -r app-vulkan.apk || return 1;; esac
   POSTO="${POSTO:-9.2020 45.4815}" PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" PAUSA=${PAUSA:-35} \
-    REQUIRE="auto ferma a|vista: inclinata|forme: [1-9]${CERCA:-}" shot_retry "$nome" "--ei detail 1 --es options $OPZIONI --ez demo true --ef trip 1500 --ef stop 1260 $extra" || return 1
+    REQUIRE="auto ferma a|vista: inclinata|inclinazione vera: 60|forme: [1-9]${CERCA:-}" shot_retry "$nome" "--ei detail 1 --es options $OPZIONI --ez demo true --ef trip 1500 --ef stop 1260 $extra" || return 1
   if grep -E "(forme|foschia|segni|quadrato) saltat|giro saltato|Mbgl.*(line string|ERROR)" "schermate/$nome-logcat.txt"; then
     echo "ERRORE: errori nel disegno della vista inclinata ($nome)"
     return 1

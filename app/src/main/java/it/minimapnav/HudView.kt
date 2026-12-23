@@ -91,6 +91,10 @@ class HudView(context: Context) : View(context) {
 
     /** Vista inclinata a tutto schermo: dove possono stare la "N" e la meta. */
     fun tiltFree() = RectF(20 * dp, freeArea.top, width - 20 * dp, freeArea.bottom + 33 * dp)
+    /** Fin dove possono scendere, a sinistra e a destra: più in basso ci sono i tasti e la scritta della simulazione. */
+    fun tiltSides() = tiltFree().bottom.let { min(it, leftTaken - 18 * dp) to min(it, rightTaken - 18 * dp) }
+    private var leftTaken = Float.MAX_VALUE
+    private var rightTaken = Float.MAX_VALUE
 
     /** Dove sta l'auto sullo schermo: la mappa viene centrata su questo punto. */
     fun carPoint(w: Float, h: Float, tilted: Boolean = this.tilted): PointF =
@@ -623,6 +627,8 @@ class HudView(context: Context) : View(context) {
             pill(canvas, w / 2f, barTop - 26 * dp, streetName, 16f, w - 48 * dp)
             labelAreas.add(RectF(rect.left, rect.top, rect.right, rect.bottom))
         }
+        leftTaken = if (simulating) barTop - (82 + 54 + 14) * dp else Float.MAX_VALUE
+        rightTaken = if (traveling) barTop - (82 + 32) * dp else Float.MAX_VALUE
         if (traveling) {
             val cy = barTop - 82 * dp
             closedButton(canvas, RectF(w - 76 * dp, cy - 32 * dp, w - 12 * dp, cy + 32 * dp))

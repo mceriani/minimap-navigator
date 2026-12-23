@@ -187,13 +187,15 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
 
         // Sopra la mappa: la freccia nel disco, il nord e la meta.
         val unit = (diameter ?: 720.0) / 720
-        val free = if (hud.round) null else hud.tiltFree().let { TiltView.Free(it.left / dp.toDouble(), it.top / dp.toDouble(), it.right / dp.toDouble(), it.bottom / dp.toDouble()) }
+        val free = if (hud.round) null else hud.tiltFree().let { TiltView.Free(it.left / dp.toDouble(), it.top / dp.toDouble(), it.right / dp.toDouble(), it.bottom / dp.toDouble(),
+            hud.tiltSides().first / dp.toDouble(), hud.tiltSides().second / dp.toDouble()) }
         val north = see.toward(carX - Math.sin(heading) * 9, carY - Math.cos(heading) * 9).first
         if (abs(north) > .2) side = if (north < 0) -1 else 1
         val turn = if (t != null && ready) Geo.angleDiff(t.carBearing(now.doneM), heading) else 0.0
         fun shown(d: TiltView.Dot) = HudView.Dot(((d.x * dp) + view.left).toFloat(), ((d.y * dp) + view.top).toFloat(), (d.radius * dp).toFloat(), d.seen.toFloat())
-        hud.tilt = HudView.Tilt(turn, (if (hud.round) 31 * unit else 21.0).toFloat() * dp, shown(see.northDot(unit, free, side)),
-            now.goal?.let { g -> shown(see.goalDot(g, unit, free, if (see.toward(carX + 1, carY).first < 0) -1 else side)) }, colors.route)
+        val goal = now.goal?.let { g -> see.goalDot(g, unit, free, if (see.toward(carX + 1, carY).first < 0) -1 else side) }
+        val n = see.northDot(unit, free, side).let { if (free == null) it else see.apart(it, goal) }
+        hud.tilt = HudView.Tilt(turn, (if (hud.round) 31 * unit else 21.0).toFloat() * dp, shown(n), goal?.let(::shown), colors.route)
 
         val style = map.style ?: return
         ask(see, t, now)
@@ -206,6 +208,8 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     private var diameterWas: Double? = null
     private var pitchOf: MapLibreMap? = null
     private var pitchTold = false
+    private var sizeWas = 0
+    private var steady = 0
 
     /**
      * Con l'auto in basso MapLibre non inclina fino al suo massimo: a 60 gradi toglie quello che l'auto sta sotto il centro, e ne restano 53.
@@ -221,8 +225,11 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
             } catch (e: Exception) {
                 Log.w(TAG, "inclinazione massima non cambiata", e)
             }
-        } else if (!pitchTold && scale > 0) {
-            // Al primo giro la telecamera non si è ancora mossa.
+        } else if (view.width != sizeWas) {
+            sizeWas = view.width
+            steady = 0
+        } else if (!pitchTold && ++steady > 10) {
+            // Solo quando la mappa ha già la sua misura da un po': nei primi fotogrammi con la mappa rotonda è ancora grande come lo schermo.
             pitchTold = true
             // Quanta strada si vede davanti all'auto, chiesta alla mappa e secondo i nostri conti: devono tornare.
             val dp = hud.resources.displayMetrics.density

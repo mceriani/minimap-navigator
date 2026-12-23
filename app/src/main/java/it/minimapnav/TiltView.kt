@@ -109,10 +109,23 @@ class TiltView(val car: LL, val heading: Double, val metersPerDp: Double, val wi
     /** Un tondino da disegnare sopra la mappa: dove, quanto è grande e quanto si vede. */
     class Dot(val x: Double, val y: Double, val radius: Double, val seen: Double)
 
-    /** Sul telefono, dove possono stare i segni: sinistra, alto, destra, basso. null con la mappa rotonda. */
-    class Free(val left: Double, val top: Double, val right: Double, val bottom: Double)
+    /**
+     * Sul telefono, dove possono stare i segni: sinistra, alto, destra, basso. null con la mappa rotonda. [leftBottom] e [rightBottom]: fin dove
+     * si scende sui due lati, se sotto ci sono dei tasti.
+     */
+    class Free(val left: Double, val top: Double, val right: Double, val bottom: Double, val leftBottom: Double = bottom, val rightBottom: Double = bottom)
 
-    private fun onEdge(x: Double, y: Double, free: Free?, side: Int) = if (free == null) onCircle(x, y) else onScreen(x, y, free.left, free.top, free.right, free.bottom, side)
+    private fun onEdge(x: Double, y: Double, free: Free?, side: Int): Mark {
+        if (free == null) return onCircle(x, y)
+        val m = onScreen(x, y, free.left, free.top, free.right, free.bottom, side)
+        return Mark(m.x, min(m.y, if (m.x < carX) free.leftBottom else free.rightBottom), m.far)
+    }
+
+    /** La "N" [north] spostata sopra la meta [goal], se sul bordo del telefono finirebbero una sull'altra. */
+    fun apart(north: Dot, goal: Dot?): Dot {
+        val gap = north.radius + (goal ?: return north).radius + 4
+        return if (hypot(north.x - goal.x, north.y - goal.y) >= gap) north else Dot(north.x, goal.y - gap, north.radius, north.seen)
+    }
 
     /** Con la mappa rotonda i segni svaniscono piano dove finirebbero sotto le scritte, in cima e in fondo. */
     private fun clearOf(m: Mark, free: Free?): Double {

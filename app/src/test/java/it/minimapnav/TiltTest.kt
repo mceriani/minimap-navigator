@@ -249,6 +249,27 @@ class TiltTest {
     }
 
     @Test
+    fun marksStayOffTheButtons() {
+        val here = LL(45.48, 9.2)
+        val view = TiltView(here, 0.0, 0.3, 412.0, 915.0, 206.0, 640.0)
+        val open = TiltView.Free(20.0, 160.0, 392.0, 730.0)
+        val busy = TiltView.Free(20.0, 160.0, 392.0, 730.0, 590.0, 620.0)
+        // La meta alle spalle a sinistra: senza tasti va nell'angolo in basso, con i tasti si ferma sopra.
+        val goal = LL(45.47, 9.19)
+        assertEquals(730.0, view.goalDot(goal, 1.0, open, -1).y, .1)
+        val dot = view.goalDot(goal, 1.0, busy, -1)
+        assertEquals(590.0, dot.y, .1)
+        assertEquals(20.0, dot.x, .1)
+        assertEquals(620.0, view.goalDot(LL(45.47, 9.21), 1.0, busy, 1).y, .1)
+        // Il nord dalla stessa parte: una sopra l'altra, senza toccarsi.
+        val south = TiltView(here, Math.toRadians(140.0), 0.3, 412.0, 915.0, 206.0, 640.0)
+        val north = south.northDot(1.0, busy, 1)
+        val moved = south.apart(north, TiltView.Dot(north.x, north.y, 11.0, 1.0))
+        assertTrue(north.y - moved.y > 22)
+        assertEquals(north.y, south.apart(north, null).y, .001)
+    }
+
+    @Test
     fun cellsCoverTheirTiles() {
         assertEquals(tile, cell.tiles[0])
         assertEquals(4, cell.tiles.toSet().size)

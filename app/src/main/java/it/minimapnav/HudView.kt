@@ -1020,11 +1020,13 @@ class HudView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, fill)
         val opts = MapStyle.Option.MENU
         // Sugli schermi più bassi le righe si stringono, così ci stanno sempre tutte.
-        val rowH = min(52 * dp, (h - insetTop - insetBottom - (16 + 64 + 60) * dp) / opts.size)
+        // In fondo allo schermo resta il posto per i crediti della mappa.
+        val free = h - insetTop - insetBottom - CREDITS * dp
+        val rowH = min(52 * dp, (free - (16 + 64 + 60) * dp) / opts.size)
         val pw = min(w - 32 * dp, 420 * dp)
         val ph = 64 * dp + opts.size * rowH + 60 * dp
         val left = (w - pw) / 2f
-        val top = (insetTop + (h - insetTop - insetBottom - ph) / 2f).coerceAtLeast(insetTop + 8 * dp)
+        val top = (insetTop + (free - ph) / 2f).coerceAtLeast(insetTop + 8 * dp)
         panelRect.set(left, top, left + pw, top + ph)
         fill.color = Color.rgb(16, 19, 23)
         canvas.drawRoundRect(panelRect, 22 * dp, 22 * dp, fill)
@@ -1160,6 +1162,8 @@ class HudView(context: Context) : View(context) {
         val SIMULATED = Color.parseColor("#d9a6ff")
         private val CLOSED_RED = Color.rgb(214, 40, 40)
         val BACKGROUND = Color.parseColor("#0b0d10")
+        /** Altezza, dal basso, delle due righe con versione e crediti e di un po' d'aria. */
+        private const val CREDITS = 38f
         const val ATTRIBUTION = "© OpenFreeMap  © OpenMapTiles  © OpenStreetMap contributors"
         private val SOFT = Color.parseColor("#dfe3e8")
         private val SOFT_WHITE = Color.parseColor("#eef0f3")

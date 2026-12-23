@@ -7,7 +7,8 @@ import kotlin.math.atan
 import kotlin.math.sinh
 
 /** Una strada come si disegna. [size] è la grandezza (vedi [RoadWidths]); [half]: ha un senso solo, cioè può essere metà di una strada. */
-class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp: Boolean, val tunnel: Boolean, val private: Boolean)
+class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp: Boolean, val tunnel: Boolean, val private: Boolean,
+                val bridge: Boolean = false)
 
 /** Un prato o un bosco: i suoi contorni, buchi compresi. */
 class Green(private val rings: List<List<LL>>) {
@@ -59,7 +60,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                         val ramp = (tags["ramp"] as? Number)?.toInt() == 1
                         for (l in lines()) if (l.size >= 2) {
                             if (cls in MapStyle.DEMO_ROADS) roads.add(Road(l, oneway, cls))
-                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", MapStyle.isPrivate(tags)))
+                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", MapStyle.isPrivate(tags), tags["brunnel"] == "bridge"))
                         }
                     }
                     "transportation_name" -> layer.each(LINE) { tags, lines ->

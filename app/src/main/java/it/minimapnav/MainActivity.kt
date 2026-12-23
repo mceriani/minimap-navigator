@@ -550,12 +550,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide) }
             } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } }),
             MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green) } }),
-            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures(made.shapes.joints.map { j ->
-                area(j).apply { addNumberProperty("tipo", j.size); addNumberProperty("anello", if (j.ring) 1 else 0) }
-            }),
+            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures(made.shapes.joints.map { j -> area(j).apply { addNumberProperty("tipo", j.size) } }),
             MapStyle.CRUMB_SOURCE to FeatureCollection.fromFeatures(made.shapes.crumbs.map { c ->
                 area(c).apply { addNumberProperty("tipo", c.size); addNumberProperty("tinta", c.tint) }
             }),
+            MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
     }

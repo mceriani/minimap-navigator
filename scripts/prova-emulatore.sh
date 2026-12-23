@@ -407,4 +407,6 @@ if [ -n "${COMPLETA:-}" ]; then
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
 fi
+# Un errore nel disegno delle strade non chiude l'app e resta solo nel registro: qui la prova deve diventare rossa lo stesso.
+if grep -l "disegno strade saltato" schermate/*-logcat.txt; then echo "ERRORE: disegno delle strade saltato"; ok=1; fi
 exit $ok

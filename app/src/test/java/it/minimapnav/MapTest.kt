@@ -55,11 +55,18 @@ class MapTest {
             val ids = (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
             fun layer(id: String) = layers.getJSONObject(ids.indexOf(id))
             assertEquals(ids.size, ids.toSet().size)
-            assertTrue(ids.containsAll(listOf("sfondo", "acqua", "strada", "raccordi", "isole", "briciole", "percorso", MapStyle.NAME_LAYER) + MapStyle.ROAD_LAYERS))
+            assertTrue(ids.containsAll(listOf("sfondo", "acqua", "strada", "raccordi-via", "raccordi-principale", "raccordi-veloce", "isole", "briciole", "percorso", MapStyle.NAME_LAYER) + MapStyle.ROAD_LAYERS))
             // Ogni sorgente nominata da un livello esiste.
             val sources = o.getJSONObject("sources")
             for (i in ids) if (layer(i).has("source")) assertTrue("$i: ${layer(i).getString("source")}", sources.has(layer(i).getString("source")))
             assertEquals(MapStyle.Option.NAMES in opts, ids.contains(MapStyle.STREET_NAMES))
+            // I raccordi stanno sopra le strade della loro grandezza e sotto quelle più grandi.
+            assertTrue(ids.indexOf("raccordi-via") in ids.indexOf("via") + 1 until ids.indexOf("principale"))
+            assertTrue(ids.indexOf("raccordi-principale") in ids.indexOf("principale") + 1 until ids.indexOf("veloce"))
+            // Il centro delle rotonde sta sotto la linea del percorso e, con il velo, sotto il velo.
+            assertTrue(ids.indexOf("isole") < ids.indexOf(if (MapStyle.Option.FOCUS in opts) MapStyle.VEIL_LAYER else "percorso"))
+            // I passaggi sotto le case non si disegnano.
+            for (i in listOf("servizio", "servizio-bordo")) assertTrue(layer(i).getJSONArray("filter").toString().contains("tunnel"))
             // I palazzi stanno sotto a tutte le strade: non possono invaderle.
             val buildings = MapStyle.Option.BUILDINGS in opts && d != MapStyle.Detail.MIN
             assertEquals(buildings, ids.contains("palazzi"))
@@ -176,6 +183,33 @@ class MapTest {
         val block = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-100.0, 60.0), at(100.0, 60.0)),
             street(at(-100.0, 0.0), at(-100.0, 60.0)), street(at(100.0, 0.0), at(100.0, 60.0)))
         assertTrue(shapes(block).crumbs.none { c -> c.points.any { meters(it, at(0.0, 30.0)) < 15 } })
+    }
+
+    @Test
+    fun thinSliversBetweenCarriagewaysAreFilledEvenIfLong() {
+        // Due strade che si allontanano di pochissimo e poi si riavvicinano: in mezzo resta una scheggia lunga 40 metri di solo bordo.
+        val wide = RoadWidths.street.at(16.5) * Geo.metersPerDp(16.5, 45.5)
+        val edge = RoadWidths.edge(16.5) / 2 * Geo.metersPerDp(16.5, 45.5)
+        fun pair(gap: Double) = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)),
+            street(at(-100.0, 0.0), at(-22.0, wide - 0.5), at(0.0, wide + gap), at(22.0, wide - 0.5), at(100.0, 0.0)))
+        fun filled(gap: Double) = shapes(pair(gap)).crumbs.any { c -> c.tint > 0 && meters(c.points.minBy { it.lon }, c.points.maxBy { it.lon }) > 30 }
+        assertTrue(filled(edge))
+        // Se in mezzo si vede altro oltre al bordo, resta.
+        assertFalse(filled(edge * 5))
+    }
+
+    @Test
+    fun bridgesHaveAnEdgeOnlyWhereTheyPassOverSomething() {
+        val bridge = DrawnRoad(listOf(at(0.0, -50.0), at(0.0, 50.0)), RoadWidths.MAIN, half = false, ramp = false, tunnel = false, private = false, bridge = true)
+        fun rails(vararg others: DrawnRoad) = shapes(listOf(bridge) + others).rails.sumOf { DemoRoute.length(it) }
+        assertEquals(200.0, rails(), 2.0)
+        // Una strada che ci passa sotto non toglie il bordo.
+        assertEquals(200.0, rails(street(at(-80.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)), 2.0)
+        // L'altra carreggiata attaccata sì, da quel lato solo.
+        val beside = RoadWidths.main.at(16.5) * Geo.metersPerDp(16.5, 45.5)
+        assertEquals(100.0, rails(street(at(beside, -90.0), at(beside, 90.0), size = RoadWidths.MAIN)), 2.0)
+        // Una strada che ci si unisce non trova il bordo in mezzo.
+        assertTrue(rails(street(at(0.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)) in 170.0..195.0)
     }
 
     @Test

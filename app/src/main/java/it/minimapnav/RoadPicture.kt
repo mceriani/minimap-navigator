@@ -32,6 +32,9 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         /** Un margine per la strada che si fa prima del prossimo calcolo. */
         val reachM = halfM + radiusM * MARGIN + 20
         val crumbsM = min(CRUMBS_MAX_M, reachM)
+
+        /** true se [p] si vede, o si potrebbe vedere prima del prossimo calcolo. */
+        fun sees(p: LL) = Geo.distance(p.lat, p.lon, middle.lat, middle.lon) < reachM * 1.1
     }
 
     /** true se per [now] va ancora bene: più o meno lo stesso posto e lo stesso ingrandimento. */
@@ -49,7 +52,9 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         private const val SHADOW_MAX_M = 20.0
         /** Quanto terreno in più coprono, in parti del raggio della vista: di più vuol dire rifarle meno spesso, ma più grandi. */
         private const val SHADOW_SPARE = 0.6
-        private const val BEHIND_STEP_M = 10.0
+        private const val LINE_STEP_M = 10.0
+        /** Quanta strada davanti si guarda: più in là la linea non è nemmeno colorata. */
+        private const val AHEAD_MAX_M = 4000.0
         private val NO_SHADOWS = Shadows(LL(0.0, 0.0), 0.0, emptySet(), emptyList())
 
         /**
@@ -60,12 +65,12 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         fun of(view: View, tiles: Collection<RoadTile>, line: TripLine?, done: Double, endM: Double, minor: Boolean,
                parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, heights: Boolean = false, before: RoadPicture? = null): RoadPicture {
             val roads = tiles.flatMap { it.drawn }
-            // La strada percorsa ha la stessa larghezza anche dietro l'auto, fin dove si vede.
-            val near = view.reachM * 1.5 + 60
-            val start = line?.let { behind(it, done, near, view) } ?: 0.0
-            val ridden = line?.road(start, min(endM, done + near)).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
+            // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
+            val start = line?.let { behind(it, done, view) } ?: 0.0
+            val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
+            val ridden = line?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
             val shapes = RoadShapes(view.car.lat).build(roads, tiles.flatMap { it.greens }, view.middle, view.zoom, view.reachM, view.crumbsM,
-                line?.between(start, min(endM, done + near)).orEmpty(), ridden) { minor || !it.private }
+                line?.between(start, stop).orEmpty(), ridden) { minor || !it.private }
             fun seen(l: List<LL>) = l.filter { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 }
             // Il posto di un'icona vale per tutto il mezzo livello di zoom: calcolato su quello esatto, si sposterebbe di continuo.
             fun aside(l: List<LL>, was: Places?): Places {
@@ -79,12 +84,21 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
 
         /**
          * Da che metro della linea si segna la strada percorsa: da dove è entrata l'ultima volta nella vista. Girando attorno a un isolato
-         * la strada di prima può rientrare da un'altra parte, e lì ne resterebbe un pezzo staccato.
+         * la strada di prima può rientrare da un'altra parte, e lì ne resterebbe un pezzo staccato. Se invece l'isolato si vede tutto, tutto il
+         * giro resta segnato.
          */
-        private fun behind(line: TripLine, done: Double, near: Double, view: View): Double {
+        private fun behind(line: TripLine, done: Double, view: View): Double {
             var m = done
-            while (m > done - near && line.at(m).let { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) } < view.reachM * 1.1) m -= BEHIND_STEP_M
+            while (m > 0 && view.sees(line.at(m))) m -= LINE_STEP_M
             return m
+        }
+
+        /** Fin dove si segna davanti: l'ultimo punto che si vede, anche se in mezzo la strada esce dalla vista. Sotto la linea deve esserci sempre. */
+        private fun ahead(line: TripLine, done: Double, endM: Double, view: View): Double {
+            val end = min(endM, done + AHEAD_MAX_M)
+            var m = end
+            while (m > done && !view.sees(line.at(m))) m -= LINE_STEP_M
+            return min(end, m + LINE_STEP_M)
         }
 
         /** Le ombre cadono sempre a sud est, come se il sole fosse fermo: girano con la mappa e con i palazzi. */

@@ -264,6 +264,23 @@ class MapTest {
     }
 
     @Test
+    fun aroundASmallBlockTheRoadBehindIsWhole() {
+        // Un isolato di 130 per 120 m girato tutto: si vede intero, e la strada non può interrompersi a metà di un lato.
+        val path = listOf(at(0.0, -400.0), at(0.0, 120.0), at(130.0, 120.0), at(130.0, 0.0), at(1.0, 0.0), at(1.0, 300.0))
+        val line = TripLine(path, path.zipWithNext { a, b -> street(a, b) })
+        for (round in listOf(true, false)) for (more in 0..100 step 20) {
+            val done = 520.0 + 130 + 120 + 129 + more
+            val view = RoadPicture.View(line.at(done), 0.0, 16.0, 170.0, round)
+            val start = RoadPicture.of(view, emptyList(), line, done, line.length, true, emptyList(), emptyList(), emptyList()).ridden.first().points.first()
+            // Lo stesso davanti, con il giro ancora da fare.
+            val before = RoadPicture.View(line.at(300.0 + more), 0.0, 16.0, 170.0, round)
+            val stop = RoadPicture.of(before, emptyList(), line, 300.0 + more, line.length, true, emptyList(), emptyList(), emptyList()).ridden.last().points.last()
+            assertTrue("$round $more: finisce a ${meters(stop, path.last())} m dall'arrivo", meters(stop, path.last()) < 1 || meters(stop, before.middle) > before.reachM)
+            assertTrue("$round $more: parte a ${meters(start, view.middle)} m dal centro", meters(start, view.middle) > view.reachM)
+        }
+    }
+
+    @Test
     fun turnArrowIsReadableOnEveryRouteColor() {
         val white = 0xFFFFFFFF.toInt()
         assertEquals(listOf("Neon", "Nebbia"), RadarStyle.ALL.filter { MapStyle.inkOn(it.route) != white }.map { it.name })

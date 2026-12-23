@@ -25,9 +25,23 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     private val asked: MutableSet<TileId> = ConcurrentHashMap.newKeySet()
     /** Quando riprovare i riquadri non arrivati, in millisecondi. */
     private val retryAt: MutableMap<TileId, Long> = ConcurrentHashMap()
-    private val pool = Executors.newFixedThreadPool(3)
+    /** I riquadri su disco si leggono a parte: con la rete bloccata non devono aspettare quelli da scaricare. */
+    private val disk = Executors.newSingleThreadExecutor()
+    private val network = Executors.newFixedThreadPool(3)
     @Volatile private var wanted: Set<TileId> = emptySet()
-    @Volatile private var template: String? = null
+    private val known = File(dir, "indirizzo.txt")
+    @Volatile private var address: String? = null
+    private var noAddressUntil = Long.MIN_VALUE
+
+    init {
+        disk.execute {
+            // Vale subito l'indirizzo dell'ultima volta. Se intanto i dati sono cambiati, quello nuovo serve dal prossimo avvio: così
+            // riquadri vicini sono sempre della stessa data e le strade si agganciano.
+            address = if (known.exists()) known.readText() else null
+            address?.let { a -> dir.listFiles { f -> f.isDirectory && f != folder(a) }?.forEach { it.deleteRecursively() } }
+            if (address != null) network.execute { askAddress()?.let { if (it != address) save(known, it.toByteArray()) } }
+        }
+    }
 
     /** Chiede i riquadri [tiles], i più urgenti per primi, e lascia andare quelli lontani da tutti questi. */
     fun want(tiles: Collection<TileId>) {
@@ -36,15 +50,20 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         val now = now()
         for (t in tiles) {
             if (t in loaded || (retryAt[t] ?: Long.MIN_VALUE) > now || !asked.add(t)) continue
-            pool.execute {
-                // Nel frattempo l'auto può essere andata altrove.
-                if (t in wanted) {
-                    val tile = try { read(t) } catch (e: Exception) { null }
-                    if (tile != null) { loaded[t] = tile; retryAt.remove(t) } else retryAt[t] = now() + RETRY_MS
+            disk.execute {
+                val tile = address?.let { fromDisk(t, it) }
+                if (tile != null) arrived(t, tile) else network.execute {
+                    // Nel frattempo l'auto può essere andata altrove.
+                    if (t !in wanted) asked.remove(t)
+                    else arrived(t, try { fromNetwork(t) } catch (e: Exception) { null })
                 }
-                asked.remove(t)
             }
         }
+    }
+
+    private fun arrived(t: TileId, tile: RoadTile?) {
+        if (tile != null) { loaded[t] = tile; retryAt.remove(t) } else retryAt[t] = now() + RETRY_MS
+        asked.remove(t)
     }
 
     /** I riquadri già arrivati tra [tiles]. */
@@ -54,44 +73,52 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     fun ready(tiles: Collection<TileId>): Boolean = tiles.any { it in loaded } && tiles.all { it in loaded || it in retryAt }
 
     fun close() {
-        pool.shutdownNow()
+        disk.shutdownNow()
+        network.shutdownNow()
     }
 
-    private fun read(t: TileId): RoadTile {
-        val address = address()
-        val url = address.replace("{z}", "14").replace("{x}", "${t.first}").replace("{y}", "${t.second}")
-        // L'indirizzo contiene la data dei dati: a dati nuovi la cartella cambia, e i riquadri vecchi si buttano.
-        val file = File(File(dir, address.hashCode().toUInt().toString(16)), "${t.first}-${t.second}.pbf")
-        if (file.exists()) try { return RoadTile.read(file.readBytes(), t.first, t.second) } catch (e: Exception) { file.delete() }
-        val (code, body) = fetch(url)
-        if (code == 404) template = null
+    /** L'indirizzo contiene la data dei dati: a dati nuovi la cartella cambia. */
+    private fun folder(address: String) = File(dir, address.hashCode().toUInt().toString(16))
+
+    private fun file(t: TileId, address: String) = File(folder(address), "${t.first}-${t.second}.pbf")
+
+    private fun fromDisk(t: TileId, address: String): RoadTile? {
+        val file = file(t, address)
+        if (!file.exists()) return null
+        return try { read(file.readBytes(), t) } catch (e: Exception) { file.delete(); null }
+    }
+
+    private fun fromNetwork(t: TileId): RoadTile {
+        val a = address ?: firstAddress()
+        val (code, body) = fetch(a.replace("{z}", "14").replace("{x}", "${t.first}").replace("{y}", "${t.second}"))
+        // I dati di questa data non ci sono più: alla prossima richiesta si chiede l'indirizzo nuovo.
+        if (code == 404) address = null
         if (code != 200 && code != 204) throw IOException("HTTP $code")
-        val tile = if (body.isEmpty()) RoadTile.EMPTY else RoadTile.read(body, t.first, t.second)
-        save(file, body)
-        return tile
+        return read(body, t).also { save(file(t, a), body) }
     }
 
-    /** Dove stanno i riquadri: lo dice OpenFreeMap, e cambia a ogni aggiornamento dei dati. Senza rete vale l'ultimo saputo. */
+    private fun read(body: ByteArray, t: TileId) = if (body.isEmpty()) RoadTile.EMPTY else RoadTile.read(body, t.first, t.second)
+
+    /** Senza un indirizzo salvato bisogna aspettarlo. Se non arriva, per un po' non lo richiedono anche tutti gli altri riquadri in coda. */
     @Synchronized
-    private fun address(): String {
-        template?.let { return it }
-        val known = File(dir, "indirizzo.txt")
-        val fresh = try {
-            val (code, body) = fetch(sourceUrl)
-            if (code == 200) JSONObject(String(RoadTile.unzip(body))).getJSONArray("tiles").getString(0) else null
-        } catch (e: Exception) { null }
-        if (fresh == null) {
-            // Non lo fisso: alla prossima richiesta riprovo a chiederlo.
-            if (known.exists()) return known.readText()
+    private fun firstAddress(): String {
+        address?.let { return it }
+        if (now() < noAddressUntil) throw IOException("indirizzo dei riquadri non disponibile")
+        val a = askAddress()
+        if (a == null) {
+            noAddressUntil = now() + RETRY_MS
             throw IOException("indirizzo dei riquadri non disponibile")
         }
-        if (!known.exists() || known.readText() != fresh) {
-            dir.deleteRecursively()
-            save(known, fresh.toByteArray())
-        }
-        template = fresh
-        return fresh
+        save(known, a.toByteArray())
+        address = a
+        return a
     }
+
+    /** Dove stanno i riquadri: lo dice OpenFreeMap, e cambia a ogni aggiornamento dei dati. */
+    private fun askAddress(): String? = try {
+        val (code, body) = fetch(sourceUrl)
+        if (code == 200) JSONObject(String(RoadTile.unzip(body))).getJSONArray("tiles").getString(0) else null
+    } catch (e: Exception) { null }
 
     /** Scrive prima in un file a parte, così uno interrotto a metà non resta mai con il nome buono. */
     private fun save(file: File, body: ByteArray) {

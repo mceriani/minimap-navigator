@@ -66,6 +66,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val ROUTE_START_DP = 8.0
         /** Quanta strada davanti si colora: più di quella che entra nello schermo a qualsiasi velocità. */
         private const val ROUTE_SHOWN_M = 4000.0
+        /** Quanto aspettare le strade quando si chiede la simulazione. */
+        private const val DEMO_WAIT_MS = 30_000L
         /** Semafori: quanti metri attorno all'auto, ogni quanti rifare la ricerca, e quanto stanno di fianco alla linea. */
         private const val LIGHTS_M = 2500.0
         private const val LIGHTS_EVERY_M = 500.0
@@ -932,6 +934,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var autoDemoDone = false
     /** Simulazione chiesta col tasto prima che ci fossero le strade: parte appena arrivano. */
     private var demoRequested = false
+    private var demoAskedAt = 0L
     /** Ricerca del percorso della simulazione in corso, o null. */
     private var demoSearch: Any? = null
     private var lastCountLog = 0L
@@ -965,6 +968,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun checkRoads() {
         val m = map ?: return
+        if (demoRequested && hasFix && demoSearch == null && SystemClock.elapsedRealtime() - demoAskedAt > DEMO_WAIT_MS) giveUpWaiting()
         val wantAutoDemo = (intent.getBooleanExtra("demo", false) && !autoDemoDone) || demoRequested
         if (!hasFix || (roadsSeen && !wantAutoDemo)) return
         val now = SystemClock.elapsedRealtime()
@@ -1091,6 +1095,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val lo = prefs.getFloat("lastLon", 9.2080f).toDouble()
             setTarget(la, lo, 0.0, 0f)
             demoRequested = true
+            demoAskedAt = SystemClock.elapsedRealtime()
             hud.demoRunning = true
             hud.showBanner("Niente GPS: simulazione dall'ultima posizione nota", 3000)
             Log.i(TAG, "simulazione chiesta senza GPS")
@@ -1099,17 +1104,33 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         startDemo()
     }
 
+    /** Le strade per la simulazione non arrivano: parte con quelle che ci sono, o se non ce n'è nessuna lo dice e smette di aspettare. */
+    private fun giveUpWaiting() {
+        if (nearTiles.get(Geo.tilesAround(LL(lat, lon), NEAR_M)).isNotEmpty()) {
+            startDemo(withWhatThereIs = true)
+            return
+        }
+        demoRequested = false
+        hud.demoRunning = false
+        hud.showBanner("Strade non arrivate: controlla la connessione", 5000)
+        Log.i(TAG, "simulazione rinunciata: nessuna strada arrivata")
+    }
+
     /**
      * Cerca un percorso con le strade qui attorno e fa partire la simulazione. La ricerca può durare anche un secondo:
      * si fa fuori dal thread che disegna, così la mappa non si blocca. Se le strade non ci sono ancora resta in attesa
      * ([demoRequested]).
      */
-    private fun startDemo() {
+    private fun startDemo(withWhatThereIs: Boolean = false) {
         hud.demoRunning = true
         val from = LL(lat, lon)
         val around = Geo.tilesAround(from, NEAR_M)
-        if (!nearTiles.ready(around)) {
-            demoRequested = true
+        if (!withWhatThereIs && !nearTiles.ready(around)) {
+            if (!demoRequested) {
+                demoRequested = true
+                demoAskedAt = SystemClock.elapsedRealtime()
+                hud.showBanner("Carico le strade qui attorno…", DEMO_WAIT_MS)
+            }
             return
         }
         val search = Any()
@@ -1222,7 +1243,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 // La linea comincia sempre sotto la freccia, che è lunga una trentina di dp: tra un aggiornamento e l'altro
                 // l'auto avanza di pochi dp, quindi l'inizio non si vede mai muovere.
                 val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
-                route = DemoRoute.remaining(DemoRoute.cut(path, minOf(tripM, done + ROUTE_SHOWN_M)), (done + hidden).coerceAtMost(minOf(total, tripM)))
+                route = DemoRoute.remaining(DemoRoute.cut(path, minOf(tripM, trip.shownTo(done, ROUTE_SHOWN_M))), (done + hidden).coerceAtMost(minOf(total, tripM)))
                 pushRoute()
             }
             // Per le prove automatiche: cambio un'opzione a viaggio in corso (ricarica dello stile).

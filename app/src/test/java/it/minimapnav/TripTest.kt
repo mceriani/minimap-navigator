@@ -502,6 +502,42 @@ class TripTest {
         waitFor { again.ready(listOf(a)) }
         assertEquals(1, again.get(listOf(a)).values.single().roads.size)
         again.close()
+        // Con la rete bloccata quelli tenuti arrivano subito, anche se ce ne sono altri da scaricare.
+        val stuck = NearTiles(dir, "mappa") { Thread.sleep(20_000); 200 to ByteArray(0) }
+        stuck.want(listOf(5 to 5, 6 to 6, 7 to 7, 8 to 8, a))
+        waitFor { stuck.get(listOf(a)).isNotEmpty() }
+        stuck.close()
+        // Dati nuovi: per questo avvio valgono ancora i vecchi, dal prossimo i nuovi, e i vecchi si buttano.
+        val newer = { url: String -> asked.add(url); 200 to if (url == "mappa") """{"tiles":["dati-2/{z}/{x}/{y}"]}""".toByteArray() else handmadeTile(1000) }
+        val first = NearTiles(dir, "mappa", newer)
+        first.want(listOf(9 to 9))
+        waitFor { first.ready(listOf(9 to 9)) && File(dir, "indirizzo.txt").readText().startsWith("dati-2") }
+        assertTrue("dati-1/14/9/9" in asked)
+        first.close()
+        val second = NearTiles(dir, "mappa", newer)
+        second.want(listOf(a))
+        waitFor { second.ready(listOf(a)) }
+        assertTrue("dati-2/14/1/2" in asked)
+        assertEquals(1, dir.listFiles()!!.count { it.isDirectory })
+        second.close()
         dir.deleteRecursively()
+    }
+
+    /** Se il viaggio ripassa sulla strada appena fatta, la linea si ferma prima: alle spalle dell'auto non si colora niente. */
+    @Test
+    fun routeIsNotDrawnOnTheRoadJustDone() {
+        // Un giro dell'isolato: 300 m a nord, poi est, sud, ovest, e di nuovo a nord sulla stessa strada.
+        val path = listOf(p(0.0, 0.0), p(0.0, 300.0), p(200.0, 300.0), p(200.0, 100.0), p(0.0, 100.0), p(0.0, 900.0))
+        val trip = DemoTrip.of(path, Directed(emptyList(), emptyList()), emptyList(), 1500.0)
+        // A 250 m: il ritorno su quella strada comincia a 900 m.
+        assertEquals(900.0, trip.shownTo(250.0, 4000.0), 15.0)
+        // Dopo la prima svolta quella strada è di fianco, e ci si deve tornare: è colorata. Lo è anche mentre la si rifà.
+        assertEquals(trip.length, trip.shownTo(400.0, 4000.0), 1.0)
+        assertEquals(trip.length, trip.shownTo(950.0, 4000.0), 1.0)
+        // All'inizio non c'è ancora strada fatta: si vede tutto. Attraversarla di traverso non conta.
+        assertEquals(trip.length, trip.shownTo(20.0, 4000.0), 1.0)
+        val cross = DemoTrip.of(listOf(p(0.0, 0.0), p(0.0, 300.0), p(200.0, 300.0), p(200.0, 100.0), p(-400.0, 100.0)),
+            Directed(emptyList(), emptyList()), emptyList(), 1500.0)
+        assertEquals(cross.length, cross.shownTo(250.0, 4000.0), 1.0)
     }
 }

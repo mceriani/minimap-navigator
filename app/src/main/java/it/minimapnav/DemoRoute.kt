@@ -273,10 +273,9 @@ object DemoRoute {
             val before = Geo.distance(a.lat, a.lon, p.lat, p.lon)
             val after = Geo.distance(p.lat, p.lon, b.lat, b.lon)
             val hook = minOf(before, after)
-            val short = if (after <= before) b else a
             if (turn < SPIKE_TURN || hook > (if (turn > BACK_TURN) SPIKE_M else HOOK_M) ||
-                // Entrando o uscendo da una rotonda il punto si può togliere solo se quello accanto sta anche lui sull'anello.
-                keep(p) && (hook > HOOK_M || !keep(short))) { i++; continue }
+                // Entrando o uscendo da una rotonda il punto si può togliere solo se resta sull'anello quello prima o quello dopo.
+                keep(p) && (hook > HOOK_M || !keep(a) && !keep(b))) { i++; continue }
             // Il tratto corto sta tra p e un vicino: al posto dei due resta il punto in cui le due vie si incrociano davvero.
             val first = if (after <= before) i else i - 1
             val corner = if (first < 1 || first + 2 > out.size - 1 || keep(out[first]) || keep(out[first + 1])) null
@@ -429,6 +428,23 @@ object DemoRoute {
             return (abs(Geo.angleDiff(dir[(i + span).coerceIn(a, dir.size - 1)], dir[a])) / (Math.PI / 2)).coerceAtMost(1.0)
         }
         return DoubleArray(dir.size) { i -> (i - around..i + around).maxOf(::bend) }
+    }
+
+    /** I punti di [path] ogni [step] metri dall'inizio, ognuno con la direzione. Come [at], ma in un giro solo. */
+    fun steps(path: List<LL>, step: Double): List<Pair<LL, Double>> {
+        val out = ArrayList<Pair<LL, Double>>()
+        var next = 0.0
+        for ((a, b) in path.zipWithNext()) {
+            val seg = Geo.distance(a.lat, a.lon, b.lat, b.lon)
+            val dir = Geo.bearing(a.lat, a.lon, b.lat, b.lon)
+            while (next <= seg && seg > 0) {
+                val t = next / seg
+                out.add(LL(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t) to dir)
+                next += step
+            }
+            next -= seg
+        }
+        return out
     }
 
     /** Punto e direzione a [d] metri dall'inizio del percorso. */

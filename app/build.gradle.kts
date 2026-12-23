@@ -11,8 +11,8 @@ android {
         applicationId = "it.minimapnav"
         minSdk = 30
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
         // Commit da cui è stata compilata l'app, mostrato in piccolo sullo schermo. Chi la firma lavora su una copia dei file, in
         // un altro repository, e il commit giusto lo passa con APP_COMMIT.
         val commit = System.getenv("APP_COMMIT") ?: System.getenv("GITHUB_SHA")

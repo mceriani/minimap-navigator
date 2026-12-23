@@ -160,7 +160,8 @@ object MapStyle {
             if (heights) {
                 // Le ombre le calcola l'app (vedi Building.shadow). Tinta piena: dove due si sovrappongono non si deve vedere.
                 val shade = hex(blend(s.ground, 0, 0.42f))
-                val near = byZoom(SHADOW_MIN_ZOOM to 0, SHADOW_MIN_ZOOM + 0.3 to 1)
+                // La comparsa è breve: finché sono trasparenti i due livelli si sommano, e dentro ogni ombra resta un filo più scuro.
+                val near = byZoom(SHADOW_MIN_ZOOM to 0, SHADOW_MIN_ZOOM + 0.1 to 1)
                 put("ombre-corpo", "line", SHADOW_SOURCE, obj("line-color" to shade, "line-opacity" to near, "line-width" to body), obj("line-join" to "miter"), minzoom = SHADOW_MIN_ZOOM)
                 put("ombre", "fill", SHADOW_SOURCE, obj("fill-color" to shade, "fill-opacity" to near), minzoom = SHADOW_MIN_ZOOM)
             }
@@ -294,10 +295,10 @@ object MapStyle {
 
         // "Percorso in risalto": un velo scuro su tutto quello che è già disegnato, subito sotto il percorso. Qui è trasparente:
         // lo scurisce l'app solo quando c'è un percorso da seguire (vedi MainActivity.pushFocus).
-        // La strada sotto il percorso resta del suo colore: ridisegnata sopra il velo.
+        // La strada sotto il percorso resta del suo colore, anche dietro l'auto: ridisegnata sopra il velo.
         if (Option.FOCUS in options) {
             put(VEIL_LAYER, "background", null, obj("background-color" to hex(VEIL_COLOR), "background-opacity" to 0))
-            put("strada-risalto", "line", ROUTE_SOURCE, obj("line-color" to bySizeEased { it.color }, "line-width" to riddenWidth()), ridden)
+            put("strada-risalto", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden, ex("!", ex("has", "k")))
         }
 
         // Il percorso sta dentro la strada. Attorno un bagliore che non ne esce: gradini di tinta piena, dal colore della strada al suo.

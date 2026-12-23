@@ -48,18 +48,21 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         asideM = m.aside
         val moving = f.speed > MOVING_MS && f.heading != null
         val on = m.aside < max(SURE_M, f.accuracyM.coerceAtMost(FAR_M)) && (!moving || m.turned < TURNED)
+        // Al casello le corsie si allontanano molto dalla linea, ma vanno nello stesso verso.
+        val gate = route.atGate(m.m)
+        val farM = if (gate && moving && m.turned < TURNED) GATE_FAR_M else FAR_M
         if (on) {
             joined = true
             done = m.m
             // Sulla rampa di un'uscita l'auto resta per un po' a pochi metri dalla linea: di sicuro ci sta solo se è molto vicina.
             if (m.aside < SURE_M && (!moving || m.turned < SAME_WAY)) lastOnM = max(lastOnM.takeIf { it - m.m < BACK_M } ?: 0.0, m.m)
-        } else if (!off && m.m > done && m.aside < max(FAR_M, f.accuracyM)) done = m.m
+        } else if (!off && m.m > done && m.aside < max(farM, f.accuracyM)) done = m.m
 
         if (f.accuracyM > POOR_GPS_M) return
-        val far = m.aside > max(FAR_M, 2.5 * f.accuracyM)
+        val far = m.aside > max(farM, 2.5 * f.accuracyM)
         val turned = moving && m.aside > max(SURE_M, f.accuracyM) && m.turned > TURNED
         val wrongWay = moving && m.turned > WRONG_WAY
-        if (!off && joined && moving && beside(f, m)) {
+        if (!off && joined && moving && !gate && beside(f, m)) {
             if (besideSince < 0) besideSince = f.timeMs
             if (f.timeMs - besideSince >= BESIDE_MS) {
                 off = true
@@ -140,6 +143,7 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         private const val ON_OTHER_M = 8.0
         private const val BETTER_M = 10.0
         private const val BESIDE_MS = 3000L
+        private const val GATE_FAR_M = 80.0
         private const val BACK_M = 40.0
         private const val AHEAD_M = 150.0
         private const val NEAR_DEG = 0.02

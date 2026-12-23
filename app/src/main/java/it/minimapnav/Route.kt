@@ -15,6 +15,8 @@ class Crossing(
     val seconds: Double,
     /** Sigla o nome della strada. */
     val road: String = "",
+    /** C'è un casello con la sbarra. */
+    val gate: Boolean = false,
 )
 
 /**
@@ -27,6 +29,7 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
     val length = along.last()
     val seconds = crossings.sumOf { it.seconds }
     val hasTolls = crossings.any { it.toll }
+    private val gates = crossings.filter { it.gate }.map { it.m }
 
     /** Le gallerie, in metri. Quelle separate da pochi metri all'aperto valgono come una: lì il GPS non fa in tempo a tornare. */
     val tunnels: List<ClosedFloatingPointRange<Double>> = run {
@@ -39,6 +42,9 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
         }
         out
     }
+
+    /** Vicino a un casello: la linea passa da una corsia sola, ma chi ne prende un'altra è sulla strada giusta. */
+    fun atGate(m: Double) = gates.any { m > it - GATE_BEFORE_M && m < it + GATE_AFTER_M }
 
     /** Secondi che mancano all'arrivo da [m] metri. */
     fun timeLeft(m: Double): Double {
@@ -98,6 +104,9 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
         private val RAMPS = setOf(Turn.EXIT_LEFT, Turn.EXIT_RIGHT, Turn.FORK_LEFT, Turn.FORK_RIGHT)
         private const val TUNNEL_GAP_M = 200.0
         private const val FAST_OVER_M = 200.0
+        /** Fin dove si allargano e si richiudono le corsie di un casello. */
+        private const val GATE_BEFORE_M = 300.0
+        private const val GATE_AFTER_M = 300.0
         private const val FAST_MS = 75 / 3.6
         /** Quanto prima e dopo una rotonda si guarda la direzione delle strade: attaccato all'anello curvano. */
         private const val RING_LOOK_M = 25.0
@@ -125,7 +134,9 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                 val i = place[c.getInt("geometry_index").coerceIn(0, raw.size - 1)]
                 val classes = c.optJSONArray("classes")?.strings().orEmpty()
                 crossings.add(Crossing(along[i], i, c.getJSONArray("entry").let { e -> (0 until e.length()).count { k -> e.getBoolean(k) } },
-                    "motorway" in classes, "tunnel" in classes, "toll" in classes, c.optDouble("duration", 0.0), ref(s.optString("ref")).ifEmpty { s.optString("name") }))
+                    "motorway" in classes, "tunnel" in classes, "toll" in classes, c.optDouble("duration", 0.0), ref(s.optString("ref")).ifEmpty { s.optString("name") },
+                    // I portali senza sbarra non hanno corsie diverse.
+                    c.optJSONObject("toll_collection")?.optString("type") == "toll_booth"))
             }
             // L'ultimo incrocio di ogni indicazione arriva senza la sua durata: è quella che manca al totale dell'indicazione.
             var k = 0
@@ -140,7 +151,7 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
             return Route(number, points, crossings, plan(route, steps, number))
         }
 
-        private fun Crossing.timed(s: Double) = Crossing(m, index, ways, motorway, tunnel, toll, s, road)
+        private fun Crossing.timed(s: Double) = Crossing(m, index, ways, motorway, tunnel, toll, s, road, gate)
 
         private fun plan(route: Route, steps: List<JSONObject>, number: Int): List<Maneuver> {
             val out = ArrayList<Maneuver>()

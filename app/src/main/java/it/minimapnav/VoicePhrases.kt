@@ -8,6 +8,9 @@ import java.security.MessageDigest
  * controlla che non ne manchi nessuna.
  */
 object VoicePhrases {
+    /** Per sentire com'è la voce, dalle impostazioni. */
+    const val SAMPLE = "Questa è la mia voce."
+
     /** Il nome del file con la registrazione di [phrase]. Dipende solo dalle parole: cambiandole serve una registrazione nuova. */
     fun file(phrase: String): String =
         MessageDigest.getInstance("SHA-1").digest(phrase.toByteArray()).take(8).joinToString("") { "%02x".format(it) } + ".ogg"
@@ -27,7 +30,7 @@ object VoicePhrases {
         for (km in 10..99) out += VoiceGuide.onward(km * 1_000.0)
         for (km in 100..1_400 step 10) out += VoiceGuide.onward(km * 1_000.0)
         out += listOf(VoiceGuide.RECALC, VoiceGuide.CLOSED, VoiceGuide.CLOSED_ANYWAY, VoiceGuide.NO_ANSWER, VoiceGuide.NO_ROUTE, VoiceGuide.NO_WAY,
-            VoiceGuide.GPS_LOST, VoiceGuide.ARRIVED)
+            VoiceGuide.GPS_LOST, VoiceGuide.ARRIVED, SAMPLE)
         return out.toList()
     }
 }

@@ -168,7 +168,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         root.addView(hud)
         search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo)
         root.addView(search)
-        voicePanel = VoicePanel(this, journey.voice, journey.googleKey)
+        voicePanel = VoicePanel(this, journey.voice, journey.googleKey) { journey.place != null }
         root.addView(voicePanel)
         // I tasti del volume regolano la voce anche quando non sta parlando.
         volumeControlStream = AudioManager.STREAM_MUSIC

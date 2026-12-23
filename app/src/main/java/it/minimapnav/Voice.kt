@@ -27,9 +27,9 @@ class Voice(context: Context, private val key: GoogleKey) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("voce", Context.MODE_PRIVATE)
     private val recorded = Speaker.entries.associateWith { app.assets.list(it.folder).orEmpty().toSet() }
-    private val names = VoiceNames(File(app.filesDir, "voce"), { speaker.google }, ::make, SystemClock::elapsedRealtime, ::spent, ::spend, ::rise)
+    private val names = VoiceNames(File(app.filesDir, "voce"), { speaker.google }, ::make, SystemClock::elapsedRealtime, ::spent, ::spend, ::rise) { Log.w("Voce", "Nome non creato: ${it.javaClass.simpleName}") }
     private val player = VoicePlayer(app)
-    private val queue = VoiceQueue(::find, player::play, SystemClock::elapsedRealtime) { Log.w("Voce", "Frase non detta", it) }
+    private val queue = VoiceQueue(::find, player::play, SystemClock::elapsedRealtime) { Log.w("Voce", "Frase non detta: ${it.javaClass.simpleName}") }
 
     var on = prefs.getBoolean("accesa", true)
         set(v) {
@@ -46,8 +46,14 @@ class Voice(context: Context, private val key: GoogleKey) {
 
     val trip = VoiceTrip({ if (on) queue.say(it) }, { names.prepare(if (on && key.get() != null) it else emptyList()) })
 
-    /** Una frase qualunque, per sentire la voce e il volume. Si sente anche con la voce spenta. */
-    fun sample() = queue.say(Phrase(Words("Tra trecento metri, gira a destra."), true, SystemClock.elapsedRealtime() + 3_000))
+    /**
+     * Fa sentire la voce e il volume, anche se è spenta. In viaggio ([traveling]) solo se non sta già parlando: un'indicazione vera viene
+     * prima. La frase non è un'indicazione, perché chi guida potrebbe crederci.
+     */
+    fun sample(traveling: Boolean) {
+        val p = Phrase(Words(VoicePhrases.SAMPLE), !traveling, SystemClock.elapsedRealtime() + 3_000)
+        if (traveling) queue.sayIfFree(p) else queue.say(p)
+    }
 
     /** Il viaggio è stato annullato. */
     fun stop() {
@@ -79,14 +85,7 @@ class Voice(context: Context, private val key: GoogleKey) {
         prefs.edit().putString("mese", "${YearMonth.now()}").putInt("caratteri", total).apply()
     }
 
-    /** Quanto il suono finisce come una domanda. Se non si riesce a leggerlo, va bene così: meglio il nome della via con un tono dubbio. */
-    private fun rise(f: File): Double = try {
-        val (x, rate) = SoundReader.read(f)
-        ToneCheck.rise(x, rate)
-    } catch (e: IOException) {
-        Log.w("Voce", "Tono non misurato", e)
-        0.0
-    }
+    private fun rise(f: File): Double = SoundReader.read(f).let { (x, rate) -> ToneCheck.rise(x, rate) }
 
     /**
      * Chiede a Google una parola con la chiave [k]: null se funziona, altrimenti cosa non va, con parole da mostrare. Aspetta la rete, quindi

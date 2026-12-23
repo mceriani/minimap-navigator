@@ -31,6 +31,11 @@ class VoiceQueue<S : Any>(
         lock.notifyAll()
     }
 
+    /** Come [say], ma solo se nessuno parla e niente aspetta. */
+    fun sayIfFree(p: Phrase): Unit = synchronized(lock) {
+        if (!playing && next == null) say(p)
+    }
+
     /** Silenzio adesso: ferma la frase in corso e dimentica quella in attesa. */
     fun hush(): Unit = synchronized(lock) {
         next = null

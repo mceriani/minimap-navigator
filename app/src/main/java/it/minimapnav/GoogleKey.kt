@@ -7,7 +7,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import java.net.HttpURLConnection
-import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -24,23 +23,50 @@ class GoogleKey(context: Context) {
     private val prefs = app.getSharedPreferences("google", Context.MODE_PRIVATE)
     /** Decifrarla ogni volta è lento, e la voce la chiede di continuo. */
     @Volatile private var known: String? = null
+    /** Già letta, anche se è andata male: chi la chiede ogni due secondi non deve riprovare ogni volta. */
+    @Volatile private var asked = false
+    /** Una chiave salvata c'è, ma il telefono non riesce più a decifrarla: va scritta di nuovo. */
+    @Volatile var unreadable = false
+        private set
 
     /** La chiave, oppure null se non c'è. */
-    fun get(): String? = known ?: read().also { known = it }
+    fun get(): String? {
+        if (!asked) {
+            known = read()
+            asked = true
+        }
+        return known
+    }
 
-    /** Salva [key]; vuota o null la toglie. */
-    fun set(key: String?) {
+    /** Se prima non si leggeva, la prossima [get] riprova. */
+    fun retry() {
+        if (known == null) asked = false
+    }
+
+    /** Salva [key]; vuota o null la toglie. False se il telefono non riesce a cifrarla: allora non cambia niente. */
+    fun set(key: String?): Boolean {
         val k = key?.trim().orEmpty()
         if (k.isEmpty()) {
             prefs.edit().clear().apply()
             known = null
-            return
+            asked = true
+            unreadable = false
+            return true
         }
-        val c = Cipher.getInstance(CIPHER)
-        c.init(Cipher.ENCRYPT_MODE, secret())
-        val hidden = c.doFinal(k.toByteArray())
-        prefs.edit().putString("chiave", base64(c.iv) + " " + base64(hidden)).apply()
+        // Il chip di sicurezza può rispondere con errori di ogni tipo, non solo quelli previsti: nessuno deve chiudere l'app.
+        try {
+            val c = Cipher.getInstance(CIPHER)
+            c.init(Cipher.ENCRYPT_MODE, secret())
+            val hidden = c.doFinal(k.toByteArray())
+            prefs.edit().putString("chiave", base64(c.iv) + " " + base64(hidden)).apply()
+        } catch (e: Exception) {
+            Log.w("Google", "Chiave non cifrata: ${e.javaClass.simpleName}")
+            return false
+        }
         known = k
+        asked = true
+        unreadable = false
+        return true
     }
 
     /** Aggiunge [key] a una richiesta, con il nome e la firma dell'app: così su Google la si può limitare a questa app sola. */
@@ -58,14 +84,16 @@ class GoogleKey(context: Context) {
     }
 
     private fun read(): String? {
+        unreadable = false
         val (iv, hidden) = prefs.getString("chiave", null)?.split(" ")?.takeIf { it.size == 2 } ?: return null
         return try {
             val c = Cipher.getInstance(CIPHER)
             c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
             String(c.doFinal(Base64.decode(hidden, Base64.NO_WRAP)))
-        } catch (e: GeneralSecurityException) {
-            // Succede se Android ha buttato la chiave del chip: va scritta di nuovo.
+        } catch (e: Exception) {
+            // Succede se Android ha buttato la chiave del chip, o se il chip non risponde.
             Log.w("Google", "Chiave illeggibile: ${e.javaClass.simpleName}")
+            unreadable = true
             null
         }
     }

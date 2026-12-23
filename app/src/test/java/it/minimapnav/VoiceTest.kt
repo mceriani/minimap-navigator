@@ -193,6 +193,46 @@ class VoiceTest {
         assertEquals(listOf("inizia lunga", "fermata", "inizia gira"), log.take(3))
     }
 
+    @Test fun laProvaDellaVoceNonDisturbaLeIndicazioni() {
+        val log = Collections.synchronizedList(ArrayList<String>())
+        val done = CountDownLatch(1)
+        val q = VoiceQueue({ it.full }, { s, _ -> log += s; if (s == "indicazione") done.await(2, TimeUnit.SECONDS) }, { 0L })
+        q.say(Phrase(Words("indicazione"), false, 100))
+        until("l'indicazione") { "indicazione" in log }
+        q.sayIfFree(Phrase(Words("prova"), false, 100))
+        q.say(Phrase(Words("svolta"), false, 100))
+        q.sayIfFree(Phrase(Words("prova"), false, 100))
+        done.countDown()
+        until("la svolta") { "svolta" in log }
+        Thread.sleep(50)
+        q.sayIfFree(Phrase(Words("prova"), false, 100))
+        until("la prova") { "prova" in log }
+        q.close()
+        assertEquals(listOf("indicazione", "svolta", "prova"), log)
+    }
+
+    /** Errori che non sono di rete: il decodificatore del telefono, il chip della chiave. */
+    @Test fun unGuastoInattesoNonFermaINomi() {
+        val dir = Files.createTempDirectory("guasto").toFile()
+        try {
+            var now = 0L
+            var broken = true
+            val errors = Collections.synchronizedList(ArrayList<Exception>())
+            val n = VoiceNames(dir, { "voce" }, { _, _ -> if (broken) throw IllegalStateException("rotto"); byteArrayOf(1) }, { now }, { 0 }, {},
+                { throw IllegalArgumentException("suono illeggibile") }, { errors += it })
+            val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
+            n.prepare(listOf(verdi))
+            until("il guasto") { errors.size == 1 }
+            broken = false
+            n.retry()
+            until("il nome, anche se il tono non si misura") { n.find(verdi) != null }
+            n.close()
+            assertEquals(2, errors.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun leFrasiScaduteSiButtanoEUnErroreNonZittisceLaVoce() {
         val log = Collections.synchronizedList(ArrayList<String>())
         val errors = Collections.synchronizedList(ArrayList<Throwable>())

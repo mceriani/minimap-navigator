@@ -20,6 +20,7 @@ class VoiceNames(
     private val spent: () -> Int,
     private val spend: (Int) -> Unit,
     private val rise: (File) -> Double = { 0.0 },
+    private val failed: (Exception) -> Unit = {},
 ) {
     private val lock = Object()
     private var wanted: List<Words> = emptyList()
@@ -70,7 +71,9 @@ class VoiceNames(
             if (!best(w.full, who).renameTo(file(w, who))) throw IOException("Non posso salvare la frase")
             synchronized(lock) { failures = 0 }
             tidy()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
+            // Non solo la rete: qualunque guasto qui toglie un nome, non deve chiudere la navigazione.
+            failed(e)
             synchronized(lock) {
                 // Una chiave sbagliata non si aggiusta da sola: si riprova sempre più di rado, fino a un quarto d'ora.
                 retryAt = clock() + minOf(RETRY_MS shl minOf(failures, 5), RETRY_MAX_MS)
@@ -95,10 +98,11 @@ class VoiceNames(
                 val sound = make(who, if (n == TAKES) text.removeSuffix(".") + "!" else text)
                 if (sound.isEmpty()) throw IOException("Risposta vuota")
                 part.writeBytes(sound)
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 if (least < Double.MAX_VALUE) break else throw e
             }
-            val r = rise(part)
+            // Se il tono non si riesce a misurare va bene così: meglio il nome della via con un tono dubbio.
+            val r = try { rise(part) } catch (e: Exception) { failed(e); 0.0 }
             if (r < least && part.renameTo(best)) least = r
             if (r <= RISE_OK) break
         }
@@ -118,8 +122,8 @@ class VoiceNames(
     }
 
     companion object {
-        /** Il servizio ne regala un milione al mese: un margine per le frasi create altrove. */
-        const val MONTH_CHARS = 800_000
+        /** Il servizio ne regala un milione al mese: metà resta per le frasi registrate altrove e per chi reinstalla l'app, che riparte da zero. */
+        const val MONTH_CHARS = 500_000
         private const val TAKES = 3
         /** Semitoni: provato su 413 frasi, trova 112 domande su 113 e ne scambia per domande 12 su 300 che non lo sono. */
         private const val RISE_OK = 3.0

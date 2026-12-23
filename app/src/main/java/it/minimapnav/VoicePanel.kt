@@ -18,7 +18,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.security.GeneralSecurityException
 import java.util.concurrent.Executors
 
 /**
@@ -26,7 +25,7 @@ import java.util.concurrent.Executors
  * viaggio: quello che si cambia vale dalla frase dopo.
  */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class VoicePanel(context: Context, private val voice: Voice, private val key: GoogleKey) : LinearLayout(context) {
+class VoicePanel(context: Context, private val voice: Voice, private val key: GoogleKey, private val traveling: () -> Boolean) : LinearLayout(context) {
     private val dp = resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
@@ -81,7 +80,9 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
     }
 
     fun open() {
-        note = ""
+        key.retry()
+        key.get()
+        note = if (key.unreadable) "Il telefono non riesce più a leggere la chiave salvata: incollala di nuovo." else ""
         field.setText("")
         visibility = VISIBLE
         show()
@@ -106,7 +107,7 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
         title("Quale voce")
         for (s in Speaker.entries) row(s.label, if (s == voice.speaker) "In uso. Tocca per sentirla" else "Tocca per usarla e sentirla", s == voice.speaker) {
             voice.speaker = s
-            voice.sample()
+            voice.sample(traveling())
             show()
         }
         title("Nomi delle vie")
@@ -129,7 +130,12 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
 
     private fun save() {
         val k = field.text.toString().filterNot { it.isWhitespace() }
-        if (k.isEmpty()) { note = "Prima incolla la chiave."; show() } else test(k, true)
+        when {
+            k.isEmpty() -> { note = "Prima incolla la chiave."; show() }
+            // Le chiavi di Google hanno solo lettere, cifre e trattini.
+            !k.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' } -> { note = "Questa chiave ha un simbolo che non va. Copiala di nuovo."; show() }
+            else -> test(k, true)
+        }
     }
 
     private fun test(k: String, keep: Boolean) {
@@ -142,12 +148,11 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
             main.post {
                 trying = false
                 note = wrong ?: "La chiave $GOOD"
-                if (wrong == null && keep) try {
-                    key.set(k)
-                    field.setText("")
-                    voice.online()
-                } catch (e: GeneralSecurityException) {
-                    note = "La chiave è giusta, ma il telefono non riesce a cifrarla. Non l'ho salvata."
+                if (wrong == null && keep) {
+                    if (key.set(k)) {
+                        field.setText("")
+                        voice.online()
+                    } else note = "La chiave è giusta, ma il telefono non riesce a cifrarla. Non l'ho salvata."
                 }
                 show()
             }

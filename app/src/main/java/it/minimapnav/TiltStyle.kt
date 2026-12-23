@@ -34,6 +34,8 @@ object TiltStyle {
     const val HAZE = "foschia"
     const val SIGNS = "segni"
     const val LIGHT_ICON = "semaforo"
+    /** Il livello del verde. */
+    const val GREENS = "verde"
     val SOURCES = listOf(GROUND, TOWERS, ROUTE_NEAR, ROUTE_FAR, ROUTE_END, HAZE, SIGNS)
     private val MEASURED = setOf(ROUTE_NEAR, ROUTE_END)
 
@@ -96,7 +98,8 @@ object TiltStyle {
         add("sfondo", "background", null, obj("background-color" to hex(c.road)))
         fill("isolati", BLOCK, c.block)
         if (c.edge != null) add("orlo", "line", GROUND, obj("line-color" to hex(c.edge), "line-opacity" to .45, "line-width" to meters(.45)), filter = kind(EDGE))
-        if (green) fill("verde", GREEN, c.green)
+        // Spento resta nello stile, nascosto: così si accende e si spegne senza ricaricare la mappa.
+        add(GREENS, "fill", GROUND, obj("fill-color" to hex(c.green)), obj("visibility" to (if (green) "visible" else "none")), kind(GREEN))
         fill("acqua", WATER, c.water)
         fill("viette", LANE, c.lane)
         bridge("ponti-sotto", BRIDGE, 1.0)

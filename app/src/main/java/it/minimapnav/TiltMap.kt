@@ -18,6 +18,8 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
 /**
@@ -50,8 +52,16 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         return Style.Builder().fromJson(TiltStyle.build(colors, lat, green)).withImage(TiltStyle.LIGHT_ICON, TiltIcons.light())
     }
 
+    /** Se [style] è già quello inclinato basta accendere o spegnere il verde: ricaricarlo farebbe sparire tutto per un attimo. */
+    fun update(style: Style?, green: Boolean): Boolean {
+        if (style == null || !style.isFullyLoaded || style.getSource(TiltStyle.GROUND) == null) return false
+        style.getLayer(TiltStyle.GREENS)?.setProperties(PropertyFactory.visibility(if (green) Property.VISIBLE else Property.NONE))
+        return true
+    }
+
     private var demo: DemoTrip? = null
-    private var trip: TiltTrip? = null
+    /** Lo legge anche [slow], per smettere quando il viaggio cambia. */
+    @Volatile private var trip: TiltTrip? = null
     private var signs: TiltSigns? = null
     private var scale = 0.0
     // La linea vera e quella nella corsia giusta distano qualche metro: quando si passa dall'una all'altra ci si scivola sopra.
@@ -257,6 +267,8 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
             val ms = (System.nanoTime() - t0) / 1_000_000
             post {
                 shaping = false
+                // Dopo un errore si riprova con calma: a ogni giro sarebbe lo stesso.
+                if (made == null) shapedAt = SystemClock.elapsedRealtime() + SHAPE_RETRY_MS
                 if (made == null || !style.isFullyLoaded) return@post
                 val (ground, towers, what) = made
                 set(style, TiltStyle.GROUND, ground)
@@ -293,7 +305,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         set(style, TiltStyle.ROUTE_END, TiltShapes.line(t.between(fade - 1, minOf(end, m + TiltStyle.END_TO_M * k), 2.0)))
     }
 
-    /** Sempre lunga uguale, anche oltre la meta: la sfumatura è una frazione della sua lunghezza. */
+    /** I primi metri davanti all'auto, al massimo fino alla meta: la sfumatura è una frazione della loro lunghezza. */
     private fun nearLine(t: TiltTrip, m: Double, end: Double): List<LL> = t.between(m, minOf(end, m + TiltStyle.NEAR_LINE_M))
 
     private fun clearLine(style: Style) {
@@ -390,6 +402,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         private const val TAG = "MinimapNav"
         private const val LINE_AHEAD_M = 1400.0
         private const val AHEAD_STEPS = 4
+        private const val SHAPE_RETRY_MS = 5000L
         private const val AHEAD_STEP_M = 150.0
         /** Ogni quanti metri si rifà la parte lontana del percorso: comincia dove il primo pezzo è già pieno. */
         private const val FAR_STEP_M = 12.0

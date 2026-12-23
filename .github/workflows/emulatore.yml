@@ -43,6 +43,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Compila APK
         run: ./gradlew --no-daemon assembleRelease
+      # Solo per le schermate "-vulkan": la stessa app con l'altro motore grafico. Nell'app che si pubblica resta OpenGL.
+      - name: Compila anche con Vulkan
+        if: contains(inputs.solo, 'vulkan')
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk app-opengl.apk
+          sed -i 's/android-sdk-opengl/android-sdk-vulkan/' app/build.gradle.kts
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app-vulkan.apk
+          cp app-opengl.apk app/build/outputs/apk/release/app-release.apk
+          git checkout app/build.gradle.kts
       - name: Libera spazio su disco
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL && df -h /
       - name: Abilita KVM

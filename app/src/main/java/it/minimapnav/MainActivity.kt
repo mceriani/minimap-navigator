@@ -334,7 +334,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun applyStyle() {
         val m = map ?: return
-        tiltShown?.let { t -> m.setStyle(t.style(MapStyle.Option.GREEN in options, if (hasFix) lat else 45.5)); return }
+        tiltShown?.let { t ->
+            val green = MapStyle.Option.GREEN in options
+            if (!t.update(m.style, green)) m.setStyle(t.style(green, if (hasFix) lat else 45.5))
+            return
+        }
         // Dopo il cambio di stile il percorso va ridisegnato nella nuova mappa.
         val builder = Style.Builder().fromJson(MapStyle.build(hud.style, detail, options))
             .withImage(MapStyle.ICON_FUEL, Icons.fuel())
@@ -1425,6 +1429,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     styleDone = true
                     nextStyle()
                 }
+                if (toggleLater != null && time - stoppedAt > 10 && time - dt - stoppedAt <= 10) toggleOption(toggleLater)
                 return
             }
             if (time - lastLimit > 1.0) {
@@ -1464,7 +1469,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 pushRoute()
             }
             // Per le prove automatiche: cambio un'opzione a viaggio in corso (ricarica dello stile).
-            if (toggleLater != null && time > 6 && time - dt <= 6) toggleOption(toggleLater)
+            if (toggleLater != null && stopAt <= 0 && time > 6 && time - dt <= 6) toggleOption(toggleLater)
         }
 
         fun current(): DemoTrip = trip

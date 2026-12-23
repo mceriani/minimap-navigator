@@ -415,6 +415,45 @@ if [ -n "${COMPLETA:-}" ]; then
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
 fi
+# Vista inclinata, non ancora nel menu: solo se chiesta per nome in SOLO (per esempio "i.*"), così gli altri giri non la pagano.
+# Via Vittor Pisani, auto ferma dove un palazzo copre un pezzo di percorso. Con "-vulkan" nel nome si usa l'altra APK: lì l'emulatore disegna
+# giusti anche semafori e nomi. Dieci secondi dopo la fermata si spegne il verde: semafori e strade devono restare.
+# Le opzioni sono scritte qui perché la prima scena ne spegne una, e l'app se lo ricorda.
+OPZIONI=BUILDINGS,LIGHTS,MINOR_ROADS,GREEN,ONEWAY,BRIDGES
+inclinata() {
+  local nome="$1" extra="$2"
+  if [ -z "${SOLO:-}" ] || ! echo "$nome" | grep -qE "^($SOLO)$"; then return 0; fi
+  case "$nome" in *-vulkan) adb install -r app-vulkan.apk || return 1;; esac
+  POSTO="${POSTO:-9.2020 45.4815}" PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" PAUSA=${PAUSA:-35} \
+    REQUIRE="auto ferma a|vista: inclinata|forme: [1-9]${CERCA:-}" shot_retry "$nome" "--ei detail 1 --es options $OPZIONI --ez demo true --ef trip 1500 --ef stop 1260 $extra" || return 1
+  if grep -E "(forme|foschia|segni|quadrato) saltat|giro saltato|Mbgl.*(line string|ERROR)" "schermate/$nome-logcat.txt"; then
+    echo "ERRORE: errori nel disegno della vista inclinata ($nome)"
+    return 1
+  fi
+  grep "forme:" "schermate/$nome-logcat.txt" | tail -1
+}
+CERCA="|opzione cambiata: GREEN" inclinata i1-telefono-notte "--ez round false --ei inclinata 1 --es toggle_later GREEN" || ok=1
+inclinata i2-tonda-giorno "--ez round true --ei inclinata 2" || ok=1
+# Un paese, poi si esce e si riapre: deve tornare la vista inclinata, in movimento.
+POSTO="9.8700 45.3995" APERTA=1 inclinata i3-paese-tonda-notte "--ez round true --ei inclinata 1" || ok=1
+if echo "i3-paese-tonda-notte" | grep -qE "^(${SOLO:-nessuna})$"; then
+  adb shell input keyevent BACK
+  sleep 5
+  adb logcat -c
+  adb shell am start -n $APP/.MainActivity --ez demo true --ez diag true --ez round false --es options $OPZIONI --ei inclinata 2
+  for t in $(seq 1 90); do adb logcat -d | grep -q "vista: inclinata" && break; sleep 1; done
+  sleep 25
+  adb exec-out screencap -p > schermate/i4-riaperta-giorno.png
+  registro schermate/i4-riaperta-giorno-logcat.txt
+  adb shell am force-stop $APP
+  grep "tempi:" schermate/i4-riaperta-giorno-logcat.txt | tail -3
+  if ! grep -q "vista: inclinata" schermate/i4-riaperta-giorno-logcat.txt || grep -qE "$CADUTA| E (MinimapNav|Mbgl|AndroidRuntime)" schermate/i4-riaperta-giorno-logcat.txt; then
+    echo "ERRORE: la vista inclinata non è tornata come deve dopo la riapertura"
+    ok=1
+  fi
+fi
+inclinata i5-telefono-giorno-vulkan "--ez round false --ei inclinata 2" || ok=1
+inclinata i6-tonda-notte-vulkan "--ez round true --ei inclinata 1" || ok=1
 # Un errore nel disegno delle strade non chiude l'app e resta solo nel registro: qui la prova deve diventare rossa lo stesso.
 if grep -l "disegno strade saltato" schermate/*-logcat.txt; then echo "ERRORE: disegno delle strade saltato"; ok=1; fi
 exit $ok

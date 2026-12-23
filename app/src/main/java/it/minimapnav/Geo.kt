@@ -12,6 +12,8 @@ import kotlin.math.tan
 
 object Geo {
     private const val EARTH_M_PER_DEG = 111_320.0
+    /** Da qui in su MapLibre usa i riquadri di zoom 14, i più precisi che ci sono. */
+    const val FINEST_ZOOM = 14.01
 
     /**
      * Livello di zoom di MapLibre per vedere [viewRadiusM] metri in [radiusDp] punti di schermo.

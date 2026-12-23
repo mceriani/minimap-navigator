@@ -11,11 +11,11 @@ import kotlin.math.sin
  */
 class LabelFade(private val waitS: Double) {
     private class State(var seen: Double, var clearS: Double)
-    private var states = HashMap<LL, State>()
+    private var states = HashMap<Any, State>()
 
-    /** [keys]: il punto della mappa che distingue ognuno. [targets]: quanto si vedrebbe per la sua posizione ([near]). [dt]: secondi passati. */
-    fun step(keys: List<LL>, targets: List<Double>, dt: Double): List<Double> {
-        val now = HashMap<LL, State>(keys.size * 2)
+    /** [keys]: quello che distingue ogni disegno, di solito il suo punto sulla mappa. [targets]: quanto si vedrebbe per la sua posizione ([near]). [dt]: secondi passati. */
+    fun step(keys: List<Any>, targets: List<Double>, dt: Double): List<Double> {
+        val now = HashMap<Any, State>(keys.size * 2)
         val out = keys.indices.map { i ->
             val target = targets[i]
             val s = states[keys[i]]?.also { s ->

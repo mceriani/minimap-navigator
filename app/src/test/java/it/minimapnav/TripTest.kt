@@ -377,4 +377,36 @@ class TripTest {
         assertTrue("${c.size}", c.size < 45)
         for (x in -168..168 step 2) for (y in -8..91) assertTrue("$x $y", c.any { abs(it.first - x) <= half + 10 && abs(it.second - y) <= half + 10 })
     }
+
+    /** La fine di una via e quella che incrocia non coincidono al centimetro: il percorso non deve andare oltre e tornare. */
+    @Test
+    fun routeDoesNotOvershootTheCrossing() {
+        fun near(want: LL, got: LL) = assertEquals(0.0, Geo.distance(want.lat, want.lon, got.lat, got.lon), 0.05)
+        // Svolta a destra: la via finisce 0,9 m oltre il centro di quella che incrocia.
+        val right = DemoRoute.trimSpikes(listOf(p(0.0, 0.0), p(0.0, 100.9), p(0.0, 100.0), p(80.0, 100.0))) { false }
+        assertEquals(3, right.size)
+        near(p(0.0, 100.0), right[1])
+        // Svolta di traverso: resta il punto in cui le due vie si incrociano, non quello più vicino.
+        val slanted = DemoRoute.trimSpikes(listOf(p(0.0, 0.0), p(0.0, 101.0), p(0.5, 100.5), p(80.0, 180.0))) { false }
+        assertEquals(3, slanted.size)
+        near(p(0.0, 100.0), slanted[1])
+        // La stessa via in due riquadri che si sovrappongono: si torna indietro e si riparte.
+        assertEquals(3, DemoRoute.trimSpikes(listOf(p(0.0, 0.0), p(0.0, 106.0), p(0.2, 100.0), p(0.2, 200.0))) { false }.size)
+        // Una svolta normale e l'ingresso in una rotonda restano come sono.
+        val plain = listOf(p(0.0, 0.0), p(0.0, 100.0), p(80.0, 100.0))
+        assertEquals(plain, DemoRoute.trimSpikes(plain) { false })
+        val ring = listOf(p(0.0, 0.0), p(0.0, 100.9), p(0.0, 100.0), p(80.0, 100.0))
+        assertEquals(ring, DemoRoute.trimSpikes(ring) { it == ring[1] })
+    }
+
+    /** Due passaggi dallo stesso incrocio da vie diverse: ognuno dei due semafori si spegne per conto suo. */
+    @Test
+    fun twoPassesOfTheSameLightFadeApart() {
+        val path = listOf(p(0.0, 0.0), p(0.0, 200.0), p(100.0, 200.0), p(100.0, 100.0), p(-100.0, 100.0))
+        val keys = TrafficLights.icons(emptyList(), path, listOf(100.0, 500.0), 9.0).map { p(0.0, 100.0) to it.way }
+        assertEquals(2, keys.toSet().size)
+        val fade = LabelFade(1.0)
+        fade.step(keys, listOf(1.0, 1.0), 0.1)
+        assertEquals(listOf(0.0, 1.0), fade.step(keys, listOf(0.0, 1.0), 1.0))
+    }
 }

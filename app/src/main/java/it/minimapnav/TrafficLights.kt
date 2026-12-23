@@ -6,8 +6,11 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 
-/** Un semaforo da disegnare: dove, e se è sul percorso (più grande, di fianco alla linea) o no. [on]: il suo punto sulla strada, che non cambia con lo zoom. */
-class LightIcon(val at: LL, val onRoute: Boolean, val on: LL = at)
+/**
+ * Un semaforo da disegnare: dove, e se è sul percorso (più grande, di fianco alla linea) o no. [on]: il suo punto sulla strada, che
+ * non cambia con lo zoom. [way]: la direzione con cui ci si passa, che distingue due passaggi dallo stesso incrocio.
+ */
+class LightIcon(val at: LL, val onRoute: Boolean, val on: LL = at, val way: Double = 0.0)
 
 /**
  * I semafori d'Italia, da OpenStreetMap. La mappa di OpenFreeMap non li ha, quindi stanno in un file dentro l'app, scritto
@@ -137,7 +140,7 @@ class TrafficLights(private val data: ByteArray) {
             for (d in onRoute) {
                 val (p, dir) = DemoRoute.at(path, d)
                 taken.add(p)
-                out.add(LightIcon(Geo.move(p.lat, p.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true, p))
+                out.add(LightIcon(Geo.move(p.lat, p.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true, p, dir))
             }
             for (p in all) if (taken.none { Geo.distance(it.lat, it.lon, p.lat, p.lon) < SAME_M }) {
                 taken.add(p)

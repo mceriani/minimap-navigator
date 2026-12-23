@@ -254,6 +254,56 @@ object DemoRoute {
         return s
     }
 
+    /** Un angolo più stretto di così, con accanto un tratto lungo al massimo [HOOK_M], è un gancio; fino a [SPIKE_M] se torna proprio indietro. */
+    private const val SPIKE_TURN = Math.PI * 0.55
+    private const val BACK_TURN = Math.PI * 0.85
+    private const val HOOK_M = 2.5
+    private const val SPIKE_M = 8.0
+
+    /**
+     * Toglie i punti in cui il percorso va oltre un incrocio e torna subito indietro: la fine di una via e la via che incrocia non
+     * coincidono al centimetro, e la linea disegnata spessa ci faceva una gobba. [keep] = punti da non toccare (le rotonde).
+     */
+    fun trimSpikes(path: List<LL>, keep: (LL) -> Boolean): List<LL> {
+        val out = ArrayList(path)
+        var i = 1
+        while (i < out.size - 1) {
+            val (a, p, b) = out.subList(i - 1, i + 2).toList()
+            val turn = abs(Geo.angleDiff(Geo.bearing(p.lat, p.lon, b.lat, b.lon), Geo.bearing(a.lat, a.lon, p.lat, p.lon)))
+            val before = Geo.distance(a.lat, a.lon, p.lat, p.lon)
+            val after = Geo.distance(p.lat, p.lon, b.lat, b.lon)
+            val hook = minOf(before, after)
+            val short = if (after <= before) b else a
+            if (turn < SPIKE_TURN || hook > (if (turn > BACK_TURN) SPIKE_M else HOOK_M) ||
+                // Entrando o uscendo da una rotonda il punto si può togliere solo se quello accanto sta anche lui sull'anello.
+                keep(p) && (hook > HOOK_M || !keep(short))) { i++; continue }
+            // Il tratto corto sta tra p e un vicino: al posto dei due resta il punto in cui le due vie si incrociano davvero.
+            val first = if (after <= before) i else i - 1
+            val corner = if (first < 1 || first + 2 > out.size - 1 || keep(out[first]) || keep(out[first + 1])) null
+                else crossing(out[first - 1], out[first], out[first + 1], out[first + 2])
+            if (corner != null) {
+                out[first] = corner
+                out.removeAt(first + 1)
+            } else out.removeAt(i)
+            i = (i - 1).coerceAtLeast(1)
+        }
+        return out
+    }
+
+    /** Dove si incrociano la retta per [a] e [b] e quella per [c] e [d], se è a meno di [HOOK_M] sia da [b] sia da [c]. */
+    private fun crossing(a: LL, b: LL, c: LL, d: LL): LL? {
+        val k = Math.cos(Math.toRadians(b.lat))
+        fun x(p: LL) = (p.lon - b.lon) * k
+        fun y(p: LL) = p.lat - b.lat
+        val ux = -x(a); val uy = -y(a)
+        val vx = x(d) - x(c); val vy = y(d) - y(c)
+        val cross = ux * vy - uy * vx
+        if (cross == 0.0) return null
+        val t = (x(c) * vy - y(c) * vx) / cross
+        val p = LL(b.lat + uy * t, b.lon + ux * t / k)
+        return p.takeIf { listOf(b, c).all { q -> Geo.distance(q.lat, q.lon, p.lat, p.lon) < HOOK_M } }
+    }
+
     /** Un gradino è lungo al massimo così, e la strada prima e dopo va nella stessa direzione. */
     private const val STEP_MAX_M = 8.0
     private const val STEP_SAME_WAY = 0.35

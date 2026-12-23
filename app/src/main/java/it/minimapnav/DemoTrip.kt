@@ -13,11 +13,13 @@ class DemoTrip private constructor(
     private val lightsNear: (LL, Double) -> List<LL>,
     private val before: List<Maneuver>,
 ) {
-    private val shaped = Roundabouts.shape(DemoRoute.easeSteps(raw) { p -> rings.any { Roundabouts.onRing(p, it) } }, rings)
+    private val shaped = onRing().let { ring -> Roundabouts.shape(DemoRoute.easeSteps(DemoRoute.trimSpikes(raw, ring), ring), rings) }
     val path: List<LL> = shaped.path
     val length = DemoRoute.length(path)
     private val bearings = DemoRoute.mapBearings(path, BEARING_STEP_M)
     private val bends = DemoRoute.bends(path, BEND_STEP_M)
+
+    private fun onRing() = { p: LL -> rings.any { Roundabouts.onRing(p, it) } }
 
     /** I semafori lungo la linea, in metri dall'inizio. */
     val lights: List<Double> = TrafficLights.along(path, path.filterIndexed { i, _ -> i % 10 == 0 }.plus(path.takeLast(1))

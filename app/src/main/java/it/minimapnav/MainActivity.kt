@@ -195,6 +195,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             m.uiSettings.isLogoEnabled = false
             // L'attribuzione la scrive la nostra cornice in basso, sempre visibile.
             m.uiSettings.isAttributionEnabled = false
+            // Niente riquadri più larghi scaricati in anticipo: le strade per il percorso, le rotonde e le frecce si leggono da tutti
+            // quelli in memoria, e ognuna ci sarebbe più volte, spostata di qualche metro (gobbe nelle svolte, uscite contate due volte).
+            m.setPrefetchZoomDelta(0)
             applyStyle()
         }
 
@@ -558,7 +561,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val car = LL(lat, lon)
         val areas = hud.areasFromCar(w, h)
         val border = hud.borderFromCar(w, h)
-        val seen = lightFade.step(routeLights.map { it.on }, routeLights.map { TrafficLights.visibility(it, car, heading, scale, areas, border) }, dt)
+        val seen = lightFade.step(routeLights.map { it.on to it.way }, routeLights.map { TrafficLights.visibility(it, car, heading, scale, areas, border) }, dt)
         if (seen == routeLightsSeen && routeLightsDrawn === routeLights) return
         val source = style.getSourceAs<GeoJsonSource>(MapStyle.ROUTE_LIGHT_SOURCE) ?: return
         routeLightsSeen = seen
@@ -925,8 +928,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             radius = Geo.radiusForTurn(radius, turn.distanceM, hud.clearAheadShare(), hud.maneuverThen?.distanceM)
         }
         // Nella vista inclinata un po' più vicino: la prospettiva mostra già tanta strada in lontananza.
-        val wantZoom = Geo.zoomFor(radius, (hud.viewRadiusPx(w, h) / dp).toDouble(), lat) +
+        var wantZoom = Geo.zoomFor(radius, (hud.viewRadiusPx(w, h) / dp).toDouble(), lat) +
             (if (MapStyle.Option.TILT in options) 0.9 else 0.0)
+        // Mai sotto lo zoom dei riquadri più precisi: a 130 all'ora la mappa rotonda ci arriverebbe per un soffio, e perderebbe strade.
+        if (forced <= 0) wantZoom = maxOf(wantZoom, Geo.FINEST_ZOOM)
         zoom = if (zoom == 0.0) wantZoom else zoom + (wantZoom - zoom) * (1 - exp(-dt * 1.5))
         // 60 gradi: il massimo che MapLibre permette.
         val wantTilt = if (MapStyle.Option.TILT in options) 60.0 else 0.0

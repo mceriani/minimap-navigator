@@ -597,6 +597,28 @@ class MapTest {
         assertEquals("isolato corto visto da lontano: niente freccia", null, OneWayArrows.outline(a, 2.5))
     }
 
+    /** Vicino a una scritta la freccia si spegne poco a poco, e sotto la scritta non c'è: mai tagliata a metà, mai sparita di colpo. */
+    @Test
+    fun arrowsFadeOutNearLabels() {
+        val car = LL(45.48, 9.2)
+        val box = listOf(floatArrayOf(-50f, -120f, 50f, -80f)) // riquadro davanti all'auto, da 80 a 120 dp
+        fun seen(ahead: Double, heading: Double, dir: Double = heading): Double {
+            val at = Geo.move(car.lat, car.lon, heading, ahead).let { LL(it.first, it.second) }
+            return OneWayArrows.visibility(OneWayArrow(at, dir, 100.0), car, heading, 1.0, box)
+        }
+        for (heading in listOf(0.0, 1.0, 2.5, -2.0)) {
+            assertEquals(1.0, seen(40.0, heading), 0.0)
+            assertEquals("sotto il riquadro", 0.0, seen(100.0, heading), 0.0)
+            assertEquals("la punta tocca il riquadro", 0.0, seen(74.0, heading), 0.0)
+            assertEquals("oltre il riquadro", 1.0, seen(160.0, heading), 0.0)
+            val way = (40..100).map { seen(it.toDouble(), heading) }
+            assertTrue("si spegne e basta", way.zipWithNext().all { (a, b) -> b <= a })
+            assertTrue("a poco a poco", way.zipWithNext().all { (a, b) -> a - b < 0.21 })
+        }
+        assertEquals("di traverso serve meno spazio", 1.0, seen(63.0, 0.0, Math.PI / 2), 0.0)
+        assertEquals("senza scritte si vedono tutte", 1.0, OneWayArrows.visibility(OneWayArrow(car, 0.0, 100.0), car, 0.0, 1.0, emptyList()), 0.0)
+    }
+
     @Test
     fun arrowsContrastWithEveryRoadInEveryStyle() {
         fun light(c: Int) = (c shr 16 and 255) * 0.3 + (c shr 8 and 255) * 0.59 + (c and 255) * 0.11

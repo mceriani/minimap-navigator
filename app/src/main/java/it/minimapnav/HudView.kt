@@ -216,6 +216,12 @@ class HudView(context: Context) : View(context) {
             labelAreas.flatMap { MapStyle.hudOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
     }
 
+    /** I riquadri delle scritte rispetto all'auto, in dp: sinistra, alto, destra, basso. */
+    fun areasFromCar(w: Float, h: Float): List<FloatArray> {
+        val car = carPoint(w, h)
+        return labelAreas.map { floatArrayOf((it.left - car.x) / dp, (it.top - car.y) / dp, (it.right - car.x) / dp, (it.bottom - car.y) / dp) }
+    }
+
     /** Vista tonda con le barre colorate sul bordo (velocità e viaggio), o con i tre numeri in linea. */
     var sideBars = false
     private val dialEdge = RectF(15f, 15f, 705f, 705f)

@@ -54,6 +54,35 @@ object OneWayArrows {
         return pts + pts[0]
     }
 
+    /** Quanto manca, in dp, dal bordo di una scritta perché la freccia sparisca del tutto e perché si veda intera. */
+    private const val GONE_DP = 4.0
+    private const val FULL_DP = 12.0
+    /** Metà della larghezza della freccia, in parti della lunghezza. */
+    private const val HALF_WIDTH = 0.27
+
+    /**
+     * Quanto si vede la freccia, da 0 a 1 a passi di un decimo. Si spegne poco a poco mentre si avvicina a una scritta: tagliata a
+     * metà dal riquadro disturberebbe la lettura, e sparendo di colpo lampeggerebbe. [areas]: riquadri delle scritte rispetto
+     * all'auto, in dp, sinistra, alto, destra, basso. [heading]: direzione verso l'alto dello schermo, in radianti.
+     */
+    fun visibility(a: OneWayArrow, car: LL, heading: Double, metersPerDp: Double, areas: List<FloatArray>): Double {
+        if (areas.isEmpty()) return 1.0
+        val east = (a.at.lon - car.lon) * cos(Math.toRadians(car.lat)) * M_PER_DEG / metersPerDp
+        val north = (a.at.lat - car.lat) * M_PER_DEG / metersPerDp
+        val x = east * cos(heading) - north * sin(heading)
+        val y = -(east * sin(heading) + north * cos(heading))
+        val dx = sin(a.bearing - heading) * ARROW_DP / 2
+        val dy = -cos(a.bearing - heading) * ARROW_DP / 2
+        val nearest = areas.minOf { r ->
+            (-1..1).minOf { k ->
+                val px = x + dx * k
+                val py = y + dy * k
+                hypot(maxOf(r[0] - px, px - r[2], 0.0), maxOf(r[1] - py, py - r[3], 0.0))
+            }
+        } - HALF_WIDTH * ARROW_DP
+        return (((nearest - GONE_DP) / (FULL_DP - GONE_DP)).coerceIn(0.0, 1.0) * 10).roundToInt() / 10.0
+    }
+
     fun place(all: List<Road>): List<OneWayArrow> {
         val roads = markCrossings(all.filter { it.points.size >= 2 }.distinctBy { it.points to it.oneway })
         val crossings = crossings(roads)

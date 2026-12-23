@@ -396,17 +396,30 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Zoom per cui sono state disegnate le frecce, 0 se sono da disegnare. */
     private var arrowsZoom = 0.0
 
-    /** Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura. */
+    /** Quanto si vedeva ogni freccia nell'ultimo disegno. */
+    private var arrowsSeen = emptyList<Double>()
+
+    /**
+     * Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura, e quando una si
+     * avvicina a una scritta o se ne allontana.
+     */
     private fun drawArrows() {
-        if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options ||
-            zoom < MapStyle.ARROW_MIN_ZOOM || abs(zoom - arrowsZoom) < 0.15) return
+        if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options || zoom < MapStyle.ARROW_MIN_ZOOM) return
+        val scale = Geo.metersPerDp(zoom, lat)
+        val areas = hud.areasFromCar(mapView.width.toFloat(), mapView.height.toFloat())
+        val car = LL(lat, lon)
+        val seen = placed.map { OneWayArrows.visibility(it, car, heading, scale, areas) }
+        if (abs(zoom - arrowsZoom) < 0.15 && seen == arrowsSeen) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ARROW_SOURCE) ?: return
         arrowsZoom = zoom
-        val scale = Geo.metersPerDp(zoom, lat)
-        source.setGeoJson(FeatureCollection.fromFeatures(placed.mapNotNull { a ->
+        arrowsSeen = seen
+        source.setGeoJson(FeatureCollection.fromFeatures(placed.zip(seen).mapNotNull { (a, visible) ->
+            if (visible == 0.0) return@mapNotNull null
             OneWayArrows.outline(a, scale)?.let { o ->
-                Feature.fromGeometry(Polygon.fromLngLats(listOf(o.map { Point.fromLngLat(it.lon, it.lat) })))
-                    .apply { addStringProperty("class", a.cls) }
+                Feature.fromGeometry(Polygon.fromLngLats(listOf(o.map { Point.fromLngLat(it.lon, it.lat) }))).apply {
+                    addStringProperty("class", a.cls)
+                    addNumberProperty("visibile", visible)
+                }
             }
         }))
     }

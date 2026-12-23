@@ -201,7 +201,9 @@ object MapStyle {
             // disegnate sulla strada e non icone, perché le icone a volte MapLibre le conta ma non le disegna.
             layers.put(JSONObject().put("id", "sensi-unici").put("type", "fill").put("source", ARROW_SOURCE)
                 .put("minzoom", ARROW_MIN_ZOOM)
-                .put("paint", JSONObject().put("fill-opacity", 0.8)
+                .put("paint", JSONObject()
+                    // "visibile" lo mette l'app: vicino alle scritte la freccia si spegne poco a poco.
+                    .put("fill-opacity", JSONArray(listOf("*", 0.8, JSONArray(listOf("coalesce", JSONArray(listOf("get", "visibile")), 1)))))
                     .put("fill-color", JSONArray(listOf("match", JSONArray(listOf("get", "class")),
                         JSONArray(HIGHWAYS), hex(arrowColor(s.highway)), JSONArray(MAINS), hex(arrowColor(s.main)),
                         hex(arrowColor(s.street)))))))

@@ -202,6 +202,15 @@ internal object FlatShapes {
         private val at = DoubleArray(points.size).also { for (i in 1 until points.size) it[i] = it[i - 1] + points[i].distance(points[i - 1]) }
         val length get() = at.last()
 
+        fun pointAt(m: Double): Coordinate {
+            var a = 0
+            var b = at.size - 1
+            while (b - a > 1) { val c = (a + b) / 2; if (at[c] <= m) a = c else b = c }
+            val seg = at[b] - at[a]
+            val t = if (seg == 0.0) 0.0 else ((m - at[a]) / seg).coerceIn(0.0, 1.0)
+            return Coordinate(points[a].x + (points[b].x - points[a].x) * t, points[a].y + (points[b].y - points[a].y) * t)
+        }
+
         fun nearest(p: Coordinate): Nearest {
             var best = Double.MAX_VALUE
             var bx = 0.0

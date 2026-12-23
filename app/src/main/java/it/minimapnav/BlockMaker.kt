@@ -2,6 +2,7 @@ package it.minimapnav
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asinh
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.floor
@@ -11,6 +12,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.sqrt
+import kotlin.math.tan
 import org.locationtech.jts.algorithm.MinimumDiameter
 import org.locationtech.jts.geom.Coordinate
 import org.locationtech.jts.geom.Envelope
@@ -33,24 +35,40 @@ data class CellId(val x: Int, val y: Int) {
         val dy = if (y % 2 == 0) -1 else 1
         return listOf(tx to ty, tx + dx to ty, tx to ty + dy, tx + dx to ty + dy)
     }
+
+    companion object { /** Il lato, in punti della griglia. */ const val SIDE = TileLayer.GRID / 2.0 }
 }
 
-/** Il piano in metri attorno a un quadrato: l'origine è al centro, la y va verso nord. */
-class CellPlane(cell: CellId) {
-    private val cx = (cell.x + .5) * TileLayer.GRID / 2
-    private val cy = (cell.y + .5) * TileLayer.GRID / 2
+/** Un piano in metri: l'origine è nel punto [cx], [cy] della griglia di [LandTile], la y va verso nord. */
+class FlatPlane private constructor(private val cx: Double, private val cy: Double) {
     private val scale = 40_075_016.686 * cos(atan(sinh(PI * (1 - 2 * cy / WORLD)))) / WORLD
-    /** Metà lato, in metri. */
-    val half = scale * TileLayer.GRID / 4
     internal val fromGrid = AffineTransformation(scale, 0.0, -cx * scale, 0.0, -scale, cy * scale)
 
-    fun toLL(p: Coordinate): LL {
-        val east = (p.x / scale + cx) / WORLD
-        val south = (cy - p.y / scale) / WORLD
+    /** Quanti metri sono [n] punti della griglia. */
+    fun meters(n: Double) = n * scale
+
+    fun toLL(p: Coordinate): LL = toLL(p.x, p.y)
+    fun toLL(x: Double, y: Double): LL {
+        val east = (x / scale + cx) / WORLD
+        val south = (cy - y / scale) / WORLD
         return LL(Math.toDegrees(atan(sinh(PI * (1 - 2 * south)))), east * 360 - 180)
     }
+    fun fromLL(p: LL): Coordinate = grid(p).let { Coordinate((it.x - cx) * scale, (cy - it.y) * scale) }
 
-    companion object { private const val WORLD = Geo.TILES.toDouble() * TileLayer.GRID }
+    /** Da questo piano all'[other]. */
+    fun to(other: FlatPlane): AffineTransformation {
+        val k = other.scale / scale
+        return AffineTransformation(k, 0.0, (cx - other.cx) * other.scale, 0.0, k, (other.cy - cy) * other.scale)
+    }
+
+    companion object {
+        private const val WORLD = Geo.TILES.toDouble() * TileLayer.GRID
+        private fun grid(p: LL) = Coordinate((p.lon + 180) / 360 * WORLD, (1 - asinh(tan(Math.toRadians(p.lat))) / PI) / 2 * WORLD)
+
+        fun of(cell: CellId) = FlatPlane((cell.x + .5) * CellId.SIDE, (cell.y + .5) * CellId.SIDE)
+        fun around(p: LL) = grid(p).let { FlatPlane(it.x, it.y) }
+        fun cellAt(p: LL) = grid(p).let { CellId(floor(it.x / CellId.SIDE).toInt(), floor(it.y / CellId.SIDE).toInt()) }
+    }
 }
 
 /** Un palazzo già semplificato, con la sua altezza vera. */
@@ -59,8 +77,11 @@ class Tower(val shape: Polygon, val heightM: Double)
 /** Un ponte: la strada sopra, il piano e il piano con i bordi. Se passa sopra o sotto il percorso lo decide il viaggio. */
 class Bridge(val road: List<Coordinate>, val deck: Geometry, val rim: Geometry)
 
+/** Una strada del quadrato, larga come si disegna: serve per mettere la linea nella corsia giusta. */
+class BlockRoad(val points: List<Coordinate>, val widthM: Double, val cls: String, val link: Boolean, val oneWay: Boolean, val ring: Boolean, val lanes: Int)
+
 /** Il disegno di un quadrato, in metri nel piano [plane]. Lo sfondo è la strada: qui c'è tutto quello che strada non è. */
-class Blocks(val cell: CellId, val plane: CellPlane, val blocks: List<Polygon>, val edges: List<LineString>, val greens: List<Polygon>,
+class Blocks(val cell: CellId, val plane: FlatPlane, val roads: List<BlockRoad>, val blocks: List<Polygon>, val edges: List<LineString>, val greens: List<Polygon>,
              val waters: List<Polygon>, val lanes: List<Polygon>, val towers: List<Tower>, val bridges: List<Bridge>)
 
 /**
@@ -70,8 +91,9 @@ class Blocks(val cell: CellId, val plane: CellPlane, val blocks: List<Polygon>, 
  * lontane del margine: gli isolati più grandi del margine hanno regole che guardano solo lì attorno.
  */
 class BlockMaker private constructor(private val cell: CellId, tiles: List<LandTile>) {
-    private val plane = CellPlane(cell)
-    private val square = Envelope(-plane.half, plane.half, -plane.half, plane.half)
+    private val plane = FlatPlane.of(cell)
+    private val half = plane.meters(CellId.SIDE / 2)
+    private val square = Envelope(-half, half, -half, half)
     private val wide = Envelope(square).apply { expandBy(MARGIN_M) }
     private val area: Geometry = FlatShapes.factory.toGeometry(wide)
 
@@ -84,7 +106,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         val to get() = points.last()
         val lengthM = FlatShapes.length(points)
         // Strade più larghe del vero, come nel gioco: la linea del percorso deve lasciar vedere la strada da tutti e due i lati.
-        val widthM: Double = (lanes?.coerceAtLeast(1) ?: LANES.getValue(cls).let { if (link) 1 else it }.let { if (oneWay) it else max(2, it) }).let { n ->
+        val laneCount: Int = lanes?.coerceAtLeast(1) ?: LANES.getValue(cls).let { if (link) 1 else it }.let { if (oneWay) it else max(2, it) }
+        val widthM: Double = laneCount.let { n ->
             when {
                 ring -> (n * 4.2 + 5).coerceIn(12.0, 15.0)
                 link -> max(14.5, n * 4.0 + 7)
@@ -126,7 +149,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         greens = FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(FlatShapes.union(green.filter { it.envelopeInternal.intersects(wide) }
             .map { FlatShapes.common(it, area) }), 4.0), -7.0), 3.0)
         waters = FlatShapes.union(tiles.flatMap { it.waters }.map(::flat).filter { it.envelopeInternal.intersects(wide) }.map { FlatShapes.common(it, area) })
-        survey = Survey(plane.half * 3, raw.map { (r, l) -> Way(l, r.cls, r.link, r.oneWay, r.bridge, r.lanes, false) }.map { it.points to it.widthM / 2 }, green)
+        survey = Survey(half * 3, raw.map { (r, l) -> Way(l, r.cls, r.link, r.oneWay, r.bridge, r.lanes, false) }.map { it.points to it.widthM / 2 }, green)
     }
 
     /** Nei riquadri i pezzi di strada finiscono spesso a pochi centimetri dal seguito, o sul fianco di un'altra strada senza un punto in comune. */
@@ -617,7 +640,9 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             .map { q -> (DouglasPeuckerSimplifier.simplify(q, detail) as? Polygon)?.takeIf { !it.isEmpty } ?: q }
         val exact = FlatShapes.factory.toGeometry(square)
         val edges = blocks.filter { it.envelopeInternal.intersects(square) }.flatMap { FlatShapes.inside(it.boundary, exact) }
-        return Blocks(cell, plane, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median))
+        val roads = ways.withIndex().filter { (_, w) -> w.line.envelopeInternal.intersects(square) }
+            .map { (i, w) -> BlockRoad(w.points, widths[i], w.cls, w.link, w.oneWay, w.ring, w.laneCount) }
+        return Blocks(cell, plane, roads, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median))
     }
 
     private fun bridges(median: Geometry): List<Bridge> = ways.indices.filter { ways[it].bridge && mine(ways[it].soft.let { l -> l[l.size / 2] }) }.map { i ->

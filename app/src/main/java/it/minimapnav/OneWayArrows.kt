@@ -115,6 +115,10 @@ object OneWayArrows {
         return (((nearest - GONE_DP) / (FULL_DP - GONE_DP)).coerceIn(0.0, 1.0) * 10).roundToInt() / 10.0
     }
 
+    /** Le frecce entro [meters] dall'auto. */
+    fun near(all: List<OneWayArrow>, car: LL, meters: Double): List<OneWayArrow> =
+        all.filter { Geo.distance(car.lat, car.lon, it.at.lat, it.at.lon) < meters }
+
     fun place(all: List<Road>): List<OneWayArrow> {
         val roads = markCrossings(all.filter { it.points.size >= 2 }.distinctBy { it.points to it.oneway })
         val crossings = crossings(roads)

@@ -616,6 +616,8 @@ class MapTest {
             assertTrue("a poco a poco", way.zipWithNext().all { (a, b) -> a - b < 0.21 })
         }
         assertEquals("di traverso serve meno spazio", 1.0, seen(63.0, 0.0, Math.PI / 2), 0.0)
+        val far = listOf(100.0, 300.0, 900.0).map { d -> OneWayArrow(Geo.move(car.lat, car.lon, 1.0, d).let { LL(it.first, it.second) }, 0.0, 100.0) }
+        assertEquals("alla mappa solo quelle vicine", far.take(2), OneWayArrows.near(far, car, 400.0))
         assertEquals("senza scritte si vedono tutte", 1.0, OneWayArrows.visibility(OneWayArrow(car, 0.0, 100.0), car, 0.0, 1.0, emptyList()), 0.0)
     }
 

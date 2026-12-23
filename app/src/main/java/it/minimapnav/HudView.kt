@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -214,6 +215,12 @@ class HudView(context: Context) : View(context) {
             labelAreas.flatMap { MapStyle.coarseOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
         return MapStyle.borderOffsets(x(cx), y(cy), r / dp) +
             labelAreas.flatMap { MapStyle.hudOffsets(x(it.left), y(it.top), x(it.right), y(it.bottom)) }
+    }
+
+    /** Quanto dista dall'auto l'angolo più lontano dello schermo, in dp. */
+    fun reachDp(w: Float, h: Float): Double {
+        val car = carPoint(w, h)
+        return hypot(max(car.x, w - car.x).toDouble(), max(car.y, h - car.y).toDouble()) / dp
     }
 
     /** I riquadri delle scritte rispetto all'auto, in dp: sinistra, alto, destra, basso. */
@@ -866,9 +873,9 @@ class HudView(context: Context) : View(context) {
                 o !in options -> ""
                 o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
                 detailLabel != MapStyle.Detail.MIN.label || MapStyle.Option.TILT in options -> ""
-                o == MapStyle.Option.BUILDINGS -> " (no \"Minimo\")"
-                o == MapStyle.Option.HEIGHTS -> " (no \"Minimo\")"
-                o == MapStyle.Option.GREEN -> " (no \"Minimo\")"
+                o == MapStyle.Option.BUILDINGS -> " (non in \"Minimo\")"
+                o == MapStyle.Option.HEIGHTS -> " (non in \"Minimo\")"
+                o == MapStyle.Option.GREEN -> " (non in \"Minimo\")"
                 else -> ""
             }
             // La nota deve leggersi intera anche sugli schermi stretti: se serve la riga si scrive un po' più piccola.

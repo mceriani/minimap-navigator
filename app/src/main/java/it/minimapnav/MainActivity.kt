@@ -399,6 +399,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Quanto si vedeva ogni freccia nell'ultimo disegno. */
     private var arrowsSeen = emptyList<Double>()
     private val arrowFade = ArrowFade()
+    /** Le frecce mandate alla mappa, e dov'era l'auto quando sono state scelte. */
+    private var arrowsNear = emptyList<OneWayArrow>()
+    private var arrowsFrom = LL(0.0, 0.0)
 
     /**
      * Ridisegna le frecce quando lo zoom cambia, perché sullo schermo restino sempre della stessa misura, e quando una si
@@ -406,15 +409,23 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
      */
     private fun drawArrows(dt: Double) {
         if (placed.isEmpty() || MapStyle.Option.ONEWAY !in options || zoom < MapStyle.ARROW_MIN_ZOOM) return
-        val scale = Geo.metersPerDp(zoom, lat)
-        val areas = hud.areasFromCar(mapView.width.toFloat(), mapView.height.toFloat())
-        val car = LL(lat, lon)
-        val seen = arrowFade.step(placed, placed.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
-        if (abs(zoom - arrowsZoom) < 0.15 && seen == arrowsSeen) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(MapStyle.ARROW_SOURCE) ?: return
-        arrowsZoom = zoom
+        val scale = Geo.metersPerDp(zoom, lat)
+        val car = LL(lat, lon)
+        val w = mapView.width.toFloat()
+        val h = mapView.height.toFloat()
+        val redraw = abs(zoom - arrowsZoom) >= 0.15 || Geo.distance(lat, lon, arrowsFrom.lat, arrowsFrom.lon) > 60 * scale
+        // Alla mappa vanno solo le frecce vicine allo schermo, con un margine per la strada fino al prossimo ridisegno.
+        if (redraw) arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
+        val areas = hud.areasFromCar(w, h)
+        val seen = arrowFade.step(arrowsNear, arrowsNear.map { OneWayArrows.visibility(it, car, heading, scale, areas) }, dt)
+        if (!redraw && seen == arrowsSeen) return
+        if (redraw) {
+            arrowsZoom = zoom
+            arrowsFrom = car
+        }
         arrowsSeen = seen
-        source.setGeoJson(FeatureCollection.fromFeatures(placed.zip(seen).mapNotNull { (a, visible) ->
+        source.setGeoJson(FeatureCollection.fromFeatures(arrowsNear.zip(seen).mapNotNull { (a, visible) ->
             if (visible == 0.0) return@mapNotNull null
             OneWayArrows.outline(a, scale)?.let { o ->
                 Feature.fromGeometry(Polygon.fromLngLats(listOf(o.map { Point.fromLngLat(it.lon, it.lat) }))).apply {

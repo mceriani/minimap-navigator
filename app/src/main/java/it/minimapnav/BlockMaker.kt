@@ -773,8 +773,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
     private fun rimToShow(i: Int, rim: Geometry, blocks: List<Polygon>): Geometry {
         val w = ways[i]
         val line = FlatShapes.line(w.points)
-        val ends = FlatShapes.common(FlatShapes.union(listOf(w.from, w.to).map { FlatShapes.grow(FlatShapes.factory.createPoint(it), LEVEL_M) }), rim)
-        if (ends.isEmpty) return rim
+        // Un ponte corto è tutto vicino ai capi: se no in mezzo resterebbe un pezzetto di bordo da solo.
+        val ends = if (w.lengthM < 3 * LEVEL_M) rim else FlatShapes.common(FlatShapes.union(listOf(w.from, w.to).map { FlatShapes.grow(FlatShapes.factory.createPoint(it), LEVEL_M) }), rim)
         val e = Envelope(ends.envelopeInternal).apply { expandBy(2.0) }
         val beside = blocks.filter { it.envelopeInternal.intersects(e) }.map { FlatShapes.grow(FlatShapes.common(it, FlatShapes.factory.toGeometry(e)), 1.6) }
         val under = ways.filter { o -> o.line.envelopeInternal.intersects(line.envelopeInternal) && o.points.none { it in w.points } && FlatShapes.line(o.points).intersects(line) }

@@ -415,7 +415,8 @@ if [ -n "${COMPLETA:-}" ]; then
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
 fi
-# Vista inclinata, non ancora nel menu: solo se chiesta per nome in SOLO (per esempio "i.*"), così gli altri giri non la pagano.
+# Vista inclinata, non ancora nel menu: solo se chiesta per nome in SOLO, così gli altri giri non la pagano. Per averle
+# tutte: "i.*|vulkan" (senza la parola "vulkan" il giro non compila l'altra APK e le ultime due scene falliscono).
 # Via Vittor Pisani, auto ferma dove un palazzo copre un pezzo di percorso. Con "-vulkan" nel nome si usa l'altra APK: lì l'emulatore disegna
 # giusti anche semafori e nomi. Dieci secondi dopo la fermata si spegne il verde: semafori e strade devono restare.
 # Le opzioni sono scritte qui perché la prima scena ne spegne una, e l'app se lo ricorda.

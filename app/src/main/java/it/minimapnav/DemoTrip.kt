@@ -14,6 +14,8 @@ class DemoTrip private constructor(
     before: DemoTrip?,
     /** Le strade come si disegnano, per sapere quanto è grande quella sotto la linea. */
     drawn: List<DrawnRoad>,
+    /** Le strade da cui si può passare, per non annunciare una curva dove non c'è altra via. */
+    private val roads: List<Road>,
 ) : ShownTrip {
     private val shaped = onRing().let { ring -> Roundabouts.shape(DemoRoute.easeSteps(DemoRoute.trimSpikes(raw, ring), ring), rings) }
     override val path: List<LL> = shaped.path
@@ -50,7 +52,7 @@ class DemoTrip private constructor(
     fun lightsAhead(done: Double): List<Double> = lights.filter { it > done - LIGHT_PASSED_M }
 
     /** Le manovre, con le distanze dall'inizio. Finché la linea è più corta del viaggio la sua fine non è l'arrivo. */
-    val plan: List<Maneuver> = Guidance.plan(DemoRoute.cut(path, tripM), shaped.rings.filter { it.toM < tripM }, names, length < tripM)
+    val plan: List<Maneuver> = Guidance.plan(DemoRoute.cut(path, tripM), shaped.rings.filter { it.toM < tripM }, names, length < tripM, roads)
         // I riquadri di mappa alle spalle possono essere stati scaricati: i nomi già trovati restano.
         .map { m -> if (m.street.isEmpty()) m.copy(street = before?.plan?.firstOrNull { it.at == m.at }?.street.orEmpty()) else m }
 
@@ -59,11 +61,11 @@ class DemoTrip private constructor(
         val found = map.rings
         // Le rotonde già passate restano, altrimenti la linea fatta fin lì cambierebbe lunghezza.
         val known = rings.filter { old -> found.none { Roundabouts.onRing(old.points[0], it) } }
-        return DemoTrip(raw + DemoRoute.extend(map.roads, raw, addM), known + found, names, tripM, lightsNear, this, drawn)
+        return DemoTrip(raw + DemoRoute.extend(map.roads, raw, addM), known + found, names, tripM, lightsNear, this, drawn, map.roads)
     }
 
     /** Le strade sono finite: il viaggio arriva dove arriva la linea. */
-    fun endingHere() = DemoTrip(raw, rings, names, length, lightsNear, this, emptyList())
+    fun endingHere() = DemoTrip(raw, rings, names, length, lightsNear, this, emptyList(), roads)
 
     companion object {
         /** Quanto dopo averlo passato si vede ancora un semaforo. */
@@ -75,6 +77,6 @@ class DemoTrip private constructor(
 
         /** [lightsNear] dà i semafori entro una distanza da un punto. */
         fun of(raw: List<LL>, map: Directed, names: List<NamedLine>, tripM: Double, lightsNear: (LL, Double) -> List<LL> = { _, _ -> emptyList() },
-               drawn: List<DrawnRoad> = emptyList()) = DemoTrip(raw, map.rings, names, tripM, lightsNear, null, drawn)
+               drawn: List<DrawnRoad> = emptyList()) = DemoTrip(raw, map.rings, names, tripM, lightsNear, null, drawn, map.roads)
     }
 }

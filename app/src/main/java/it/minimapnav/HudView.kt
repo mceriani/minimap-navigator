@@ -115,7 +115,7 @@ class HudView(context: Context) : View(context) {
     fun viewRadiusPx(w: Float, h: Float): Float = if (round) circle(w, h).third else min(w, h) * 0.75f
 
     /** Tasti disegnati sullo schermo: cosa fanno e dove sono (per capire cosa è stato toccato). */
-    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, TOLLS, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, DEMO, LICENSES }
+    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, TOLLS, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, VOICE, DEMO, LICENSES }
     /** true durante un viaggio vero: c'è il tasto "strada chiusa", e nel menu come finirlo. */
     var traveling = false
     /** Quante strade chiuse si possono annullare. */
@@ -890,6 +890,7 @@ class HudView(context: Context) : View(context) {
                 Button.BARS -> "Barre colorate ai lati: " + if (sideBars) "sì" else "no"
                 Button.LABELS -> "Sfondo delle scritte: " + if (solidLabels) "nero" else "trasparente"
                 Button.OPTIONS -> "Opzioni mappa ›"
+                Button.VOICE -> "Voce ›"
                 Button.DEMO -> if (demoRunning) "■  Ferma la simulazione" else "▶  Simula un viaggio"
                 Button.LICENSES -> "Licenze"
                 Button.SEARCH -> if (traveling) "Cambia destinazione" else "Dove andiamo?"

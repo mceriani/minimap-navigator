@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -100,6 +101,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private lateinit var mapView: MapView
     private lateinit var hud: HudView
     private lateinit var search: SearchPanel
+    private lateinit var voicePanel: VoicePanel
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
@@ -166,6 +168,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         root.addView(hud)
         search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo)
         root.addView(search)
+        voicePanel = VoicePanel(this, journey.voice, journey.googleKey)
+        root.addView(voicePanel)
+        // I tasti del volume regolano la voce anche quando non sta parlando.
+        volumeControlStream = AudioManager.STREAM_MUSIC
         setContentView(root)
 
         styleIndex = prefs.getInt("style", 0).coerceIn(0, RadarStyle.ALL.size - 1)
@@ -250,6 +256,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                             prefs.edit().putBoolean("side_bars", hud.sideBars).apply()
                         }
                         HudView.Button.OPTIONS -> { hud.menuOpen = false; hud.panelOpen = true }
+                        HudView.Button.VOICE -> { hud.menuOpen = false; voicePanel.open() }
                         HudView.Button.DEMO -> { hud.menuOpen = false; toggleDemo() }
                         HudView.Button.LICENSES -> showLicenses()
                         HudView.Button.SEARCH -> { hud.menuOpen = false; openSearch() }
@@ -775,6 +782,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     override fun onBackPressed() {
         when {
             search.isOpen -> search.close()
+            voicePanel.isOpen -> voicePanel.close()
             hud.panelOpen -> hud.panelOpen = false
             hud.menuOpen -> { hud.menuOpen = false; Log.i(TAG, "menu chiuso con il tasto indietro") }
             // Durante un viaggio si esce senza chiudere niente: la voce e il percorso vanno avanti.
@@ -806,6 +814,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Il viaggio può andare avanti senza schermo: non deve tenere in vita questo.
         Journey.running()?.let { if (it.screen === onJourney) { it.screen = null; it.ended = null } }
         search.shutdown()
+        voicePanel.shutdown()
         licenses?.dismiss()
         routeSearch.shutdown()
         arrowSearch.shutdown()

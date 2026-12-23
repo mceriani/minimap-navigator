@@ -34,8 +34,9 @@ class Journey private constructor(private val app: Context) : NavigationListener
     /** I semafori dell'ultimo percorso arrivato: contarli su un viaggio lungo prende tempo, quindi si fa mentre lo si legge. */
     private var counted: Pair<List<LL>, List<Double>>? = null
     private val nav = Navigator(::ask, this) { line -> counted?.takeIf { it.first === line }?.second.orEmpty() }
+    val googleKey = GoogleKey(app)
     /** Senza chiave di Google dice le frasi registrate nell'app, senza i nomi delle vie. */
-    val voice = Voice(app) { null }
+    val voice = Voice(app, googleKey)
 
     /** Dove si va, null se non c'è un viaggio. */
     var place: Place? = null

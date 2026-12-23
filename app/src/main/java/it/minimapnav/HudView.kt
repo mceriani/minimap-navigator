@@ -169,7 +169,9 @@ class HudView(context: Context) : View(context) {
         }
 
         if (status.isNotEmpty() && statusDetail.isNotEmpty()) {
-            drawDetail(canvas, w, if (round) circle(w, h).second + 40 * dp else insetTop + 100 * dp)
+            val (_, cy, r) = circle(w, h)
+            // Con il tasto per annullare, le due scritte stanno vicine in cima al cerchio.
+            drawDetail(canvas, w, if (!round) insetTop + 100 * dp else if (waiting) cy - r + 84 * dp else cy + 40 * dp)
         }
         if (SystemClock.elapsedRealtime() < bannerUntil) pill(canvas, w / 2f, h * 0.42f, banner, 18f)
         if (menuOpen) drawMenu(canvas, w, h)
@@ -280,7 +282,8 @@ class HudView(context: Context) : View(context) {
             if (t.isNotEmpty()) pill(canvas, cx, cy - radius + 42 * dp, t, 18f, w - 180 * dp)
         }
 
-        if (waiting) undoButton(canvas, RectF(cx - 56 * dp, cy - 36 * dp, cx + 56 * dp, cy + 12 * dp), Button.END)
+        // Sotto le scritte, quante che siano.
+        if (waiting) max(cy - radius + 102 * dp, cy - radius + (under + 62f) * radius / 360f).let { undoButton(canvas, RectF(cx - 56 * dp, it, cx + 56 * dp, it + 48 * dp), Button.END) }
 
         // Sotto il cerchio due tasti: dove andare, o la strada chiusa durante il viaggio, e il menu.
         val by = min(cy + radius + 48 * dp, h - insetBottom - 70 * dp)

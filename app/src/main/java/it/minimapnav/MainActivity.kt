@@ -66,10 +66,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** Da una posizione più vecchia o più imprecisa di così non si parte: il percorso comincerebbe dal posto sbagliato. */
         private const val START_AGE_MS = 15_000L
         private const val START_ACCURACY_M = 60.0
-        /** Per quanto resta il tasto "Annulla" dopo aver segnalato una strada chiusa. */
         /** Quanto una destinazione aspetta il GPS prima che si rinunci. */
         private const val PENDING_MS = 5 * 60_000L
         private const val ASK_NOTES = 2
+        /** Per quanto resta il tasto "Annulla" dopo aver segnalato una strada chiusa. */
         private const val UNDO_MS = 12_000L
         private const val ROADS_WAIT_MS = 12_000L
         /** Quanto davanti al centro della freccia comincia la linea del percorso: sotto la sua punta, che arriva a 18. */

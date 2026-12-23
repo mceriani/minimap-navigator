@@ -270,7 +270,7 @@ WAIT=200 WAIT_FOR="seconda svolta" REQUIRE="seconda svolta" PAUSA=12 shot_retry 
 # Frecce dei sensi unici, auto ferma 130 m dopo la partenza: dove una strada corta deve avere una freccia sola, e su strade
 # chiare e scure. La pausa, ad auto ferma, lascia il tempo di calcolare e disegnare le ultime frecce.
 for v in "1c-frecce 0" "1d-frecce-giorno 2" "1e-frecce-notturna 5"; do
-  PARTENZA=fissa WAIT=200 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|frecce: [1-9]|$ZAMBELETTI" PAUSA=30 shot_retry "${v% *}" "--ez round false --ei style ${v#* } --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
+  PARTENZA=fissa WAIT=200 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|frecce: [1-9]|$ZAMBELETTI" PAUSA=30 shot_retry "${v% *}" "--ez round false --ei style ${v#* } --ei detail 1 --ez demo true --ef trip 1500 --ef stop 1367" || ok=1
 done
 # Se il viaggio demo non parte nemmeno qui, le altre schermate non servono: mi fermo e risparmio mezz'ora di emulatore.
 grep -q "simulazione avviata" schermate/1*-logcat.txt || [ -n "${SOLO:-}" ] || { echo "ERRORE: il viaggio demo non parte, mi fermo"; exit 1; }
@@ -278,7 +278,7 @@ grep -q "simulazione avviata" schermate/1*-logcat.txt || [ -n "${SOLO:-}" ] || {
 WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=6 shot_retry 3-arrivo-fermo "--ez round false --ef trip 400 --ef stop 90 $A" || ok=1
 # Vista tonda: stessa scena ferma con lo sfondo trasparente, nero e in stile Giorno, con i numeri
 # veri e, sullo sfondo nero, larghissimi (1.204 km, 12 h 40); poi due svolte vicine in movimento.
-F="--ez round true --ei detail 1 --ez demo true --ef trip 1600 --ef stop 1467"
+F="--ez round true --ei detail 1 --ez demo true --ef trip 1500 --ef stop 1367"
 for v in "4-tonda 0 false 0 0" "4b-tonda-nero 0 true 1204000 45600" "4c-tonda-giorno 2 false 0 0"; do
   set -- $v
   PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=30 shot_retry "$1" "$F --ei style $2 --ez nero $3 --ef resta_m $4 --ef resta_s $5" || ok=1
@@ -290,10 +290,10 @@ WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_r
 # Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
 WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 175 $A" || ok=1
 # Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due.
-for v in "4e-tonda-poi-250 1417" "4f-tonda-poi-120 1287"; do
+for v in "4e-tonda-poi-250 1317" "4f-tonda-poi-120 1187"; do
   set -- $v
   PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI" PAUSA=20 \
-    shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1600 --ef stop $2" || ok=1
+    shot_retry "$1" "--ez round true --ei detail 1 --ei style 0 --ez demo true --ef trip 1500 --ef stop $2" || ok=1
 done
 APERTA=1 shot_retry 5-menu "--ez round false --ez menu true $A" && licenze && indietro_e_tema || ok=1
 # Le prove del permesso stanno qui e non all'inizio: appena acceso, l'emulatore è così carico che la prima mappa può
@@ -322,7 +322,7 @@ if [ -n "${COMPLETA:-}" ]; then
     set -- $v
     risalto=; case "$4" in *FOCUS*) risalto="|percorso in risalto: acceso";; esac
     PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI$risalto" PAUSA=20 shot_retry "$1" \
-      "--ez round $3 --ei style $2 --ei detail 1 --es options $4 --ez demo true --ef trip 1600 --ef stop 1467" || ok=1
+      "--ez round $3 --ei style $2 --ei detail 1 --es options $4 --ez demo true --ef trip 1500 --ef stop 1367" || ok=1
   done
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1

@@ -47,6 +47,17 @@ class TiltTest {
     }
 
     @Test
+    fun lanesReachTheStreetsWithoutGaps() {
+        // Una viuzza tra due strade, spezzata in tre con un pezzo di mezzo corto, e un moncone che non porta da nessuna parte.
+        val lanes = listOf(listOf(at(-150.0, -60.0), at(-90.0, -60.0)), listOf(at(-90.0, -60.0), at(-70.0, -60.0)), listOf(at(-70.0, -60.0), at(0.0, -60.0)),
+            listOf(at(0.0, -100.0), at(-25.0, -100.0)))
+        val b = BlockMaker.make(cell, listOf(LandTile(land.roads, lanes, emptyList(), emptyList(), emptyList())))
+        fun drawn(x: Double, y: Double) = FlatShapes.factory.createPoint(Coordinate(x, y)).let { p -> b.lanes.any { it.contains(p) } || b.blocks.none { it.contains(p) } }
+        for (x in -150..0 step 2) assertTrue("viuzza interrotta a $x", drawn(x.toDouble(), -60.0))
+        assertTrue(!drawn(-20.0, -100.0))
+    }
+
+    @Test
     fun neighbouringCellsMatch() {
         val a = make(cell)
         val b = make(CellId(cell.x + 1, cell.y))

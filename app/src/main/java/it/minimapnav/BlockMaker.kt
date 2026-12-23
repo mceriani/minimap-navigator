@@ -675,6 +675,23 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
 
     private fun mine(p: Coordinate) = p.x >= square.minX && p.x < square.maxX && p.y >= square.minY && p.y < square.maxY
 
+    /**
+     * Le viette da disegnare. Quelle cortissime no, ma solo se finiscono nel nulla: un pezzetto tra due strade serve, o la viuzza si interrompe
+     * a metà.
+     */
+    private fun lanesWorthDrawing(): List<List<Coordinate>> {
+        val index = STRtree()
+        val all = lanes + ways.map { it.points }
+        val lines = all.map(FlatShapes::line)
+        // Una strada si vede larga: basta che la vietta finisca lì sopra, anche se non arriva fino all'asse.
+        fun reach(i: Int) = if (i < lanes.size) LANE_M else ways[i - lanes.size].widthM / 2
+        for ((i, l) in lines.withIndex()) index.insert(Envelope(l.envelopeInternal).apply { expandBy(reach(i)) }, i)
+        fun goesOn(i: Int, p: Coordinate) = FlatShapes.factory.createPoint(p).let { q ->
+            index.query(Envelope(p)).any { it != i && lines[it as Int].isWithinDistance(q, reach(it)) }
+        }
+        return lanes.filterIndexed { i, l -> FlatShapes.length(l) > SHORT_LANE_M || goesOn(i, l.first()) && goesOn(i, l.last()) }
+    }
+
     private fun make(): Blocks {
         val bare = roadSurface()
         var road = FlatShapes.lighter(FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(bare, 3.0), -5.9), 2.9), .02)
@@ -703,11 +720,11 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         blocks = (blocks.flatMap { FlatShapes.polygons(DouglasPeuckerSimplifier.simplify(it, .06)) } + islands).filter { it.envelopeInternal.intersects(wide) }
         val whole = FlatShapes.union(blocks)
 
-        val lanesShape = FlatShapes.lighter(FlatShapes.close(FlatShapes.grow(FlatShapes.factory.createMultiLineString(lanes.filter { FlatShapes.length(it) > 35 }
+        val lanesShape = FlatShapes.lighter(FlatShapes.close(FlatShapes.grow(FlatShapes.factory.createMultiLineString(lanesWorthDrawing()
             .map { FlatShapes.line(if (it.size > 2) FlatShapes.smooth(it, 2.5) else it) }.toTypedArray()), LANE_M), 1.5), .05)
         val onRoad = PreparedGeometryFactory.prepare(FlatShapes.grow(road, 1.5))
-        // Niente anellini isolati dentro i cortili.
-        val lanesIn = FlatShapes.polygons(FlatShapes.common(lanesShape, whole)).filter { onRoad.intersects(it) || !square.contains(it.envelopeInternal) }
+        // Niente viette staccate da ogni strada, come gli anellini nei cortili. Di quelle che escono dal margine non si può sapere.
+        val lanesIn = FlatShapes.polygons(FlatShapes.common(lanesShape, whole)).filter { onRoad.intersects(it) || !wide.contains(it.envelopeInternal) }
         val water = if (waters.isEmpty) emptyList() else FlatShapes.polygons(FlatShapes.common(FlatShapes.minus(ground, median), FlatShapes.union(
             FlatShapes.polygons(FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(waters, 5.0), -8.0), 4.0)).map { FlatShapes.polish(FlatShapes.straighten(it)) })))
 
@@ -749,6 +766,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         private const val JOIN_M = .7
         private const val INNER_M = 6.5
         private const val LANE_M = 2.7
+        private const val SHORT_LANE_M = 35.0
         /** Come in GTA 6 si vedono solo i palazzi alti. */
         const val SHOWN_FROM_M = 24.0
         private val HEIGHTS = listOf(24.0, 38.0, 65.0, 400.0)

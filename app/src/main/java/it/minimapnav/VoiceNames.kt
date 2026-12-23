@@ -3,6 +3,7 @@ package it.minimapnav
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlin.math.abs
 
 /**
  * Le frasi con i nomi delle vie. Non si possono registrare tutte prima, quindi si creano in rete appena si sa il percorso e restano sul
@@ -10,7 +11,7 @@ import java.security.MessageDigest
  *
  * [make] chiede al servizio il suono di una frase con una certa voce, e lancia IOException se non ci riesce. [voice] è la voce scelta adesso:
  * entra nel nome dei file, così ognuna ha i suoi. [rise] dice quanto un suono finisce come una domanda ([ToneCheck]): se troppo, si rifà.
- * [start] dice quanti secondi saltare all'inizio, prima che cominci a parlare.
+ * [start] dice quanti secondi saltare all'inizio, prima che cominci a parlare, e [length] quanto dura un file letto dal telefono.
  */
 class VoiceNames(
     private val dir: File,
@@ -22,6 +23,7 @@ class VoiceNames(
     private val spend: (Int) -> Unit,
     private val rise: (File) -> Double = { 0.0 },
     private val start: (File) -> Double = { 0.0 },
+    private val length: (File) -> Double = { 0.0 },
     private val failed: (Exception) -> Unit = {},
 ) {
     private val lock = Object()
@@ -109,10 +111,22 @@ class VoiceNames(
             if (r <= RISE_OK) break
         }
         // Anche con il respiro la frase è buona: se qui qualcosa non va resta com'è.
-        val short = try { start(best).takeIf { it > 0 }?.let { OpusSkip.skip(best.readBytes(), it) } } catch (e: Exception) { failed(e); null }
-        if (short != null) best.writeBytes(short)
+        try { shorten(best) } catch (e: Exception) { failed(e) }
         return best
     }
+
+    /** Toglie il respiro da [f], ma solo se poi questo telefono lo legge ancora per intero: meglio un respiro di un'indicazione che manca. */
+    private fun shorten(f: File) {
+        val skip = start(f)
+        if (skip <= 0) return
+        val short = File(dir, "corta.parte")
+        short.writeBytes(OpusSkip.skip(f.readBytes(), skip))
+        if (abs(length(short) - (length(f) - skip)) > 0.1) throw NotShortened()
+        if (!short.renameTo(f)) throw NotShortened()
+    }
+
+    /** Con un nome suo, perché nel registro finisce solo quello. */
+    class NotShortened : IOException()
 
     /** Oltre il limite si buttano le frasi più vecchie. */
     private fun tidy() {

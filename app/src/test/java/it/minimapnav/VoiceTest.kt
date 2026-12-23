@@ -328,7 +328,10 @@ class VoiceTest {
         try {
             val errors = Collections.synchronizedList(ArrayList<Exception>())
             var broken = false
-            val n = VoiceNames(dir, { "voce" }, { _, _ -> ogg }, { 0L }, { 0 }, {}, start = { if (broken) throw IllegalStateException("rotto") else 0.25 }, failed = { errors += it })
+            // Il lettore del telefono: la frase dura due secondi, meno quello che il file dice di saltare.
+            var reader = { f: File -> 2 - skipped(f.readBytes()) / 48_000.0 }
+            val n = VoiceNames(dir, { "voce" }, { _, _ -> ogg }, { 0L }, { 0 }, {}, start = { if (broken) throw IllegalStateException("rotto") else 0.25 },
+                length = { reader(it) }, failed = { errors += it })
             val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
             val roma = Words("Gira a destra in via Roma.", "Gira a destra.")
             n.prepare(listOf(verdi))
@@ -339,6 +342,18 @@ class VoiceTest {
             until("la frase com'era, se il taglio non riesce") { n.find(roma) != null }
             assertArrayEquals(ogg, n.find(roma)!!.readBytes())
             assertEquals(1, errors.size)
+            broken = false
+            // Un telefono che ignora il salto, e uno che il file accorciato non lo legge proprio.
+            val odd = listOf<(File) -> Double>({ 2.0 }, { f -> if (f.readBytes().contentEquals(ogg)) 2.0 else throw IOException("non si legge") })
+            for ((i, r) in odd.withIndex()) {
+                reader = r
+                val w = Words("Gira a destra in via Milano $i.", "Gira a destra.")
+                n.prepare(listOf(w))
+                until("la frase intera, se accorciata non si legge") { n.find(w) != null }
+                assertArrayEquals(ogg, n.find(w)!!.readBytes())
+            }
+            assertTrue("${errors[1]}", errors[1] is VoiceNames.NotShortened)
+            assertEquals(3, errors.size)
             n.close()
         } finally {
             dir.deleteRecursively()

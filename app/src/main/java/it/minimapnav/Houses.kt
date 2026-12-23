@@ -69,7 +69,7 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
         private const val THROUGH_M = 1.0
         val NONE = Houses(LL(0.0, 0.0), 0.0, 0.0, emptySet(), null, false, emptyList())
 
-        fun of(view: RoadPicture.View, tiles: Set<RoadTile>, line: TripLine?, minor: Boolean, before: Houses?): Houses {
+        fun of(view: RoadPicture.View, tiles: Set<RoadTile>, roads: List<DrawnRoad>, line: TripLine?, minor: Boolean, before: Houses?): Houses {
             if (before?.covers(view, tiles, line, minor) == true) return before
             val reachM = view.reachM + view.radiusM * SPARE
             val middle = view.middle
@@ -84,7 +84,7 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
                 val p = points.map(::xy)
                 for (i in 1 until p.size) if (min(abs(p[i].x), abs(p[i - 1].x)) < reachM + 100 && min(abs(p[i].y), abs(p[i - 1].y)) < reachM + 100) walls.add(Wall(p[i - 1], p[i], half + body))
             }
-            for (r in tiles.flatMap { it.drawn }) if (!r.tunnel && (minor || !r.private)) add(r.points, RoadWidths.drawn(r, view.zoom) * mpd / 2 + if (r.size == RoadWidths.SERVICE) edge * RoadWidths.SERVICE_EDGE else edge)
+            for (r in roads) if (!r.tunnel && (minor || !r.private)) add(r.points, RoadWidths.drawn(r, view.zoom) * mpd / 2 + if (r.size == RoadWidths.SERVICE) edge * RoadWidths.SERVICE_EDGE else edge)
             // La strada del viaggio è più larga di una via.
             if (line != null) near(line, middle, reachM).forEach { add(it, RoadWidths.ridden.at(view.zoom) * mpd / 2 + edge) }
             val (entire, cut) = tiles.flatMap { it.buildings }.filter { Geo.distance(it.rings[0][0].lat, it.rings[0][0].lon, middle.lat, middle.lon) < reachM + 80 }.partition { it.whole }

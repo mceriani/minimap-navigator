@@ -42,6 +42,11 @@ object MapStyle {
     /** Come [localRoads], per le proprietà lette dai riquadri. */
     fun isPrivate(tags: Map<String, Any>) = tags["service"] in listOf("driveway", "parking_aisle") || tags["access"] == "no"
 
+    /** Le vie chiuse a chi non ci abita: non sono strade che si possono fare. */
+    private val CLOSED_STREET get() = ex("all", inClass(listOf("minor")), ex("==", get("access"), "no"))
+    fun isClosedStreet(cls: String, tags: Map<String, Any>) = cls == "minor" && tags["access"] == "no"
+    private val QUIET get() = ex("any", ex("in", get("service"), ex("literal", ex("driveway", "parking_aisle"))), ex("==", get("access"), "no"))
+
     const val ROUTE_SOURCE = "percorso"
     /** Tutta la linea del viaggio, anche già fatta: serve solo a tenere lontane scritte e icone (vedi KEEP_CLEAR). */
     const val CLEAR_SOURCE = "percorso-libero"
@@ -68,6 +73,9 @@ object MapStyle {
     const val HOUSE_SOURCE = "case"
     /** Quelli dei dati, da lontano e finché l'app non ha pronti i suoi. */
     val FAR_HOUSES = arrayOf("palazzi-corpo", "palazzi")
+    /** Lo stesso per le stradine: da vicino le disegna l'app, che riconosce le corsie di parcheggio (vedi [Lanes]). */
+    val FAR_LANES = arrayOf("servizio-bordo", "servizio")
+    const val LANE_SOURCE = "stradine"
     /** Da più lontano le ombre sono lunghe un punto o due: non si vedono, e in centro a Milano sono migliaia. */
     const val HOUSES_MIN_ZOOM = 15.0
     /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
@@ -208,7 +216,8 @@ object MapStyle {
                 sourceLayer = "transportation")
         }
         // Stradine e accessi privati. Dove passano a lungo sotto una casa o una strada sono sbiaditi come le gallerie, ma senza bordo.
-        val service = if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads()
+        val service = ex("any", if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads(), CLOSED_STREET)
+        val quiet = blend(s.ground, s.service, QUIET_TINT)
         if (bridges) put("gallerie-servizio", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.service, 0.35f)), "line-width" to width(RoadWidths.SERVICE)),
             ROUND, ex("all", service, IN_TUNNEL), 14.0, "transportation")
         // Le sterrate stanno sotto a tutte le strade asfaltate: sottili, tratteggiate e senza bordo.
@@ -217,15 +226,24 @@ object MapStyle {
                 "line-dasharray" to ex(3, 2)), filter = inClass(listOf("track")), minzoom = 13.0, sourceLayer = "transportation")
         }
         val openService = ex("all", service, ex("!", IN_TUNNEL))
+        /** Larghezza delle stradine, con le corsie di parcheggio e le vie private ([thin]) più sottili. */
+        fun lanes(thin: JSONArray, rim: Boolean) = byZoom(*RoadWidths.service.zooms.map { z ->
+            val edge = if (rim) RoadWidths.edge(z) * RoadWidths.SERVICE_EDGE else 0.0
+            val full = RoadWidths.service.at(z)
+            z to ex("case", thin, full * RoadWidths.QUIET + edge * QUIET_EDGE, ex("==", get("ramp"), 1), full * RoadWidths.RAMP + edge, full + edge)
+        }.toTypedArray())
+        val quietLane = ex("has", "spenta")
         val serviceRim = obj("line-color" to hex(s.roadOutline), "line-width" to width(RoadWidths.SERVICE) { RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE })
-        put("servizio-bordo", "line", SOURCE, serviceRim, ROUND, openService, 14.0, "transportation")
+        put("servizio-bordo", "line", SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to lanes(QUIET, true)), ROUND, openService, 14.0, "transportation")
+        put("stradine-bordo", "line", LANE_SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to lanes(quietLane, true)), ROUND, minzoom = HOUSES_MIN_ZOOM)
         put("passaggi-bordo", "line", PASSAGE_SOURCE, serviceRim, ROUND, minzoom = 14.0)
 
         // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano dentro il bordo ci sono dei gradini
         // di tinta piena, dal buio al colore della strada: una sfumatura trasparente lascerebbe macchie nelle curve strette.
         /** Le estremità sono dritte: una punta tonda sporgerebbe oltre le strade più strette. Dove serve tonda la aggiunge [RoadShapes]. */
         fun roads(g: Group, suffix: String, paint: JSONObject) = put(g.id + suffix, "line", SOURCE, paint, obj("line-cap" to "butt", "line-join" to "round"),
-            if (bridges) ex("all", inClass(g.classes), ex("!", IN_TUNNEL)) else inClass(g.classes), sourceLayer = "transportation")
+            ex("all", inClass(g.classes), *(if (g.size == RoadWidths.STREET) arrayOf(ex("!", CLOSED_STREET)) else emptyArray()), *(if (bridges) arrayOf(ex("!", IN_TUNNEL)) else emptyArray())),
+            sourceLayer = "transportation")
         fun bySize(color: (Group) -> Int) = ex("match", get("tipo"), RoadWidths.FAST, hex(color(groups[2])), RoadWidths.MAIN, hex(color(groups[1])), hex(color(groups[0])))
         /** Come [bySize] per la linea del percorso, dove "tipo" ha i decimali: tra una strada e l'altra la tinta passa piano. */
         fun bySizeEased(color: (Group) -> Int) = ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(color(groups[0])),
@@ -243,7 +261,11 @@ object MapStyle {
         put("briciole-servizio", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, hex(s.service)), "fill-antialias" to false),
             filter = ex("==", get("tipo"), RoadWidths.SERVICE), minzoom = 14.0)
         val servicePaint = obj("line-color" to hex(s.service), "line-width" to width(RoadWidths.SERVICE))
-        put("servizio", "line", SOURCE, servicePaint, ROUND, openService, 14.0, "transportation")
+        // Quelle spente sotto le altre: dove una comincia, la strada vera resta intera.
+        fun laneFill(thin: JSONArray) = obj("line-color" to ex("case", thin, hex(quiet), hex(s.service)), "line-width" to lanes(thin, false))
+        fun order(thin: JSONArray) = obj("line-cap" to "round", "line-join" to "round", "line-sort-key" to ex("case", thin, 0, 1))
+        put("servizio", "line", SOURCE, laneFill(QUIET), order(QUIET), openService, 14.0, "transportation")
+        put("stradine", "line", LANE_SOURCE, laneFill(quietLane), order(quietLane), minzoom = HOUSES_MIN_ZOOM)
         put("passaggi", "line", PASSAGE_SOURCE, servicePaint, ROUND, minzoom = 14.0)
         put("briciole", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, bySize { it.color }), "fill-antialias" to false),
             filter = ex(">=", get("tipo"), RoadWidths.STREET), minzoom = 14.0)
@@ -359,7 +381,7 @@ object MapStyle {
 
         val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
         for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
-            RIDDEN_SOURCE, JOINT_SOURCE, CRUMB_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, DIVIDER_SOURCE)) {
+            RIDDEN_SOURCE, JOINT_SOURCE, CRUMB_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, DIVIDER_SOURCE, LANE_SOURCE)) {
             val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
             // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
             when (id) {
@@ -403,6 +425,10 @@ object MapStyle {
 
     /** Quali nomi scrivere: quelli delle vie principali, tranne [here], la via dove si è, quando è già scritta altrove sullo schermo. */
     fun namesFilter(here: String?): JSONArray = inClass(HIGHWAYS + MAINS).let { if (here.isNullOrEmpty()) it else ex("all", it, ex("!=", get("name"), here)) }
+
+    /** Quanto resta del colore delle stradine in quelle spente, e quanto del loro bordo. */
+    private const val QUIET_TINT = 0.5f
+    private const val QUIET_EDGE = 0.7
 
     /** Larghezza di una strada a ogni zoom: le rampe, e le carreggiate a senso unico delle strade grandi, sono più strette. [add] = in più, in dp. */
     private fun width(size: Int, add: (Double) -> Double = { 0.0 }): JSONArray =

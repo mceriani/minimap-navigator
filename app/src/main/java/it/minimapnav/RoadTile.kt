@@ -8,7 +8,11 @@ import kotlin.math.sinh
 
 /** Una strada come si disegna. [size] è la grandezza (vedi [RoadWidths]); [half]: ha un senso solo, cioè può essere metà di una strada. */
 class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp: Boolean, val tunnel: Boolean, val private: Boolean,
-                val bridge: Boolean = false)
+                val bridge: Boolean = false,
+                /** Corsia di parcheggio o via privata: si vede, ma più sottile e spenta delle strade dove si passa. */
+                val quiet: Boolean = false) {
+    fun quieted(points: List<LL>, quiet: Boolean) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet)
+}
 
 /** Un prato o un bosco: i suoi contorni, buchi compresi. */
 class Green(private val rings: List<List<LL>>) {
@@ -62,7 +66,17 @@ class Building(val rings: List<List<LL>>, val heightM: Double, val whole: Boolea
  * Per disegnare: tutte le strade con la loro grandezza ([drawn]), i distributori e i prati.
  */
 class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: List<Parking>, val drawn: List<DrawnRoad> = emptyList(),
-               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
+               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(),
+               /** Il riquadro senza il margine, che ripete quello che c'è nei riquadri accanto. */
+               val square: Square? = null, readBuildings: () -> List<Building> = { emptyList() }) {
+    class Square(x: Int, y: Int) {
+        val west = x * 360.0 / Geo.TILES - 180
+        val east = (x + 1) * 360.0 / Geo.TILES - 180
+        val north = edge(y)
+        val south = edge(y + 1)
+        private fun edge(y: Int) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * y / Geo.TILES))))
+    }
+
     /** Sono tanti e servono solo con "Palazzi": si leggono la prima volta che qualcuno li chiede. */
     val buildings: List<Building> by lazy(readBuildings)
 
@@ -88,12 +102,15 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                 when (layer.name) {
                     "transportation" -> layer.each(LINE) { tags, lines ->
                         val cls = tags["class"] as? String ?: return@each
-                        val size = MapStyle.sizeOf(cls) ?: return@each
+                        // Una via privata si disegna come una corsia di parcheggio, ma c'è sempre: chi ci abita la cerca.
+                        val closed = MapStyle.isClosedStreet(cls, tags)
+                        val size = if (closed) RoadWidths.SERVICE else MapStyle.sizeOf(cls) ?: return@each
                         val oneway = (tags["oneway"] as? Number)?.toInt() ?: 0
                         val ramp = (tags["ramp"] as? Number)?.toInt() == 1
                         for (l in lines()) if (l.size >= 2) {
                             if (cls in MapStyle.DEMO_ROADS) roads.add(Road(l, oneway, cls))
-                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", MapStyle.isPrivate(tags), tags["brunnel"] == "bridge"))
+                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", !closed && MapStyle.isPrivate(tags), tags["brunnel"] == "bridge",
+                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags)))
                         }
                     }
                     "transportation_name" -> layer.each(LINE) { tags, lines ->
@@ -115,17 +132,17 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                     }
                 }
             }
-            return RoadTile(roads, names, parkings, drawn, fuels, greens) { buildings(data, x, y) }
+            return RoadTile(roads, names, parkings, drawn, fuels, greens, Square(x, y)) { buildings(data, x, y) }
         }
 
         private fun buildings(data: ByteArray, x: Int, y: Int): List<Building> {
             val bytes = unzip(data)
             val out = ArrayList<Building>()
-            val west = x * 360.0 / Geo.TILES - 180
-            val east = (x + 1) * 360.0 / Geo.TILES - 180
-            fun edge(y: Int) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * y / Geo.TILES))))
-            val north = edge(y)
-            val south = edge(y + 1)
+            val square = Square(x, y)
+            val west = square.west
+            val east = square.east
+            val north = square.north
+            val south = square.south
             val tile = Reader(bytes, 0, bytes.size)
             while (tile.next()) {
                 if (tile.field != 3) { tile.skip(); continue }

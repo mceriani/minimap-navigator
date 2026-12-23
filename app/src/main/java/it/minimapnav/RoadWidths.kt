@@ -56,6 +56,8 @@ object RoadWidths {
     /** Le stradine hanno un bordo più sottile. */
     const val SERVICE_EDGE = 0.45
 
+    /** Corsie di parcheggio e vie private. */
+    const val QUIET = 0.6
     const val RAMP = 0.78
 
     /** Carreggiata a senso unico di una strada grande: più stretta, le due metà insieme fanno la strada intera. */
@@ -64,6 +66,7 @@ object RoadWidths {
     /** Quanto è larga la strada [r] disegnata, in dp e senza bordo: rampe e carreggiate separate sono più strette. */
     fun drawn(r: DrawnRoad, zoom: Double): Double {
         fun at(z: Double) = of(r.size).at(z) * when {
+            r.quiet -> QUIET
             r.ramp && r.size <= STREET -> RAMP
             r.size > STREET && (r.ramp || r.half) -> half(z)
             else -> 1.0

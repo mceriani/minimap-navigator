@@ -648,6 +648,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
             MapStyle.SHADOW_SOURCE to shadows,
             MapStyle.HOUSE_SOURCE to houses,
+            MapStyle.LANE_SOURCE to FeatureCollection.fromFeatures(made.nearLanes.map { r -> Feature.fromGeometry(line(r.points)).apply {
+                if (r.quiet) addBooleanProperty("spenta", true)
+                if (r.ramp) addNumberProperty("ramp", 1)
+            } }),
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
     }
@@ -657,6 +661,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var pushedStyle: Style? = null
     /** Lo stile dove si vedono già i palazzi scostati dalle strade. */
     private var nearHouses: Style? = null
+    private var nearLanes: Style? = null
 
     private fun pushPicture(style: Style, p: PictureFeatures) {
         val had = if (pushedStyle === style) pushed?.sources?.toMap().orEmpty() else emptyMap()
@@ -664,10 +669,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         pushedStyle = style
         pushed = p
         // I palazzi dei dati restano finché non ci sono quelli dell'app, che la mappa mette a schermo un attimo dopo averli ricevuti.
-        if (p.made.houses.shapes.isNotEmpty() && nearHouses !== style) {
-            nearHouses = style
-            mapView.postDelayed({ if (map?.style === style) for (id in MapStyle.FAR_HOUSES) style.getLayer(id)?.maxZoom = MapStyle.HOUSES_MIN_ZOOM.toFloat() }, HOUSES_READY_MS)
+        fun leave(far: Array<String>) {
+            mapView.postDelayed({ if (map?.style === style) for (id in far) style.getLayer(id)?.maxZoom = MapStyle.HOUSES_MIN_ZOOM.toFloat() }, HOUSES_READY_MS)
         }
+        if (p.made.houses.shapes.isNotEmpty() && nearHouses !== style) { nearHouses = style; leave(MapStyle.FAR_HOUSES) }
+        if (p.made.nearLanes.isNotEmpty() && nearLanes !== style) { nearLanes = style; leave(MapStyle.FAR_LANES) }
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */

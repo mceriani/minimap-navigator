@@ -11,6 +11,9 @@ import kotlin.math.min
 class RoadPicture private constructor(private val from: View, val shapes: RoadShapes.Shapes, val ridden: List<RoadShapes.Ridden>,
                                       /** Gli angoli della strada percorsa, da disegnare insieme a lei (vedi [TripLine.elbows]). */
                                       val elbows: List<TripLine.Part>,
+                                      private val lanes: Lanes,
+                                      /** Le stradine da disegnare qui attorno, che lo stile da solo non sa dividere (vedi [Lanes]). */
+                                      val nearLanes: List<DrawnRoad>,
                                       val houses: Houses, private val fuelPlaces: Places, private val parkingPlaces: Places) {
     val fuels: List<LL> = fuelPlaces.at.values.toList()
     val parkings: List<LL> = parkingPlaces.at.values.toList()
@@ -41,6 +44,8 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         /** Da più lontano i puntini sono più piccoli di un punto dello schermo. */
         private const val CRUMBS_MAX_M = 450.0
         private const val LINE_STEP_M = 10.0
+        /** Metà della stradina dritta più lunga: i suoi punti possono essere tutti fuori dalla vista. */
+        private const val LANE_MAX_M = 150.0
         /** Quanta strada davanti si guarda: più in là la linea non è nemmeno colorata. */
         private const val AHEAD_MAX_M = 4000.0
 
@@ -51,7 +56,8 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
          */
         fun of(view: View, tiles: Collection<RoadTile>, line: TripLine?, done: Double, endM: Double, minor: Boolean,
                parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, buildings: Boolean = false, before: RoadPicture? = null): RoadPicture {
-            val roads = tiles.flatMap { it.drawn }
+            val lanes = Lanes.of(tiles.toSet(), before?.lanes)
+            val roads = lanes.roads
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
             val start = line?.let { behind(it, done, view) } ?: 0.0
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
@@ -65,8 +71,11 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
                 val icons = seen(l)
                 return Places(step, icons.zip(RoadShapes(view.car.lat).offTheRoad(icons, roads, ridden, lights, Parkings.range(step), view.car.lat, was?.at.orEmpty())).toMap())
             }
-            return RoadPicture(view, shapes, ridden, line?.elbows(start, stop).orEmpty(),
-                if (buildings && view.zoom > MapStyle.HOUSES_MIN_ZOOM - ZOOM_STEP) Houses.of(view, tiles.toSet(), line, minor, before?.houses) else Houses.NONE,
+            val near = if (view.zoom < MapStyle.HOUSES_MIN_ZOOM - ZOOM_STEP) emptyList() else roads.filter { r ->
+                r.size == RoadWidths.SERVICE && !r.tunnel && (minor || !r.private) && r.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M }
+            }
+            return RoadPicture(view, shapes, ridden, line?.elbows(start, stop).orEmpty(), lanes, near,
+                if (buildings && view.zoom > MapStyle.HOUSES_MIN_ZOOM - ZOOM_STEP) Houses.of(view, tiles.toSet(), roads, line, minor, before?.houses) else Houses.NONE,
                 aside(fuels, before?.fuelPlaces), aside(parkings.map { it.at }, before?.parkingPlaces))
         }
 

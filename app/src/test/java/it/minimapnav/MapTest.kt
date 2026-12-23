@@ -304,6 +304,45 @@ class MapTest {
     }
 
     @Test
+    fun parkingLanesBesideAStreetAreQuiet() {
+        fun lane(vararg p: LL) = street(*p, size = RoadWidths.SERVICE)
+        val main = street(at(0.0, -300.0), at(0.0, 300.0))
+        fun lanes(vararg roads: DrawnRoad, names: List<NamedLine> = emptyList()) =
+            Lanes.of(setOf(RoadTile(emptyList(), names, emptyList(), listOf(main) + roads)), null).roads.filter { it.size == RoadWidths.SERVICE }
+        fun List<DrawnRoad>.quietMeters() = filter { it.quiet }.sumOf { r -> r.points.zipWithNext { a, b -> meters(a, b) }.sum() }
+        // Due corsie di fianco alla strada, unite da un passaggio che la attraversa.
+        val beside = lane(at(12.0, -50.0), at(12.0, 50.0))
+        val across = lane(at(-12.0, 0.0), at(12.0, 0.0))
+        assertTrue(lanes(beside, lane(at(-12.0, -50.0), at(-12.0, 50.0)), across).all { it.quiet })
+        // Senza un passaggio non è un parcheggio di quella strada; con un nome è una via.
+        assertEquals(0.0, lanes(beside).quietMeters(), 0.0)
+        assertFalse(lanes(beside, across, names = listOf(NamedLine("Via Prova", beside.points))).any { it.quiet && it.points.size > 1 && it.points.all { p -> p.lon > at(6.0, 0.0).lon } })
+        // Una stradina che lascia la strada e poi va altrove resta com'è, e così quella che ci arriva di traverso.
+        assertEquals(0.0, lanes(lane(at(0.0, -60.0), at(12.0, -50.0), at(12.0, 50.0), at(150.0, 60.0)), lane(at(0.0, 100.0), at(200.0, 100.0))).quietMeters(), 0.0)
+        // Se la corsia continua in una stradina vera, cambia dove si incontrano.
+        val long = lanes(lane(at(12.0, -50.0), at(12.0, 50.0), at(150.0, 80.0)), lane(at(12.0, 50.0), at(80.0, 20.0)), across)
+        assertEquals(100.0 + 24.0, long.quietMeters(), 4.0)
+        // Più sottile delle altre, ma non sparisce.
+        assertEquals(RoadWidths.service.at(17.0) * RoadWidths.QUIET, RoadWidths.drawn(long.first { it.quiet }, 17.0), 0.01)
+    }
+
+    @Test
+    fun aLaneCutByTwoTilesIsWhole() {
+        val x = 8602
+        val y = 5862
+        val edge = RoadTile.Square(x, y).east
+        val lat = (RoadTile.Square(x, y).north + RoadTile.Square(x, y).south) / 2
+        fun lane(from: Double, to: Double) = DrawnRoad(listOf(LL(lat, edge + from), LL(lat, edge + to)), RoadWidths.SERVICE, half = false, ramp = false, tunnel = false, private = false)
+        fun tile(x: Int, vararg r: DrawnRoad) = RoadTile(emptyList(), emptyList(), emptyList(), r.toList(), square = RoadTile.Square(x, y))
+        // Ogni riquadro ripete un pezzo di quello accanto: la stradina è una, senza pezzi doppi.
+        val whole = Lanes.of(setOf(tile(x, lane(-0.003, 0.0003)), tile(x + 1, lane(-0.0003, 0.002))), null).roads.single()
+        assertEquals(edge - 0.003, whole.points.minOf { it.lon }, 1e-7)
+        assertEquals(edge + 0.002, whole.points.maxOf { it.lon }, 1e-7)
+        // Se il riquadro accanto manca, finisce sul bordo.
+        assertEquals(edge, Lanes.of(setOf(tile(x, lane(-0.003, 0.0003))), null).roads.single().points.maxOf { it.lon }, 1e-7)
+    }
+
+    @Test
     fun iconsMoveOffTheWideRoads() {
         val road = listOf(street(at(-100.0, 0.0), at(100.0, 0.0), size = RoadWidths.MAIN))
         val moved = RoadShapes(45.5).offTheRoad(listOf(at(0.0, 2.0), at(0.0, 80.0)), road, emptyList(), emptyList(), listOf(16.0), 45.5)

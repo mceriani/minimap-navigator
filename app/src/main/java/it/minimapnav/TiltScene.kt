@@ -158,7 +158,8 @@ class TiltLight(val m: Double, val on: LL)
  * non coprono mai il percorso o le scritte.
  */
 class TiltSigns(private val trip: TiltTrip, lights: List<Double>, private val plan: List<Maneuver>, before: TiltSigns? = null) {
-    val lights = lights.sorted()
+    // Un semaforo già visto tiene i suoi metri anche se rifacendo la linea si spostano di poco: il lato e la dissolvenza si ricordano così.
+    val lights: List<Double> = lights.map { m -> before?.lights?.minByOrNull { abs(it - m) }?.takeIf { abs(it - m) < SAME_LIGHT_M } ?: m }.sorted()
 
     /** Il lato di un semaforo: [far] da lontano, [near] negli ultimi [switchM] metri. 1 = destra. */
     class Side(val far: Int, val near: Int, val switchM: Double)
@@ -199,7 +200,7 @@ class TiltSigns(private val trip: TiltTrip, lights: List<Double>, private val pl
         while (u > 6) {
             if (m - u >= 0) {
                 val view = viewAt(m - u)
-                val line = generateSequence(10.0) { it + 6 }.takeWhile { it < 400 && m - u + it <= trip.lengthM }.mapNotNull { view.spot(trip.at(m - u + it)) }.toList()
+                val line = generateSequence(10.0) { it + 6 }.takeWhile { it < 400 && m - u + it <= trip.endM }.mapNotNull { view.spot(trip.at(m - u + it)) }.toList()
                 val c = bases.map { b -> view.spot(b)?.let { p -> val h = heightOf(p, screen); if (line.any { covers(p, h, it, view.metersPerDp) }) 1 else 0 } ?: 0 }
                 looks.add(Look(u, c[0], c[1]))
             }
@@ -236,7 +237,7 @@ class TiltSigns(private val trip: TiltTrip, lights: List<Double>, private val pl
         taken.add(if (screen.round) doubleArrayOf(view.width / 2 - 200 * k, 0.0, view.width / 2 + 200 * k, screen.topLimit) else doubleArrayOf(0.0, 0.0, view.width, screen.topLimit))
         val disc = 38 * (if (screen.round) k else .62)
         taken.add(doubleArrayOf(view.carX - disc, view.carY - disc, view.carX + disc, view.carY + disc))
-        val line = generateSequence(10.0) { it + 6 }.takeWhile { it < 700 && done + it <= trip.lengthM }.mapNotNull { view.spot(trip.at(done + it)) }.toList()
+        val line = generateSequence(10.0) { it + 6 }.takeWhile { it < 700 && done + it <= trip.endM }.mapNotNull { view.spot(trip.at(done + it)) }.toList()
 
         // Le righe in alto sono una, due o tre (indicazione, "Poi", semafori): un semaforo che ci finisce sotto aspetta, e ricompare più in basso.
         val labels = taken.take(screen.areas.size)
@@ -279,6 +280,7 @@ class TiltSigns(private val trip: TiltTrip, lights: List<Double>, private val pl
         private const val ASIDE_M = 8.5
         private const val SEEN_M = 330.0
         private const val BIG = 1.25
+        private const val SAME_LIGHT_M = 3.0
         private const val PHONE_LIGHT = .78
         /** Altezza dell'icona del semaforo, in punti. */
         const val LIGHT_DP = 60

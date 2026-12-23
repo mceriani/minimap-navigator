@@ -18,6 +18,9 @@ object Parkings {
     fun step(zoom: Double, before: Double = 0.0): Double =
         if (zoom > before - MARGIN && zoom < before + 0.5 + MARGIN) before else Math.floor(zoom * 2) / 2
 
+    /** Gli ingrandimenti estremi per cui [step] resta lo stesso. */
+    fun range(step: Double) = listOf(step - MARGIN, step + 0.5 + MARGIN)
+
     /**
      * Un parcheggio per ogni quadrato di terreno, il più importante. I quadrati sono fermi sul terreno e non seguono l'auto: così la
      * scelta resta la stessa mentre ci si muove. Quelli in [shown], già sullo schermo, passano avanti: quando cambia lo zoom alcuni

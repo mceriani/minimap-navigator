@@ -1,0 +1,145 @@
+package it.minimapnav
+
+import java.io.File
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** I pezzi piccoli del viaggio vero: la freccia che scorre, le destinazioni recenti, i semafori del percorso, il nome sotto la distanza. */
+class JourneyTest {
+    /** Guida a [v] metri al secondo: il GPS arriva ogni secondo, in ritardo e un po' sbagliato; lo schermo si ridisegna 50 volte. */
+    @Test fun freccia_scorre_senza_scatti() {
+        val g = Glide()
+        val v = 25.0
+        var last = 0.0
+        var seen = 0.0
+        var seenAt = 0.0
+        for (i in 0 until 3000) {
+            val t = i / 50.0
+            if (i % 50 == 0) { seenAt = t; seen = v * t + listOf(4.0, -5.0, 2.0, -3.0)[i / 50 % 4] }
+            val m = g.step(seen, t - seenAt, v, 0.02)
+            assertTrue("passo di ${m - last} a $t s", m - last in 0.0..1.0)
+            assertTrue("errore di ${m - v * t} a $t s", abs(m - v * t) < 8)
+            last = m
+        }
+    }
+
+    @Test fun freccia_ferma_non_torna_indietro_per_il_gps_che_balla() {
+        val g = Glide()
+        g.reset(100.0)
+        repeat(200) { g.step(if (it / 50 % 2 == 0) 92.0 else 97.0, 0.5, 0.0, 0.02) }
+        assertEquals(100.0, g.m, 0.001)
+        // Un errore vero invece si corregge, e da lontano ci si va di colpo.
+        repeat(200) { g.step(60.0, 0.5, 0.0, 0.02) }
+        assertTrue(g.m < 80)
+        assertEquals(5000.0, g.step(5000.0, 0.0, 10.0, 0.02), 0.001)
+    }
+
+    @Test fun senza_notizie_la_freccia_si_ferma() {
+        val g = Glide()
+        for (i in 1..1000) g.step(0.0, i * 0.02, 20.0, 0.02)
+        assertEquals(60.0, g.m, 2.0)
+    }
+
+    @Test fun destinazioni_recenti() {
+        val lodi = Place("Lodi", "", LL(45.31, 9.5))
+        val roma = Place("Via Roma 1", "Comazzo \"alto\"", LL(45.44, 9.46), "1")
+        val other = Place("Via Roma 1", "Lodi", LL(45.31, 9.5))
+        var l = Recents.with(emptyList(), lodi)
+        l = Recents.with(l, roma)
+        l = Recents.with(l, other)
+        assertEquals(listOf(other, roma, lodi), l)
+        assertEquals(listOf(lodi, other, roma), Recents.with(l, Place("Lodi", "", LL(45.3101, 9.5001))).map { if (it.name == "Lodi") lodi else it })
+        val back = Recents.read(Recents.write(l))
+        assertEquals(l.map { it.name to it.where }, back.map { it.name to it.where })
+        assertEquals(l.map { it.at }, back.map { it.at })
+        for (bad in listOf(null, "", "ciao", "{}", "[1]", "[{\"name\":\"x\"}]")) assertEquals(0, Recents.read(bad).size)
+        assertEquals(12, (1..30).fold(emptyList<Place>()) { a, i -> Recents.with(a, Place("$i", "", LL(45.0, i / 10.0))) }.size)
+    }
+
+    /** Su un viaggio lungo si guarda solo attorno alla linea: devono uscire gli stessi semafori che guardandoli tutti, e in fretta. */
+    @Test fun semafori_di_un_viaggio_lungo() {
+        val all = TrafficLights(File("src/main/assets/semafori.bin").readBytes())
+        // Una linea a zigzag che passa da semafori veri di Milano, uno ogni tanto.
+        val center = LL(45.4642, 9.1900)
+        val path = all.near(center, 3000.0).sortedBy { it.lon }.filterIndexed { i, _ -> i % 10 == 0 }
+        val near = TrafficLights.onLongRoute(path, all::near)
+        assertTrue("${near.size}", near.size >= path.size / 2)
+        assertEquals(TrafficLights.along(path, all.near(center, 6000.0)), near)
+        val long = (0..12_000).map { LL(45.45 - it * 0.0002, 9.19 + it * 0.0002) }
+        val t = System.nanoTime()
+        TrafficLights.onLongRoute(long, all::near)
+        val ms = (System.nanoTime() - t) / 1e6
+        assertTrue("$ms ms", ms < 3000)
+        println("semafori: ${near.size}; viaggio di ${(DemoRoute.length(long) / 1000).toInt()} km in ${ms.toInt()} ms")
+    }
+
+    @Test fun nome_sotto_la_distanza() {
+        fun label(street: String, ref: String, toward: String, turn: Turn = Turn.EXIT_RIGHT) =
+            Guidance.roadLabel(Maneuver(turn, 100.0, LL(45.0, 9.0), street, ref = ref, toward = toward))
+        assertEquals("Via Padova", label("Via Padova", "", ""))
+        assertEquals("Via Emilia", label("Via Emilia", "SS9", "LODI"))
+        assertEquals("A7 verso Genova", label("Autostrada dei Giovi - Serravalle", "A7", "GENOVA"))
+        assertEquals("A7 verso Genova", label("A7", "A7", "GENOVA"))
+        assertEquals("SP30 verso Abbiategrasso", label("SP30", "SP30", "ABBIATEGRASSO"))
+        assertEquals("Tangenziale Ovest", label("Tangenziale Ovest", "A50", "Genova"))
+        assertEquals("Verso Binasco", label("", "", "Binasco"))
+        assertEquals("Verso Ronco Scrivia", label("A7 dir. Genova - Svincolo Ronco Scrivia", "", "Ronco Scrivia"))
+        // Senza cartello un nome tecnico è meglio di niente.
+        assertEquals("Svincolo Ronco Scrivia", label("Svincolo Ronco Scrivia", "", ""))
+        assertEquals("", label("", "", ""))
+        assertEquals("", label("", "", "", Turn.ARRIVE))
+    }
+
+    /** L'auto della simulazione su un percorso vero, dalla città all'autostrada. */
+    @Test fun auto_simulata_segue_il_percorso_alla_velocita_delle_strade() {
+        val r = Route.parse(javaClass.getResource("/percorso-vero.json")!!.readText(), 1)!!
+        val car = SimulatedCar(Fix(r.points[0], null, 0.0, 5.0, 0))
+        assertEquals("ferma finché non c'è un percorso", 0.0, car.drive(1000)!!.speed, 0.0)
+        car.follow(SimulatedCar.Pace(r))
+        var t = 1000L
+        var last = 0.0
+        val tops = HashMap<Boolean, Double>()
+        while (car.m < r.length && t < 3 * r.seconds * 1000) {
+            t += 200
+            val v = car.speed
+            val f = car.drive(t)
+            if (car.m < r.length) assertTrue("da $v a ${car.speed}", car.speed - v < 0.4 && v - car.speed < 0.9)
+            assertTrue(car.m >= last)
+            last = car.m
+            if (f != null) assertTrue(Geo.distance(f.at, r.at(car.m).first) < 0.01)
+            val fast = r.crossings[r.crossingAt(car.m)].motorway
+            tops[fast] = maxOf(tops[fast] ?: 0.0, car.speed * 3.6)
+            for (m in r.plan) if (m.turn == Turn.ROUNDABOUT && car.m - m.distanceM in 5.0..20.0) assertTrue("in rotonda a ${car.speed * 3.6}", car.speed * 3.6 < 40)
+        }
+        assertEquals(r.length, car.m, 0.1)
+        assertEquals(0.0, car.speed, 0.0)
+        assertTrue("in autostrada $tops", tops[true]!! in 105.0..130.0)
+        assertTrue("sulle altre strade $tops", tops[false]!! in 45.0..90.0)
+        // Più o meno il tempo che dà il motore: le strade più lente di 20 all'ora qui si fanno a 20.
+        assertTrue("${t / 1000} s contro ${r.seconds}", t / 1000.0 in r.seconds * 0.6..r.seconds * 1.3)
+    }
+
+    @Test fun auto_simulata_passa_al_percorso_nuovo_solo_se_ci_sta_sopra() {
+        fun line(vararg p: LL): Route {
+            var m = 0.0
+            val c = p.toList().zipWithNext().mapIndexed { i, (a, b) -> Geo.distance(a, b).let { d -> Crossing(m, i, 2, false, false, false, d / 14).also { m += d } } }
+            return Route(1, p.toList(), c, emptyList())
+        }
+        val old = line(LL(45.0, 9.0), LL(45.02, 9.0))
+        val car = SimulatedCar(Fix(LL(45.0, 9.0), null, 0.0, 5.0, 0))
+        car.follow(SimulatedCar.Pace(old))
+        var t = 0L
+        while (car.m < 500) car.drive(t.also { t += 200 })
+        // Il percorso nuovo gira prima di dove è l'auto: lei va avanti su quello vecchio.
+        car.follow(SimulatedCar.Pace(line(LL(45.002, 9.0), LL(45.003, 9.0), LL(45.003, 9.02))))
+        assertTrue(car.m > 499)
+        // Questo gira più avanti: ci passa senza saltare.
+        val before = old.at(car.m).first
+        val next = line(LL(45.004, 9.0), LL(45.01, 9.0), LL(45.01, 9.02))
+        car.follow(SimulatedCar.Pace(next))
+        assertTrue(car.m < 100)
+        assertTrue(Geo.distance(before, next.at(car.m).first) < 1)
+    }
+}

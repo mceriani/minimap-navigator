@@ -12,6 +12,10 @@ on:
         description: Giro completo, anche tutte le opzioni e gli altri stili (prima di pubblicare)
         type: boolean
         default: false
+      viaggio:
+        description: Solo un viaggio vero, dalla ricerca all'arrivo (scripts/prova-navigazione.py), con percorsi già registrati
+        type: boolean
+        default: false
   push:
     branches-ignore: [main]
 
@@ -29,6 +33,7 @@ jobs:
       cancel-in-progress: true
     env:
       SOLO: ${{ inputs.solo }}
+      VIAGGIO: ${{ inputs.viaggio && '1' || '' }}
       COMPLETA: ${{ (inputs.completa || contains(github.event.head_commit.message, '[completa]')) && '1' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -42,7 +47,12 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Compila APK
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          # Per il viaggio l'app chiede ricerca e percorsi a questo computer (10.0.2.2 visto dall'emulatore), non ai server pubblici.
+          if [ -n "$VIAGGIO" ]; then
+            export PROVA_PERCORSI=http://10.0.2.2:8002/route PROVA_RICERCA=http://10.0.2.2:8003/api/
+          fi
+          ./gradlew --no-daemon assembleRelease
       # Solo per le schermate "-vulkan": la stessa app con l'altro motore grafico. Nell'app che si pubblica resta OpenGL.
       - name: Compila anche con Vulkan
         if: contains(inputs.solo, 'vulkan')
@@ -60,6 +70,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: GPS senza posizioni ripetute
+        if: inputs.viaggio
+        run: |
+          # L'emulatore ripete da solo l'ultima posizione: in un viaggio l'auto salterebbe avanti e indietro. Se può, non lo fa.
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator > /dev/null || true
+          if "$ANDROID_HOME/emulator/emulator" -help 2>&1 | grep -q -- "-no-passive-gps"; then echo "GPS_FERMO=-no-passive-gps" >> "$GITHUB_ENV"; fi
       - name: Avvia emulatore e prova l'app
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -67,7 +83,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          emulator-options: -dns-server 8.8.8.8 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -dns-server 8.8.8.8 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim ${{ env.GPS_FERMO }}
           disable-animations: true
           disk-size: 3000M
           cores: 4

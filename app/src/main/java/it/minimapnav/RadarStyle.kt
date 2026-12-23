@@ -66,7 +66,7 @@ class RadarStyle(
             RadarStyle(
                 "Nebbia", land = c("#9c9c96"), band = c("#a7a7a1"), building = c("#87877f"), ground = c("#9c9c96"),
                 roadOutline = c("#70706a"), street = c("#dcdcd5"), service = c("#cbcbc5"), main = c("#efefe8"), highway = c("#ffffff"),
-                track = c("#70706a"), park = c("#8b9584"), water = c("#5f6f78"), route = c("#d9a82e"),
+                track = c("#70706a"), park = c("#8b9584"), water = c("#5f6f78"), route = c("#ffb70f"),
                 text = c("#23262b"), textHalo = c("#dcdcd5"),
             ),
             // Gare di notte: nero pieno e strade grigie appena illuminate.

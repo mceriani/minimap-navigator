@@ -141,4 +141,6 @@ object Geo {
         val dy = (lat2 - lat1) * EARTH_M_PER_DEG
         return kotlin.math.sqrt(dx * dx + dy * dy)
     }
+
+    fun distance(a: LL, b: LL): Double = distance(a.lat, a.lon, b.lat, b.lon)
 }

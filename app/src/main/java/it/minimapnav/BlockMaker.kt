@@ -137,7 +137,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
     /** Quante strade passano da ogni punto. */
     private val degree = HashMap<Coordinate, Int>()
     private val lanes: List<List<Coordinate>>
-    private val buildings: List<Building>
+    private val buildings: List<LandBuilding>
     private val greens: Geometry
     private val waters: Geometry
     private val survey: Survey
@@ -154,7 +154,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         for (w in ways) for (p in w.points) degree.merge(p, 1, Int::plus)
         lanes = tiles.flatMap { it.lanes }.map(::flat).filter(::near)
         val around = Envelope(wide)
-        buildings = tiles.flatMap { it.buildings }.map { Building(flat(it.shape), it.heightM) }.filter { it.shape.envelopeInternal.intersects(around) }
+        buildings = tiles.flatMap { it.buildings }.map { LandBuilding(flat(it.shape), it.heightM) }.filter { it.shape.envelopeInternal.intersects(around) }
         names = tiles.flatMap { it.names }.map { BlockName(it.name, flat(it.points)) }.filter { n -> Envelope().also { e -> n.points.forEach(e::expandToInclude) }.intersects(square) }
         val green = tiles.flatMap { it.greens }.map(::flat)
         greens = FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(FlatShapes.union(green.filter { it.envelopeInternal.intersects(wide) }

@@ -34,9 +34,15 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     private val fast = worker()
     @Volatile private var closed = false
 
-    /** L'auto e lo schermo in questo fotogramma. [endM]: dove finisce il viaggio, [goal]: la meta, null finché il viaggio si allunga. */
-    class Now(val lat: Double, val lon: Double, val heading: Double, val kmh: Double, val trip: DemoTrip?, val doneM: Double, val shownToM: Double, val goal: LL?,
-              val showLights: Boolean, val hidden: Set<String>)
+    /**
+     * L'auto e lo schermo in questo fotogramma. [doneM] e [shownToM]: a che metro della linea è l'auto e fin dove colorarla; [onLine]: se l'auto
+     * è sulla linea, altrimenti la linea si vede ma si segue il GPS; [goal]: la meta, null finché non si sa.
+     */
+    class Now(val lat: Double, val lon: Double, val heading: Double, val kmh: Double, val trip: ShownTrip?, val onLine: Boolean, val doneM: Double, val shownToM: Double,
+              val goal: LL?, val showLights: Boolean, val hidden: Set<String>) {
+        /** Con i metri contati come in [TiltTrip]. */
+        fun from(startM: Double) = Now(lat, lon, heading, kmh, trip, onLine, doneM + startM, shownToM + startM, goal, showLights, hidden)
+    }
 
     fun style(green: Boolean, lat: Double): Style.Builder {
         named.clear()
@@ -59,7 +65,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         return true
     }
 
-    private var demo: DemoTrip? = null
+    private var shown: ShownTrip? = null
     /** Lo legge anche [slow], per smettere quando il viaggio cambia. */
     @Volatile private var trip: TiltTrip? = null
     private var signs: TiltSigns? = null
@@ -72,6 +78,8 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     private var offLon = 0.0
     private var offHeading = 0.0
     private var onLine = false
+    /** La linea è appena stata rifatta: può essersi spostata di poco. */
+    private var retaken = false
     private var side = 1
 
     /** I riquadri di mappa che servono ai quadrati chiesti, dal più urgente. */
@@ -99,7 +107,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     private fun standing(hud: HudView, now: Now): TiltView {
         val dp = hud.resources.displayMetrics.density.toDouble()
         val point = hud.carPoint(hud.width.toFloat(), hud.height.toFloat(), true)
-        val t = trip
+        val t = trip?.takeIf { now.onLine }
         val car = t?.at(now.doneM) ?: LL(now.lat, now.lon)
         val heading = t?.mapBearing(now.doneM) ?: now.heading
         val b = hud.border(hud.width.toFloat(), hud.height.toFloat())
@@ -109,34 +117,36 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
     }
 
     /** Mentre si guarda dall'alto: prepara i quadrati e la linea. */
-    fun prepare(hud: HudView, now: Now) {
+    fun prepare(hud: HudView, given: Now) {
         if (hud.width == 0) return
-        if (now.trip !== demo) take(now.trip)
+        val now = take(given)
         ask(standing(hud, now), trip, now)
     }
 
     /** true se attorno all'auto, fino a [near] metri, è tutto pronto; il secondo valore vale fino a [far] metri, linea compresa. */
-    fun covered(hud: HudView, now: Now, near: Double, far: Double): Pair<Boolean, Boolean> {
+    fun covered(hud: HudView, given: Now, near: Double, far: Double): Pair<Boolean, Boolean> {
         if (hud.width == 0) return false to false
+        val now = take(given)
         val view = standing(hud, now)
         val gap = view.cells().filter { cells.ready(it) == null }.minOfOrNull { FlatPlane.of(it).outside(view.car) } ?: Double.MAX_VALUE
-        return (gap > near) to (gap > far && trip?.ready(now.doneM) != false)
+        return (gap > near) to (gap > far && (!now.onLine || trip?.ready(now.doneM) != false))
     }
 
     /** true quando in [style] ci sono già isolati e strade. */
     fun drawn(style: Style?) = style != null && pushed?.style === style
 
     /** Un fotogramma: muove la telecamera e fa partire quello che c'è da rifare. */
-    fun frame(map: MapLibreMap, view: MapView, hud: HudView, now: Now, dt: Double) {
+    fun frame(map: MapLibreMap, view: MapView, hud: HudView, given: Now, dt: Double) {
         if (view.width == 0 || hud.width == 0) return
         val dp = hud.resources.displayMetrics.density
-        if (now.trip !== demo) take(now.trip)
+        val now = take(given)
         val t = trip
-        val ready = t != null && t.ready(now.doneM)
+        val ready = t != null && now.onLine && t.ready(now.doneM)
         val p = if (t != null && ready) t.at(now.doneM) else LL(now.lat, now.lon)
         val h = if (t != null && ready) t.mapBearing(now.doneM) else now.heading
-        if (ready != onLine) {
+        if (ready != onLine || retaken) {
             onLine = ready
+            retaken = false
             // Un salto lungo è un posto nuovo: lì si va subito.
             val near = Geo.distance(p.lat, p.lon, wasLat, wasLon) < 30
             offLat = if (near) wasLat - p.lat else 0.0
@@ -184,13 +194,19 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
 
     private var diameterWas: Double? = null
 
-    private fun take(d: DemoTrip?) {
-        demo = d
-        val old = trip
-        trip = d?.let { TiltTrip(DemoRoute.cut(it.path, it.tripM), it.line::at, old) }
-        signs = trip?.let { t -> TiltSigns(t, d!!.lights, d.plan, signs) }
-        farFrom = Double.NaN
-        pushed = null
+    /** Se il viaggio è cambiato rifà la linea, tenendo quello che resta buono. Ritorna [now] con i metri contati come in [trip]. */
+    private fun take(now: Now): Now {
+        val d = now.trip
+        if (d !== shown) {
+            val (made, before) = TiltTrip.next(shown, d, trip)
+            shown = d
+            trip = made
+            signs = made?.let { t -> TiltSigns(t, d!!.lights.map { it + t.startM }, d.plan.map { it.copy(distanceM = it.distanceM + t.startM) }, signs.takeIf { before }) }
+            retaken = true
+            farFrom = Double.NaN
+            pushed = null
+        }
+        return trip?.let { now.from(it.startM) } ?: now
     }
 
     // --- Quadrati ---
@@ -215,7 +231,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
                     // Quello che si vedrà più avanti, dopo le svolte.
                     for (m in 1..AHEAD_STEPS) {
                         val at = now.doneM + m * AHEAD_STEP_M
-                        if (at < t.lengthM) list.addAll(TiltView(t.at(at), t.mapBearing(at), see.metersPerDp, see.width, see.height, see.carX, see.carY).cells())
+                        if (at < t.endM) list.addAll(TiltView(t.at(at), t.mapBearing(at), see.metersPerDp, see.width, see.height, see.carX, see.carY).cells())
                     }
                 }
                 val order = list.toList()
@@ -293,7 +309,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         if (time - nearAt < 45) return
         nearAt = time
         val m = now.doneM
-        val end = minOf(t.lengthM, now.shownToM)
+        val end = minOf(t.endM, now.shownToM)
         // Il primo pezzo compare piano sotto la freccia e va con lei; il resto è fermo e si rifà ogni tanto.
         set(style, TiltStyle.ROUTE_NEAR, TiltShapes.line(nearLine(t, m, end)))
         if (m - farFrom in 0.0..FAR_STEP_M && farVersion == t.version) return
@@ -331,7 +347,7 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
             val made = try {
                 val k = TiltView.growth(now.kmh)
                 val m = now.doneM
-                val end = minOf(t?.lengthM ?: 0.0, now.shownToM)
+                val end = minOf(t?.endM ?: 0.0, now.shownToM)
                 val fade = m + TiltStyle.END_FROM_M * k
                 val step = (TiltStyle.END_TO_M - TiltStyle.END_FROM_M) * k / FADES
                 TiltShapes.haze(see, colors, t?.between(m + TiltStyle.FADE_IN_M, minOf(end, fade), 4.0).orEmpty(),

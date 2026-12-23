@@ -29,7 +29,7 @@ class TiltTest {
             listOf(listOf(at(-1500.0, i * 150.0), at(1500.0, i * 150.0)), listOf(at(i * 150.0, -1500.0), at(i * 150.0, 1500.0)))
         }
         LandTile(streets.mapIndexed { i, l -> LandRoad(l, if (i == 21) "secondary" else "minor", false, false, false) }, emptyList(),
-            listOf(Building(box(75.0, 75.0, 30.0), 40.0), Building(box(-75.0, 75.0, 30.0), 9.0)), emptyList(), emptyList())
+            listOf(LandBuilding(box(75.0, 75.0, 30.0), 40.0), LandBuilding(box(-75.0, 75.0, 30.0), 9.0)), emptyList(), emptyList())
     }
     private fun make(c: CellId) = BlockMaker.make(c, listOf(land))
 
@@ -72,15 +72,15 @@ class TiltTest {
     private fun trip(): TiltTrip {
         val path = listOf(plane.toLL(0.0, -400.0), plane.toLL(0.0, 0.0), plane.toLL(400.0, 0.0))
         val trip = TiltTrip(path, { DemoRoute.at(path, it).first })
-        val made = trip.cells(0.0, trip.lengthM).associateWith(::make)
-        while (trip.work(0.0, trip.lengthM, made, { false })) Unit
+        val made = trip.cells(0.0, trip.endM).associateWith(::make)
+        while (trip.work(0.0, trip.endM, made, { false })) Unit
         return trip
     }
 
     @Test
     fun lineKeepsToTheRightAndTurnsSmoothly() {
         val trip = trip()
-        assertTrue(trip.ready(0.0) && trip.ready(trip.lengthM))
+        assertTrue(trip.ready(0.0) && trip.ready(trip.endM))
         // Verso nord la destra è a est, verso est è a sud.
         plane.fromLL(trip.at(200.0)).let { assertTrue("x ${it.x}", it.x > 1 && it.x < 6) }
         plane.fromLL(trip.at(600.0)).let { assertTrue("y ${it.y}", it.y < -1 && it.y > -6) }
@@ -90,6 +90,54 @@ class TiltTest {
             assertTrue("giro a $m", abs(Math.toDegrees(Geo.angleDiff(b, last))) < 9)
             last = b
         }
+    }
+
+    /** Un viaggio vero si prepara a tratti, e ogni tratto conta i metri da capo: la linea già fatta deve restare dov'è, senza rifarla. */
+    @Test
+    fun aRealTripKeepsTheLineWhenTheStretchIsRemade() {
+        val rows = listOf(-600.0, -300.0, 0.0, 300.0, 600.0)
+        val points = rows.flatMapIndexed { i, y -> listOf(-1200.0, 1200.0).let { if (i % 2 == 0) it else it.reversed() }.map { plane.toLL(it, y) } }
+        val turn = Maneuver(Turn.LEFT, 2400.0, points[1])
+        val route = Route(1, points, listOf(Crossing(0.0, 0, 1, false, false, false, 60.0)), listOf(turn))
+        val lights = listOf(3100.0)
+        val blocks = HashMap<CellId, Blocks>()
+        fun work(t: TiltTrip, m: Double) {
+            for (c in t.cells(m - 60, m + 600)) blocks.getOrPut(c) { make(c) }
+            while (t.work(m, 600.0, blocks, { false })) Unit
+        }
+        var live = LiveTrip(route, 1500.0, emptyList(), emptyList(), lights)
+        var trip = TiltTrip.next(null, live, null).first!!
+        var signs = TiltSigns(trip, live.lights.map { it + trip.startM }, live.plan)
+        val light = signs.lights.single()
+        var remade = 0
+        var last: LL? = null
+        var m = 1500.0
+        while (m < 5000) {
+            if (!live.goodFor(route, m) || m == 2300.0) {
+                val new = LiveTrip(route, m, emptyList(), emptyList(), lights)
+                val before = trip.at(live.lineM(m) + trip.startM)
+                val (made, goesOn) = TiltTrip.next(live, new, trip)
+                assertTrue(goesOn)
+                live = new
+                trip = made!!
+                remade++
+                // Subito pronta sotto l'auto e davanti, senza aspettare che si rifaccia.
+                for (d in listOf(0.0, 100.0, 300.0)) assertTrue("a ${m + d}", trip.ready(live.lineM(m + d) + trip.startM))
+                assertTrue(Geo.distance(before, trip.at(live.lineM(m) + trip.startM)) < 1.5)
+                signs = TiltSigns(trip, live.lights.map { it + trip.startM }, live.plan, signs)
+                if (m < 3100) assertEquals(light, signs.lights.single(), 0.0)
+            }
+            work(trip, live.lineM(m) + trip.startM)
+            val p = trip.at(live.lineM(m) + trip.startM)
+            last?.let { assertTrue("salto a $m: ${Geo.distance(it, p)}", Geo.distance(it, p) in 7.0..12.5) }
+            last = p
+            m += 10
+        }
+        assertTrue(remade >= 6)
+        // Un percorso nuovo ricomincia da capo.
+        val other = LiveTrip(Route(2, points, route.crossings, emptyList()), 4000.0, emptyList(), emptyList(), lights)
+        assertTrue(!TiltTrip.next(live, other, trip).second)
+        assertTrue(TiltTrip.next(live, null, trip).first == null)
     }
 
     /** Il motore della mappa scarta tutte le forme se una sola è vuota: sul telefono sparirebbero le strade. */

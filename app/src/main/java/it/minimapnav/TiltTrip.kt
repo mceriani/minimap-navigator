@@ -3,7 +3,9 @@ package it.minimapnav
 import java.util.concurrent.atomic.AtomicReferenceArray
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -18,14 +20,23 @@ class TiltCross(val m: Double, val name: String, val side: Int, val at: LL)
  * Tutto quello che nella vista inclinata dipende dal viaggio: la linea nella corsia giusta, i palazzi da abbassare perché non la coprano, i
  * ponti che ci passano sopra e le vie che si incrociano. Si calcola a pezzi di [PIECE_M] metri, man mano che i quadrati di mappa sono pronti.
  *
- * [rough] dà la linea del viaggio dove il pezzo non c'è ancora.
+ * [drawn] dà la linea del viaggio dove il pezzo non c'è ancora, in metri dal suo inizio.
+ *
+ * Di un viaggio vero si prepara solo il tratto attorno all'auto, che si rifà di continuo e ogni volta comincia più avanti: [startM] è il metro
+ * a cui comincia questo, contando da dove cominciava il primo. Così un punto della strada ha sempre gli stessi metri, e i pezzi già fatti in
+ * [before] restano buoni.
  */
-class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, before: TiltTrip? = null) {
-    val lengthM = DemoRoute.length(path)
+class TiltTrip(private val path: List<LL>, private val drawn: (Double) -> LL, before: TiltTrip? = null, val startM: Double = 0.0) {
+    val endM = startM + DemoRoute.length(path)
+    /** A che metro è ogni punto di [path]. */
+    private val metres = DoubleArray(path.size).also { l -> l[0] = startM; for (i in 1 until l.size) l[i] = l[i - 1] + Geo.distance(path[i - 1], path[i]) }
+
+    private fun rough(m: Double) = drawn(m - startM)
 
     class Piece(val line: TiltPiece, val lowered: Map<Pair<Int, Int>, Double>, val over: Set<Pair<Int, Int>>, val crossings: List<TiltCross>, val made: Map<CellId, Blocks>)
 
-    private val count = max(1, Math.ceil(lengthM / PIECE_M).toInt())
+    private val first = floor(startM / PIECE_M).toInt()
+    private val count = max(1, ceil(endM / PIECE_M).toInt() - first)
     /** Li scrive un thread solo, li leggono anche quelli che disegnano. */
     private val pieces = AtomicReferenceArray<Piece?>(count)
     /** Quadrati attraversati da ogni pezzo, con il tratto prima e dopo che la linea guarda. */
@@ -35,30 +46,65 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
         private set
 
     init {
-        // Il viaggio si allunga in fondo: i pezzi lontani dalla vecchia fine restano buoni.
-        if (before != null && before.path.size > 1) {
-            val same = path.zip(before.path).takeWhile { (a, b) -> a == b }.size
-            val sameM = DemoRoute.length(path.take(same))
-            for (i in 0 until count) if ((i + 1) * PIECE_M + AHEAD_M + TiltLineMaker.AROUND_M < sameM && i < before.count) pieces[i] = before.pieces[i]
+        if (before != null) {
+            version = before.version + 1
+            for (i in 0 until count) before.pieces.takeIf { first + i - before.first in 0 until before.count }?.get(first + i - before.first)?.let { if (sameAs(before, fromOf(i))) pieces[i] = it }
         }
     }
 
-    private fun index(m: Double) = (m / PIECE_M).toInt().coerceIn(0, count - 1)
+    /** true se il pezzo che comincia a [from] metri verrebbe come in [old]: la strada è la stessa, anche dove la linea guarda più avanti. */
+    private fun sameAs(old: TiltTrip, from: Double): Boolean {
+        val need = from + PIECE_M + AHEAD_M + TiltLineMaker.AROUND_M
+        // Dove finiva il viaggio la linea si fermava: se adesso va avanti è un'altra.
+        if (need > min(old.endM, endM) && (abs(old.endM - endM) > SAME_ROAD_M || Geo.distance(old.path.last(), path.last()) > SAME_ROAD_M)) return false
+        // Dietro invece può mancare un tratto: quello di prima ne vedeva di più, ed era fatto meglio.
+        var m = max(max(old.startM, startM), from - TiltLineMaker.AROUND_M)
+        val end = min(min(old.endM, endM), need)
+        if (m >= end) return false
+        while (m < end) {
+            if (Geo.distance(old.onPath(m), onPath(m)) > SAME_ROAD_M) return false
+            m += 5
+        }
+        return true
+    }
+
+    private fun onPath(m: Double): LL {
+        val i = metres.binarySearch(m).let { if (it < 0) -it - 2 else it }.coerceIn(0, max(0, path.size - 2))
+        val b = path.getOrNull(i + 1) ?: return path[0]
+        val a = path[i]
+        val t = if (metres[i + 1] > metres[i]) ((m - metres[i]) / (metres[i + 1] - metres[i])).coerceIn(0.0, 1.0) else 0.0
+        return LL(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+    }
+
+    /** A che metro di questo viaggio passa da [p], cercando attorno a [near]; null se non ci passa. */
+    fun metreOf(p: LL, near: Double): Double? {
+        var best = SAME_PLACE_M
+        var at: Double? = null
+        for (i in 0 until path.size - 1) {
+            if (metres[i + 1] < near - LOOK_M || metres[i] > near + LOOK_M) continue
+            val (t, d) = DemoRoute.project(p, path[i], path[i + 1])
+            if (d < best) { best = d; at = metres[i] + (metres[i + 1] - metres[i]) * t }
+        }
+        return at
+    }
+
+    private fun index(m: Double) = (floor(m / PIECE_M).toInt() - first).coerceIn(0, count - 1)
+    private fun fromOf(i: Int) = (first + i) * PIECE_M
 
     fun ready(m: Double) = pieces[index(m)] != null
-    fun at(m: Double): LL = m.coerceIn(0.0, lengthM).let { pieces[index(it)]?.line?.at(it) ?: rough(it) }
+    fun at(m: Double): LL = m.coerceIn(startM, endM).let { pieces[index(it)]?.line?.at(it) ?: rough(it) }
     /** Di quanti metri la linea è a destra del centro strada. */
     fun offset(m: Double): Double = pieces[index(m)]?.line?.offset(m) ?: 0.0
 
     /** La linea da [from] a [to] metri, un punto ogni [step]. */
     fun between(from: Double, to: Double, step: Double = 1.0): List<LL> {
-        val a = max(0.0, from)
-        val b = min(lengthM, to)
+        val a = max(startM, from)
+        val b = min(endM, to)
         if (b <= a) return emptyList()
         val out = ArrayList<LL>()
         // I punti stanno sempre agli stessi metri: così la linea non trema mentre si avanza.
         out.add(at(a))
-        var m = (Math.floor(a / step) + 1) * step
+        var m = (floor(a / step) + 1) * step
         while (m < b - .01) { out.add(at(m)); m += step }
         out.add(at(b))
         return out
@@ -96,18 +142,18 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
     fun goesOver(key: Pair<Int, Int>): Boolean = all().any { key in it.over }
     fun crossings(from: Double, to: Double): List<TiltCross> {
         // Un viale a due carreggiate a cavallo di due pezzi lo trovano tutti e due: si parte da un po' prima, così la scritta scelta non cambia.
-        val all = (index(max(0.0, from - SAME_M))..index(max(0.0, to))).flatMap { i -> pieces[i]?.crossings.orEmpty() }
+        val all = (index(max(startM, from - SAME_M))..index(max(startM, to))).flatMap { i -> pieces[i]?.crossings.orEmpty() }
         return all.filterIndexed { i, c -> c.m > from && c.m < to && (0 until i).none { all[it].name == c.name && c.m - all[it].m < SAME_M } }
     }
 
     /** I quadrati che servono per la linea da [from] a [to] metri, dal più vicino a [from]. */
     fun cells(from: Double, to: Double): List<CellId> =
-        (index(max(0.0, from))..index(min(lengthM, to))).flatMap(::cellsOf).distinct()
+        (index(max(startM, from))..index(min(endM, to))).flatMap(::cellsOf).distinct()
 
     private fun cellsOf(i: Int): List<CellId> = around[i] ?: run {
         val out = LinkedHashSet<CellId>()
-        var m = max(0.0, i * PIECE_M - TiltLineMaker.AROUND_M)
-        val end = min(lengthM, (i + 1) * PIECE_M + AHEAD_M + TiltLineMaker.AROUND_M)
+        var m = max(startM, fromOf(i) - TiltLineMaker.AROUND_M)
+        val end = min(endM, fromOf(i + 1) + AHEAD_M + TiltLineMaker.AROUND_M)
         while (true) {
             val p = rough(m)
             for (h in 0..3) Geo.move(p.lat, p.lon, h * Math.PI / 2 + Math.PI / 4, SIDE_M).let { out.add(FlatPlane.cellAt(LL(it.first, it.second))) }
@@ -122,14 +168,14 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
      * quadrato sta per arrivare e conviene aspettarlo. Ritorna false se non c'era niente da fare. Va chiamato da un thread solo.
      */
     fun work(done: Double, aheadM: Double, blocks: Map<CellId, Blocks>, coming: (CellId) -> Boolean): Boolean {
-        for (i in index(max(0.0, done - 60))..index(min(lengthM, done + aheadM))) {
+        for (i in index(max(startM, done - 60))..index(min(endM, done + aheadM))) {
             val cells = cellsOf(i)
             val made = cells.mapNotNull { c -> blocks[c]?.let { c to it } }.toMap()
             val old = pieces[i]
             if (made.isEmpty() || old != null && made.size == old.made.size && made.all { old.made[it.key] === it.value }) continue
             // Se un pezzo c'è già non si rifà perché l'auto si è allontanata e qualche quadrato non è più in memoria.
             if (old != null && old.made.keys.any { it !in made }) continue
-            val soon = i * PIECE_M < done + 250
+            val soon = fromOf(i) < done + 250
             if (cells.any { it !in made && coming(it) } && !(soon && old == null)) continue
             pieces[i] = make(i, made) ?: continue
             version++
@@ -139,13 +185,13 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
     }
 
     private fun make(i: Int, made: Map<CellId, Blocks>): Piece? {
-        val from = i * PIECE_M
-        val to = min(lengthM, from + PIECE_M)
-        val line = TiltLineMaker.make(path, max(0.0, from - 25), min(lengthM, to + AHEAD_M), made.values.toList()) ?: return null
+        val from = max(startM, fromOf(i))
+        val to = min(endM, fromOf(i + 1))
+        val line = TiltLineMaker.make(path, startM, max(startM, from - 25), min(endM, to + AHEAD_M), made.values.toList()) ?: return null
         val plane = FlatPlane.around(line.at((from + to) / 2))
         fun spot(m: Double) = plane.fromLL(line.at(m))
         val near = Envelope()
-        for (p in line.between(from, min(lengthM, to + AHEAD_M))) near.expandToInclude(plane.fromLL(p))
+        for (p in line.between(from, min(endM, to + AHEAD_M))) near.expandToInclude(plane.fromLL(p))
         near.expandBy(SIGHT_M)
         return Piece(line, lowered(from, to, made, plane, near, ::spot), over(from, to, made, plane, line), crossings(from, to, made, plane, line), made)
     }
@@ -159,8 +205,8 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
         val out = HashMap<Pair<Int, Int>, Double>()
         if (towers.isEmpty()) return out
         for (cameraM in CAMERAS_M) {
-            var m = Math.ceil((from - 4) / 6) * 6 + 4
-            while (m < to && m < lengthM - 6) {
+            var m = ceil((from - 4) / 6) * 6 + 4
+            while (m < to && m < endM - 6) {
                 val car = spot(m)
                 val a = spot(m - 18)
                 val b = spot(m + 8)
@@ -168,7 +214,7 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
                 val eyeX = car.x - (b.x - a.x) / l * cameraM * .866
                 val eyeY = car.y - (b.y - a.y) / l * cameraM * .866
                 var k = 4.0
-                while (k < 104 && m + k <= lengthM) {
+                while (k < 104 && m + k <= endM) {
                     val q = spot(m + k)
                     val far = hypot(eyeX - q.x, eyeY - q.y)
                     val reach = min(far * .9, SIGHT_M)
@@ -190,7 +236,7 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
     /** I ponti che scavalcano davvero il percorso: gli altri, anche quelli su cui si passa, stanno sotto la linea. */
     private fun over(from: Double, to: Double, made: Map<CellId, Blocks>, plane: FlatPlane, line: TiltPiece): Set<Pair<Int, Int>> {
         val out = HashSet<Pair<Int, Int>>()
-        val way = line.between(max(0.0, from - 5), min(lengthM, to + 5)).map(plane::fromLL)
+        val way = line.between(max(startM, from - 5), min(endM, to + 5)).map(plane::fromLL)
         if (way.size < 2) return out
         val track = FlatShapes.Track(way)
         val whole = FlatShapes.line(way)
@@ -212,8 +258,8 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
 
     /** Le vie grandi che si incrociano: la scritta comincia di fianco al percorso, dal lato dove il percorso non va. */
     private fun crossings(from: Double, to: Double, made: Map<CellId, Blocks>, plane: FlatPlane, line: TiltPiece): List<TiltCross> {
-        val start = max(0.0, from - 25)
-        val end = min(lengthM, to + AHEAD_M)
+        val start = max(startM, from - 25)
+        val end = min(endM, to + AHEAD_M)
         val points = line.between(start, end).map(plane::fromLL)
         if (points.size < 3) return emptyList()
         val track = FlatShapes.Track(points)
@@ -251,6 +297,19 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
     }
 
     companion object {
+        /** La linea inclinata di [now], e true se continua [line], quella di [was]: lo stesso viaggio allungato o un altro tratto dello stesso percorso. */
+        fun next(was: ShownTrip?, now: ShownTrip?, line: TiltTrip?): Pair<TiltTrip?, Boolean> {
+            if (now == null) return null to false
+            val path = DemoRoute.cut(now.path, now.tripM)
+            if (line == null || was == null) return TiltTrip(path, now.line::at) to false
+            if (now is DemoTrip && was is DemoTrip) return TiltTrip(path, now.line::at, line) to true
+            if (now !is LiveTrip || was !is LiveTrip || now.route !== was.route) return TiltTrip(path, now.line::at) to false
+            // Il punto in cui è l'auto deve avere gli stessi metri di prima.
+            val m = now.lineM(now.madeAt)
+            val start = line.metreOf(DemoRoute.at(path, m).first, line.startM + was.lineM(now.madeAt))?.minus(m) ?: return TiltTrip(path, now.line::at) to false
+            return TiltTrip(path, now.line::at, line, start) to true
+        }
+
         const val PIECE_M = 400.0
         /** Ogni pezzo guarda la linea anche un po' più avanti, per i palazzi. */
         private const val AHEAD_M = 115.0
@@ -259,6 +318,10 @@ class TiltTrip(private val path: List<LL>, private val rough: (Double) -> LL, be
         private const val OWN_M = 140.0
         /** Lo stesso nome una volta sola, se le due vie sono più vicine di così. */
         private const val SAME_M = 120.0
+        /** Due linee più vicine di così sono la stessa strada; un punto più lontano di così dalla linea non ci sta sopra. */
+        private const val SAME_ROAD_M = .3
+        private const val SAME_PLACE_M = 5.0
+        private const val LOOK_M = 40.0
         /** A quanti metri dall'auto sta la telecamera fino a 50 all'ora, con la mappa rotonda e sul telefono. */
         private val CAMERAS_M = listOf(183.6, 281.4)
     }

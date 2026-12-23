@@ -324,16 +324,19 @@ class TiltLineMaker private constructor(private val plane: FlatPlane, private va
         private const val FAR_M = 12.0
         private const val UNDER_M = 16.0
 
-        /** Il pezzo da [fromM] a [toM] del percorso [path]; [blocks] sono i quadrati attorno, anche per [AROUND_M] prima e dopo. */
-        fun make(path: List<LL>, fromM: Double, toM: Double, blocks: List<Blocks>): TiltPiece? {
-            val total = DemoRoute.length(path)
-            val a = max(0.0, fromM - AROUND_M)
-            val b = min(total, toM + AROUND_M)
+        /**
+         * Il pezzo da [fromM] a [toM] del percorso [path]; [blocks] sono i quadrati attorno, anche per [AROUND_M] prima e dopo. Il primo punto di
+         * [path] è a [startM] metri.
+         */
+        fun make(path: List<LL>, startM: Double, fromM: Double, toM: Double, blocks: List<Blocks>): TiltPiece? {
+            val endM = startM + DemoRoute.length(path)
+            val a = max(startM, fromM - AROUND_M)
+            val b = min(endM, toM + AROUND_M)
             if (b - a < 12) return null
-            val part = DemoRoute.cut(DemoRoute.remaining(path, a), b - a)
+            val part = DemoRoute.cut(DemoRoute.remaining(path, a - startM), b - a)
             val plane = FlatPlane.around(part[part.size / 2])
             val flat = part.map(plane::fromLL).let { l -> l.filterIndexed { i, p -> i == 0 || p.distance(l[i - 1]) > 1e-6 } }
-            return TiltLineMaker(plane, flat, a, blocks, a == 0.0, b == total).make(fromM, toM)
+            return TiltLineMaker(plane, flat, a, blocks, a == startM, b == endM).make(fromM, toM)
         }
     }
 }

@@ -20,7 +20,7 @@ import org.locationtech.jts.operation.overlayng.OverlayNGRobust
 class LandRoad(val points: List<Coordinate>, val cls: String, val link: Boolean, val oneWay: Boolean, val bridge: Boolean, val lanes: Int? = null)
 
 /** Un palazzo visto dall'alto; [heightM] è null se la mappa non dice quanto è alto. */
-class Building(val shape: Geometry, val heightM: Double?)
+class LandBuilding(val shape: Geometry, val heightM: Double?)
 
 /** Il nome di una strada grande, scritto dove la si incrocia. */
 class LandName(val name: String, val points: List<Coordinate>)
@@ -29,7 +29,7 @@ class LandName(val name: String, val points: List<Coordinate>)
  * Quello che serve alla vista inclinata in un riquadro di zoom 14: strade, viette, palazzi, verde e acqua. Le coordinate sono in una griglia
  * unica per tutto il mondo, [TileLayer.GRID] punti per riquadro, con la y verso sud.
  */
-class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val buildings: List<Building>, val greens: List<Geometry>,
+class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val buildings: List<LandBuilding>, val greens: List<Geometry>,
                val waters: List<Geometry>, val names: List<LandName> = emptyList()) {
     companion object {
         val EMPTY = LandTile(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
@@ -50,7 +50,7 @@ class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val
             val bytes = RoadTile.unzip(data)
             val roads = ArrayList<LandRoad>()
             val lanes = ArrayList<List<Coordinate>>()
-            val buildings = ArrayList<Building>()
+            val buildings = ArrayList<LandBuilding>()
             val greens = ArrayList<Geometry>()
             val waters = ArrayList<Geometry>()
             val names = ArrayList<LandName>()
@@ -87,7 +87,7 @@ class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val
                     }
                     "building" -> layer.eachOnGrid(TileLayer.AREA) { tags, rings ->
                         val h = number(tags["render_height"])?.takeIf { it != UNKNOWN_HEIGHT }?.let { FLOORS[it]?.times(FLOOR_M) ?: it.toDouble() }
-                        for (g in areas(rings())) buildings.add(Building(g, h))
+                        for (g in areas(rings())) buildings.add(LandBuilding(g, h))
                     }
                     "landcover" -> layer.eachOnGrid(TileLayer.AREA) { tags, rings -> if (tags["class"] in GREENS) greens.addAll(areas(rings())) }
                     "landuse" -> layer.eachOnGrid(TileLayer.AREA) { tags, rings -> if (tags["class"] == "pitch") greens.addAll(areas(rings())) }

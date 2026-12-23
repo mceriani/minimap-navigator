@@ -265,6 +265,19 @@ class TripTest {
     }
 
     @Test
+    fun aBendOfTheSameStreetIsNotATurn() {
+        val bend = road(0.0 to 0.0, 0.0 to 200.0, 200.0 to 200.0)
+        val path = DemoRoute.cut(bend.points, 390.0)
+        fun turns(names: List<NamedLine>, vararg roads: Road) = Guidance.plan(path, emptyList(), names, roads = roads.toList()).map { it.turn }
+        val name = listOf(NamedLine("Via Lunga", bend.points))
+        assertEquals(listOf(Turn.ARRIVE), turns(name, bend))
+        // Con un'altra strada davanti, con un nome che cambia o senza sapere che strade ci sono, l'indicazione resta.
+        assertEquals(listOf(Turn.RIGHT, Turn.ARRIVE), turns(name, bend, road(0.0 to 200.0, 0.0 to 400.0)))
+        assertEquals(listOf(Turn.RIGHT, Turn.ARRIVE), turns(listOf(NamedLine("Via Lunga", bend.points.take(2)), NamedLine("Via Corta", bend.points.drop(1))), bend))
+        assertEquals(listOf(Turn.RIGHT, Turn.ARRIVE), turns(name))
+    }
+
+    @Test
     fun arrowsKeepAwayFromCurvesAndFromRoadsThatTouch() {
         // Metà dell'isolato corre a 5 metri da un'altra strada: la freccia va nell'altra metà.
         val a = OneWayArrows.place(listOf(road(0.0 to 0.0, 200.0 to 0.0, oneway = 1), road(-50.0 to 5.0, 120.0 to 5.0)))

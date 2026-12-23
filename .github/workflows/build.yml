@@ -4,6 +4,11 @@ on:
   push:
   workflow_dispatch:
 
+# Se arriva un commit nuovo sullo stesso ramo, la compilazione del vecchio non serve più.
+concurrency:
+  group: compila-${{ github.ref }}
+  cancel-in-progress: true
+
 # Qui si prova e si compila soltanto: la chiave di firma e l'app da installare non stanno in questo repository.
 permissions:
   contents: read

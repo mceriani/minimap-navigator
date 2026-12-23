@@ -989,7 +989,7 @@ class HudView(context: Context) : View(context) {
     }
 
     companion object {
-        /** Con le barre, dalla prova scelta da Marco: unità più piccole e minuti più grandi. */
+        /** Con le barre, dalla prova scelta: unità più piccole e minuti più grandi. */
         private const val BARS_UNIT = 22f
         private const val BARS_MINUTES = 27f
         private const val BARS_DROP = 29.4f

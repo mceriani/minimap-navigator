@@ -62,6 +62,9 @@ object MapStyle {
     const val CRUMB_SOURCE = "briciole"
     const val RAIL_SOURCE = "sponde"
     const val ISLAND_SOURCE = "isole"
+    const val SHADOW_SOURCE = "ombre"
+    /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
+    const val PASSAGE_SOURCE = "passaggi"
     const val FUEL_SOURCE = "benzinai"
     /** Tutti i pezzi di strada di una stessa grandezza, per sapere se le strade ci sono e di che tipo è quella sotto l'auto. */
     val ROAD_LAYERS = arrayOf("veloce", "principale", "principale-doppia", "via")
@@ -151,18 +154,14 @@ object MapStyle {
             val heights = Option.HEIGHTS in options
             val color = heightColors(s, if (heights) HEIGHT_STEPS else SOFT_STEPS)
             val fade = byZoom(13.9 to 0, 14.1 to 1)
-            if (heights) for ((i, shadow) in SHADOWS.withIndex()) {
-                val (from, metres) = shadow
-                val until = SHADOWS.getOrNull(i + 1)?.let { arrayOf(ex("<", BUILDING_HEIGHT, it.first)) } ?: emptyArray()
-                val shift = listOf(14, 16, 18, 20).flatMap { z ->
-                    val dp = metres / Geo.metersPerDp(z.toDouble(), 45.0)
-                    listOf(z, ex("literal", ex(dp * 0.6, dp * 0.8)))
-                }
-                put("ombre-$from", "fill", SOURCE, obj("fill-color" to hex(blend(s.ground, 0, 0.5f)), "fill-opacity" to 0.8, "fill-antialias" to false,
-                    "fill-translate" to ex("interpolate", ex("exponential", 2), ex("zoom"), *shift.toTypedArray()), "fill-translate-anchor" to "viewport"),
-                    filter = ex("all", ex(">=", BUILDING_HEIGHT, from), *until), minzoom = 14.0, sourceLayer = "building")
+            val body = byZoom(14 to 0.5, 16 to 3, 18 to 9)
+            if (heights) {
+                // Le ombre le calcola l'app (vedi Building.shadow). Tinta piena: dove due si sovrappongono non si deve vedere.
+                val shade = hex(blend(s.ground, 0, 0.42f))
+                put("ombre-corpo", "line", SHADOW_SOURCE, obj("line-color" to shade, "line-opacity" to fade, "line-width" to body), obj("line-join" to "miter"), minzoom = 14.0)
+                put("ombre", "fill", SHADOW_SOURCE, obj("fill-color" to shade, "fill-opacity" to fade), minzoom = 14.0)
             }
-            put("palazzi-corpo", "line", SOURCE, obj("line-color" to color, "line-opacity" to fade, "line-width" to byZoom(14 to 0.5, 16 to 3, 18 to 9)),
+            put("palazzi-corpo", "line", SOURCE, obj("line-color" to color, "line-opacity" to fade, "line-width" to body),
                 obj("line-join" to "miter"), minzoom = 14.0, sourceLayer = "building")
             put("palazzi", "fill", SOURCE, obj("fill-color" to color, "fill-opacity" to fade), minzoom = 14.0, sourceLayer = "building")
         }
@@ -200,18 +199,19 @@ object MapStyle {
             put("gallerie", "line", SOURCE, obj("line-color" to ofGroup { hex(blend(s.ground, it.color, 0.35f)) }, "line-width" to widths(groups)), caps, tunnels,
                 sourceLayer = "transportation")
         }
+        // Stradine e accessi privati. Dove passano a lungo sotto una casa o una strada sono sbiaditi come le gallerie, ma senza bordo.
+        val service = if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads()
+        if (bridges) put("gallerie-servizio", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.service, 0.35f)), "line-width" to width(RoadWidths.SERVICE)),
+            ROUND, ex("all", service, IN_TUNNEL), 14.0, "transportation")
         // Le sterrate stanno sotto a tutte le strade asfaltate: sottili, tratteggiate e senza bordo.
         if (Option.TRACKS in options) {
             put("sterrate", "line", SOURCE, obj("line-color" to hex(s.track), "line-width" to byZoom(12 to 0.8, 15 to 1.6, 17 to 2.6),
                 "line-dasharray" to ex(3, 2)), filter = inClass(listOf("track")), minzoom = 13.0, sourceLayer = "transportation")
         }
-        // Stradine e accessi privati. Le loro "gallerie" sono passaggi sotto le case: come nelle immagini approvate non si disegnano.
-        val service = ex("all", if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads(), ex("!=", get("brunnel"), "tunnel"))
-        put("servizio-bordo", "line", SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to width(RoadWidths.SERVICE) { RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE }),
-            ROUND, service, 14.0, "transportation")
-        put("briciole-servizio", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, hex(s.service)), "fill-antialias" to false),
-            filter = ex("==", get("tipo"), RoadWidths.SERVICE), minzoom = 14.0)
-        put("servizio", "line", SOURCE, obj("line-color" to hex(s.service), "line-width" to width(RoadWidths.SERVICE)), ROUND, service, 14.0, "transportation")
+        val openService = ex("all", service, ex("!", IN_TUNNEL))
+        val serviceRim = obj("line-color" to hex(s.roadOutline), "line-width" to width(RoadWidths.SERVICE) { RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE })
+        put("servizio-bordo", "line", SOURCE, serviceRim, ROUND, openService, 14.0, "transportation")
+        put("passaggi-bordo", "line", PASSAGE_SOURCE, serviceRim, ROUND, minzoom = 14.0)
 
         // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano al posto del bordo ci sono tre
         // gradini di tinta piena, dal colore della strada al buio: una sfumatura trasparente lascerebbe macchie nelle curve strette.
@@ -233,6 +233,12 @@ object MapStyle {
                 "line-width" to byZoom(*listOf(12.0, 14.0, 14.4, 15.0, 15.5, 16.0, 16.25, 17.0, 18.0).map { it to RoadWidths.edge(it) * rim.wide }.toTypedArray())),
                 obj("line-join" to "round"))
         }
+        // Le stradine sopra i bordi delle strade più grandi e sotto le strade: dove sboccano il bordo si apre, come tra tutte le altre.
+        put("briciole-servizio", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, hex(s.service)), "fill-antialias" to false),
+            filter = ex("==", get("tipo"), RoadWidths.SERVICE), minzoom = 14.0)
+        val servicePaint = obj("line-color" to hex(s.service), "line-width" to width(RoadWidths.SERVICE))
+        put("servizio", "line", SOURCE, servicePaint, ROUND, openService, 14.0, "transportation")
+        put("passaggi", "line", PASSAGE_SOURCE, servicePaint, ROUND, minzoom = 14.0)
         put("briciole", "fill", CRUMB_SOURCE, obj("fill-color" to byTint(s.roadOutline, bySize { it.color }), "fill-antialias" to false),
             filter = ex(">=", get("tipo"), RoadWidths.STREET), minzoom = 14.0)
         for (g in groups) {
@@ -252,12 +258,15 @@ object MapStyle {
         // La strada che si percorre ha il colore suo ma la larghezza di una principale, e sta sopra le altre.
         put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden)
         // Il centro delle rotonde piccole, che le strade larghe coprirebbero. Sopra il bagliore del percorso, che ne taglierebbe un pezzo. Con
-        // "Percorso in risalto" invece sotto il velo, come il resto della mappa.
-        fun islands() {
-            put("isole", "fill", ISLAND_SOURCE, obj("fill-color" to if (green) ex("case", get("verde"), hex(s.park), hex(band)) else hex(band)), minzoom = 14.0)
-            put("isole-bordo", "line", ISLAND_SOURCE, obj(
-                "line-color" to hex(if (s.glow > 0) blend(s.roadOutline, s.main, 0.36f * s.glow / GLOW_FULL) else s.roadOutline),
-                "line-width" to byZoom(*listOf(12.0, 14.0, 15.0, 15.5, 16.0, 16.25, 17.0, 18.0).map { it to RoadWidths.edge(it) * 0.35 }.toTypedArray())),
+        // "Percorso in risalto" sta sotto il velo come il resto della mappa, e sopra la strada percorsa torna già scurito.
+        fun islands(dim: Boolean = false) {
+            val id = if (dim) DIM_ISLANDS else "isole"
+            fun tint(c: Int) = hex(if (dim) blend(c, VEIL_COLOR, veil(s)) else c)
+            put(id, "fill", ISLAND_SOURCE, obj("fill-color" to if (green) ex("case", get("verde"), tint(s.park), tint(band)) else tint(band)).apply { if (dim) put("fill-opacity", 0) },
+                minzoom = 14.0)
+            put("$id-bordo", "line", ISLAND_SOURCE, obj(
+                "line-color" to tint(if (s.glow > 0) blend(s.roadOutline, s.main, 0.36f * s.glow / GLOW_FULL) else s.roadOutline),
+                "line-width" to byZoom(*listOf(12.0, 14.0, 15.0, 15.5, 16.0, 16.25, 17.0, 18.0).map { it to RoadWidths.edge(it) * 0.35 }.toTypedArray())).apply { if (dim) put("line-opacity", 0) },
                 obj("line-join" to "round"), minzoom = 14.0)
         }
         if (Option.FOCUS in options) islands()
@@ -279,7 +288,11 @@ object MapStyle {
 
         // "Percorso in risalto": un velo scuro su tutto quello che è già disegnato, subito sotto il percorso. Qui è trasparente:
         // lo scurisce l'app solo quando c'è un percorso da seguire (vedi MainActivity.pushFocus).
-        if (Option.FOCUS in options) put(VEIL_LAYER, "background", null, obj("background-color" to hex(VEIL_COLOR), "background-opacity" to 0))
+        // La strada sotto il percorso resta del suo colore: ridisegnata sopra il velo.
+        if (Option.FOCUS in options) {
+            put(VEIL_LAYER, "background", null, obj("background-color" to hex(VEIL_COLOR), "background-opacity" to 0))
+            put("strada-risalto", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden, ex("!", ex("has", "k")))
+        }
 
         // Il percorso sta dentro la strada. Attorno un bagliore che non ne esce: gradini di tinta piena, dal colore della strada al suo.
         // "tipo" qui ha i decimali: dove il viaggio cambia grandezza di strada la tinta passa piano.
@@ -290,7 +303,7 @@ object MapStyle {
                     RoadWidths.MAIN, hex(blend(s.main, s.route, tint)), RoadWidths.FAST, hex(blend(s.highway, s.route, tint))),
                 "line-width" to byZoom(RoadWidths.route.times(wide))), ridden)
         }
-        if (Option.FOCUS !in options) islands()
+        islands(dim = Option.FOCUS in options)
         put("percorso", "line", ROUTE_SOURCE, obj("line-color" to hex(s.route), "line-width" to byZoom(RoadWidths.route)), ROUND)
 
         // Linea invisibile con i nomi delle vie: serve solo per sapere su che via sono.
@@ -336,7 +349,7 @@ object MapStyle {
 
         val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
         for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
-            RIDDEN_SOURCE, JOINT_SOURCE, CRUMB_SOURCE, ISLAND_SOURCE, RAIL_SOURCE)) {
+            RIDDEN_SOURCE, JOINT_SOURCE, CRUMB_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, PASSAGE_SOURCE)) {
             val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
             // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
             when (id) {
@@ -454,6 +467,7 @@ object MapStyle {
     private const val COARSE_DP = 34
 
     const val VEIL_LAYER = "velo"
+    const val DIM_ISLANDS = "isole-risalto"
     const val VEIL_COLOR = 0xFF05070A.toInt()
 
     /** Quanto è scuro il velo di "Percorso in risalto": un po' di più negli stili chiari, dove si nota meno. */
@@ -495,12 +509,6 @@ object MapStyle {
     private fun heightColors(s: RadarStyle, steps: List<Pair<Int, (RadarStyle) -> Int>>): JSONArray =
         ex("case", ex("==", BUILDING_HEIGHT, UNKNOWN_HEIGHT), hex(s.building),
             ex("interpolate", ex("linear"), BUILDING_HEIGHT, *steps.flatMap { (m, color) -> listOf(m, hex(color(s))) }.toTypedArray()))
-
-    /**
-     * Ombra dei palazzi: la stessa sagoma, più scura del terreno e spostata. Più il palazzo è alto più è lunga; una corta ce l'hanno tutti,
-     * altrimenti nei paesi, dove le case sono basse, l'opzione non cambierebbe niente. Da quanti metri di altezza, e quanto è lunga.
-     */
-    private val SHADOWS = listOf(0 to 5.0, 9 to 8.0, 20 to 12.0, 45 to 18.0)
 
     /** Le frecce contrastano con la strada: scure sulle strade chiare, chiare su quelle scure. Mai bianche: il bianco è dell'auto. */
     fun arrowColor(s: RadarStyle, road: Int): Int {

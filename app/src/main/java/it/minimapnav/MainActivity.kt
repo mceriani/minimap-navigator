@@ -40,6 +40,8 @@ import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.expressions.Expression
@@ -539,6 +541,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var pictureTiles = emptySet<TileId>()
     private var pictureTrip: ShownTrip? = null
     private var pictureMinor = true
+    private var pictureHeights = false
     private var pictureAt = 0L
     private val pictureWork = Executors.newSingleThreadExecutor()
     private var pictureNs = 0L
@@ -557,13 +560,16 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val tiles = nearTiles.get(Geo.tilesAround(view.middle, view.reachM))
         val trip = ride?.current()
         val minor = MapStyle.Option.MINOR_ROADS in options
-        if (tiles.isEmpty() || !pictureOld && tiles.keys == pictureTiles && trip === pictureTrip && minor == pictureMinor && picture?.made?.covers(view) == true) return
+        val heights = MapStyle.Option.HEIGHTS in options
+        if (tiles.isEmpty() || !pictureOld && tiles.keys == pictureTiles && trip === pictureTrip && minor == pictureMinor && heights == pictureHeights && picture?.made?.covers(view) == true) return
         pictureBusy = true
         pictureOld = false
         pictureAt = now
         pictureTiles = tiles.keys
         pictureTrip = trip
         pictureMinor = minor
+        pictureHeights = heights
+        val before = picture?.made
         val done = ride?.done ?: 0.0
         val lights = lightIcons.map { it.at to it.onRoute }
         val picked = parkingsPicked
@@ -572,7 +578,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             // Senza questo disegno la mappa funziona lo stesso: un errore qui non deve chiudere l'app.
             val features = try {
                 PictureFeatures(RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
-                    tiles.values.flatMap { it.fuels }.distinct(), lights))
+                    tiles.values.flatMap { it.fuels }.distinct(), lights, heights, before))
             } catch (e: Exception) {
                 Log.e(TAG, "disegno strade saltato", e)
                 null
@@ -593,7 +599,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Il disegno già nella forma che vuole la mappa: si prepara insieme al calcolo, perché anche questo prende tempo. */
     private class PictureFeatures(val made: RoadPicture) {
         private fun line(p: List<LL>) = LineString.fromLngLats(p.map { Point.fromLngLat(it.lon, it.lat) })
-        private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(Polygon.fromLngLats(listOf((s.points + s.points[0]).map { Point.fromLngLat(it.lon, it.lat) })))
+        private fun ring(p: List<LL>) = Polygon.fromLngLats(listOf((p + p[0]).map { Point.fromLngLat(it.lon, it.lat) }))
+        private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(ring(s.points))
         private fun points(p: List<LL>) = FeatureCollection.fromFeatures(p.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
 
         /** Per ogni sorgente dello stile, cosa metterci. */
@@ -607,6 +614,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 area(c).apply { addNumberProperty("tipo", c.size); addNumberProperty("tinta", c.tint) }
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
+            MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
+            MapStyle.SHADOW_SOURCE to FeatureCollection.fromFeatures(made.shadows.map { Feature.fromGeometry(ring(it)) }),
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
     }
@@ -704,6 +713,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         focusOn = on
         val veil = if (on) MapStyle.veil(hud.style) else 0f
         st.getLayerAs<BackgroundLayer>(MapStyle.VEIL_LAYER)?.setProperties(PropertyFactory.backgroundOpacity(veil))
+        st.getLayerAs<FillLayer>(MapStyle.DIM_ISLANDS)?.setProperties(PropertyFactory.fillOpacity(if (on) 1f else 0f))
+        st.getLayerAs<LineLayer>(MapStyle.DIM_ISLANDS + "-bordo")?.setProperties(PropertyFactory.lineOpacity(if (on) 1f else 0f))
         for (id in listOf("poi-fuel", "poi-parking", "cartelli", "scritte-vie")) {
             st.getLayerAs<SymbolLayer>(id)?.setProperties(
                 PropertyFactory.iconOpacity(if (on) MapStyle.FOCUS_ICONS else 1f),

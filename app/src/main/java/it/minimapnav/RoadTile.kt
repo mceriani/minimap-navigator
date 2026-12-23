@@ -27,12 +27,45 @@ class Green(private val rings: List<List<LL>>) {
     }
 }
 
+/** Un palazzo: i suoi contorni, cortili compresi, e quanto è alto. */
+class Building(val rings: List<List<LL>>, val heightM: Double) {
+    /**
+     * L'ombra, dei soli contorni [near]: la striscia tra ogni muro in ombra e lo stesso muro spostato di [east] e [north] gradi. Così
+     * segue tutto il profilo e agli angoli resta attaccata, mentre la sagoma intera spostata sembrerebbe una tettoia sospesa.
+     */
+    fun shadow(east: Double, north: Double, kx: Double, near: (LL) -> Boolean = { true }): List<List<LL>> {
+        val out = ArrayList<List<LL>>()
+        for (ring in rings) {
+            val r = if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring
+            if (r.size < 3 || !near(r[0])) continue
+            // Nel formato delle mappe i contorni girano in senso orario e i cortili al contrario: il fuori è sempre a sinistra.
+            val dark = r.indices.map { i ->
+                val a = r[i]
+                val b = r[(i + 1) % r.size]
+                (b.lon - a.lon) * kx * north - (b.lat - a.lat) * east * kx > 0
+            }
+            val first = dark.indices.firstOrNull { dark[it] && !dark[(it + r.size - 1) % r.size] } ?: continue
+            var i = 0
+            while (i < r.size) {
+                if (!dark[(first + i) % r.size]) { i++; continue }
+                val wall = arrayListOf(r[(first + i) % r.size])
+                while (i < r.size && dark[(first + i) % r.size]) wall.add(r[(first + ++i) % r.size])
+                out.add(wall + wall.asReversed().map { LL(it.lat + north, it.lon + east) })
+            }
+        }
+        return out
+    }
+}
+
 /**
  * Quello che l'app legge per conto suo in un riquadro di zoom 14. Per percorso, indicazioni e frecce: strade, nomi delle vie e parcheggi.
  * Per disegnare: tutte le strade con la loro grandezza ([drawn]), i distributori e i prati.
  */
 class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: List<Parking>, val drawn: List<DrawnRoad> = emptyList(),
-               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList()) {
+               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
+    /** Sono tanti e servono solo con "Altezza dei palazzi": si leggono la prima volta che qualcuno li chiede. */
+    val buildings: List<Building> by lazy(readBuildings)
+
     companion object {
         val EMPTY = RoadTile(emptyList(), emptyList(), emptyList())
         private const val POINT = 1
@@ -82,7 +115,21 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                     }
                 }
             }
-            return RoadTile(roads, names, parkings, drawn, fuels, greens)
+            return RoadTile(roads, names, parkings, drawn, fuels, greens) { buildings(data, x, y) }
+        }
+
+        private fun buildings(data: ByteArray, x: Int, y: Int): List<Building> {
+            val bytes = unzip(data)
+            val out = ArrayList<Building>()
+            val tile = Reader(bytes, 0, bytes.size)
+            while (tile.next()) {
+                if (tile.field != 3) { tile.skip(); continue }
+                val layer = Layer(tile.message(), x, y)
+                if (layer.name == "building") layer.each(AREA) { tags, rings ->
+                    out.add(Building(rings(), (tags["render_height"] as? Number)?.toDouble() ?: MapStyle.UNKNOWN_HEIGHT.toDouble()))
+                }
+            }
+            return out
         }
 
         /** [data] senza la compressione gzip, se ce l'ha. */

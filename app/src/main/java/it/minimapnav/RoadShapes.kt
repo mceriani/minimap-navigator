@@ -25,7 +25,9 @@ class RoadShapes(lat: Double) {
     /** Un poligono o una linea da mandare alla mappa. */
     class Shape(val points: List<LL>, val size: Int, val tint: Double = 0.0, val wide: Double = 0.0, val green: Boolean = false)
 
-    class Shapes(val rings: List<Shape>, val islands: List<Shape>, val joints: List<Shape>, val crumbs: List<Shape>, val rails: List<List<LL>>)
+    class Shapes(val rings: List<Shape>, val islands: List<Shape>, val joints: List<Shape>, val crumbs: List<Shape>, val rails: List<List<LL>>,
+                 /** I passaggi corti sotto le case. */
+                 val passages: List<List<LL>>)
 
     /** Un pezzo di strada percorsa, tutto della stessa grandezza. */
     class Ridden(val points: List<LL>, val size: Int)
@@ -62,7 +64,7 @@ class RoadShapes(lat: Double) {
         val mpd = Geo.metersPerDp(zoom, center.lat)
         finest = mpd * 0.7
         val lines = ArrayList<Line>()
-        val passages = ArrayList<Shape>()
+        val passages = ArrayList<List<LL>>()
         for (r in roads) {
             if (r.size == RoadWidths.SERVICE && !seen(r)) continue
             val pts = r.points.map(::toXY)
@@ -74,16 +76,9 @@ class RoadShapes(lat: Double) {
                 else -> 1.0
             }
             val half = RoadWidths.of(r.size).at(zoom) * factor * mpd / 2
-            // Un passaggio sotto le case lungo quanto è larga la stradina, o poco più, non si capisce che è un passaggio: resterebbero due
-            // punte tonde in mezzo a un parcheggio. Si chiude con due rettangoli, il bordo e sopra la stradina.
-            val short = r.tunnel && r.size == RoadWidths.SERVICE && (1 until pts.size).sumOf { dist(pts[it - 1], pts[it]) } < half * 3
-            if (short && dist(pts.first(), pts.last()) > 0.1) {
-                val a = pts.first(); val b = pts.last(); val d = toward(a, b)
-                fun closed(wide: Double, tint: Double) = Shape(listOf(a to 1, b to 1, b to -1, a to -1).map { (p, side) ->
-                    toLL(P(p.x - d.y * wide * side, p.y + d.x * wide * side)) }, RoadWidths.SERVICE, tint)
-                passages.add(closed(half + RoadWidths.edge(zoom) * RoadWidths.SERVICE_EDGE / 2 * mpd, 0.0))
-                passages.add(closed(half, 1.0))
-            }
+            // Un passaggio corto sotto le case si disegna come il resto della stradina, se no resterebbe spezzata in due.
+            val short = r.tunnel && r.size == RoadWidths.SERVICE && pts.zipWithNext { a, b -> dist(a, b) }.sum() < PASSAGE_MAX_M && !under(pts, roads)
+            if (short) passages.add(r.points)
             lines.add(Line(pts, r.size, half, r.half, r.tunnel && !short, bridge = r.bridge))
         }
         val riddenHalf = RoadWidths.ridden.at(zoom) * mpd / 2
@@ -93,7 +88,17 @@ class RoadShapes(lat: Double) {
         val drawn = open.filter { it.size >= RoadWidths.STREET }
         val (rings, islands, circles) = rings(drawn, greens, zoom, mpd, track)
         val joints = joints(drawn, ours, zoom, mpd, circles, track)
-        return Shapes(rings, islands, joints, passages + crumbs(open + ours, c, zoom, mpd, crumbsM), rails(drawn, ours, joints, zoom, mpd))
+        return Shapes(rings, islands, joints, crumbs(open + ours, c, zoom, mpd, crumbsM), rails(drawn, ours, joints, zoom, mpd), passages)
+    }
+
+    /** true se la stradina [p] passa sotto una strada: quella è una galleria vera, e resta sbiadita. */
+    private fun under(p: List<P>, roads: List<DrawnRoad>): Boolean = roads.any { r ->
+        r.size >= RoadWidths.STREET && !r.tunnel && r.points.map(::toXY).zipWithNext().any { (a, b) ->
+            p.zipWithNext().any { (c, d) ->
+                fun side(o: P, u: P, v: P) = (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x)
+                side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+            }
+        }
     }
 
     // --- Ponti ---
@@ -741,12 +746,15 @@ class RoadShapes(lat: Double) {
 
     /**
      * Sposta di lato le icone che cadono su una strada, quel tanto che basta per lasciarla libera. [lights] = i semafori disegnati, e se
-     * sono quelli grandi del percorso.
+     * sono quelli grandi del percorso. [before]: dov'erano nel disegno di prima; chi lì sta ancora bene non si muove.
      */
-    fun offTheRoad(icons: List<LL>, roads: List<DrawnRoad>, ridden: List<Ridden>, lights: List<Pair<LL, Boolean>>, zoom: Double, lat: Double): List<LL> {
+    fun offTheRoad(icons: List<LL>, roads: List<DrawnRoad>, ridden: List<Ridden>, lights: List<Pair<LL, Boolean>>, zooms: List<Double>, lat: Double,
+                   before: Map<LL, LL> = emptyMap()): List<LL> {
         if (icons.isEmpty()) return icons
-        val mpd = Geo.metersPerDp(zoom, lat)
-        val at = icons.map(::toXY)
+        /** Una misura in dp, in metri: la più grande tra quelle che ha a questi ingrandimenti. */
+        fun metres(dp: (Double) -> Double) = zooms.maxOf { dp(it) * Geo.metersPerDp(it, lat) }
+        val far = zooms.minOf { Geo.metersPerDp(it, lat) } * ICON_FAR_DP
+        val at = icons.map { i -> toXY(before[i]?.takeIf { dist(toXY(it), toXY(i)) < far } ?: i) }
         fun near(p: List<P>) = at.any { i -> p.minOf { it.x } < i.x + 90 && p.maxOf { it.x } > i.x - 90 && p.minOf { it.y } < i.y + 90 && p.maxOf { it.y } > i.y - 90 }
         val segs = ArrayList<Seg>()
         fun add(points: List<LL>, size: Int, half: Double) {
@@ -754,9 +762,10 @@ class RoadShapes(lat: Double) {
             if (near(p)) p.zipWithNext { a, b -> segs.add(Seg(a, b, size, half)) }
         }
         for (r in roads) if (r.size >= RoadWidths.STREET && !r.tunnel)
-            add(r.points, r.size, RoadWidths.of(r.size).at(zoom) * (if (r.size > RoadWidths.STREET && r.half) RoadWidths.half(zoom) else 1.0) / 2 * mpd)
-        for (r in ridden) add(r.points, r.size, (RoadWidths.ridden.at(zoom) / 2 + 5) * mpd)
-        val posts = lights.map { (p, big) -> toXY(p) to (if (big) 31 else 24) * mpd }
+            add(r.points, r.size, metres { z -> RoadWidths.of(r.size).at(z) * (if (r.size > RoadWidths.STREET && r.half) RoadWidths.half(z) else 1.0) / 2 + ICON_ROOM_DP })
+        for (r in ridden) add(r.points, r.size, metres { RoadWidths.ridden.at(it) / 2 + 5 + ICON_ROOM_DP })
+        val slack = metres { ICON_SLACK_DP }
+        val posts = lights.map { (p, big) -> toXY(p) to metres { if (big) 31.0 else 24.0 } }
         return at.zip(icons).map { (start, icon) ->
             var p = start
             repeat(4) {
@@ -770,19 +779,24 @@ class RoadShapes(lat: Double) {
                     if (min(s.a.x, s.b.x) > p.x + 90 || max(s.a.x, s.b.x) < p.x - 90 || min(s.a.y, s.b.y) > p.y + 90 || max(s.a.y, s.b.y) < p.y - 90) continue
                     val ex = s.b.x - s.a.x; val ey = s.b.y - s.a.y
                     val len2 = (ex * ex + ey * ey).let { if (it == 0.0) 1.0 else it }
-                    check(mix(s.a, s.b, (((p.x - s.a.x) * ex + (p.y - s.a.y) * ey) / len2).coerceIn(0.0, 1.0)), s.half + ICON_ROOM_DP * mpd)
+                    check(mix(s.a, s.b, (((p.x - s.a.x) * ex + (p.y - s.a.y) * ey) / len2).coerceIn(0.0, 1.0)), s.half)
                 }
                 for ((q, room) in posts) check(q, room)
-                if (most < 0.3) return@map toLL(p)
+                if (most < 0.3 || it == 0 && most < slack && icon in before) return@map toLL(p)
                 p = P(p.x + push.x * (most + 0.2), p.y + push.y * (most + 0.2))
             }
             // Troppe strade attorno: resta dov'era.
-            icon
+            toLL(start)
         }
     }
 
     private companion object {
+        /** Quanto può stare lontana un'icona dal suo posto vero prima di rimettercela, e di quanto può sfiorare la strada senza spostarsi. */
+        const val ICON_FAR_DP = 45.0
+        const val ICON_SLACK_DP = 2.0
         const val KY = 111_320.0
+        /** Un passaggio più lungo di così è una galleria. */
+        const val PASSAGE_MAX_M = 40.0
         const val CELL_M = 0.5
         /** Di quante celle si allarga un puntino, per non lasciare fili tra lui e la strada. */
         const val GROW = 4

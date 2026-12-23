@@ -82,7 +82,7 @@ class MapTest {
             // Il velo di "Percorso in risalto" copre strade, palazzi e frecce ma non il percorso, e parte trasparente.
             assertEquals(MapStyle.Option.FOCUS in opts, ids.contains(MapStyle.VEIL_LAYER))
             if (MapStyle.Option.FOCUS in opts) {
-                assertEquals(ids.indexOf("percorso-alone-1"), ids.indexOf(MapStyle.VEIL_LAYER) + 1)
+                assertEquals(ids.indexOf("percorso-alone-1"), ids.indexOf(MapStyle.VEIL_LAYER) + 2)
                 assertEquals(0, layer(MapStyle.VEIL_LAYER).getJSONObject("paint").getInt("background-opacity"))
             }
             assertEquals(MapStyle.Option.ONEWAY in opts, ids.contains("sensi-unici"))
@@ -229,7 +229,7 @@ class MapTest {
     @Test
     fun iconsMoveOffTheWideRoads() {
         val road = listOf(street(at(-100.0, 0.0), at(100.0, 0.0), size = RoadWidths.MAIN))
-        val moved = RoadShapes(45.5).offTheRoad(listOf(at(0.0, 2.0), at(0.0, 80.0)), road, emptyList(), emptyList(), 16.0, 45.5)
+        val moved = RoadShapes(45.5).offTheRoad(listOf(at(0.0, 2.0), at(0.0, 80.0)), road, emptyList(), emptyList(), listOf(16.0), 45.5)
         val clear = (RoadWidths.main.at(16.0) / 2 + 12) * Geo.metersPerDp(16.0, 45.5)
         assertTrue("${meters(moved[0], at(0.0, 0.0))} m", meters(moved[0], at(0.0, 0.0)) >= clear)
         assertEquals(0.0, meters(moved[1], at(0.0, 80.0)), 0.1)
@@ -781,16 +781,55 @@ class MapTest {
 
     /** Un passaggio sotto le case più corto della larghezza di una stradina si chiude, uno lungo resta un'interruzione. */
     @Test
-    fun shortPassagesAreClosed() {
+    fun shortPassagesUnderHousesAreDrawnAsRoads() {
         fun lane(from: Double, to: Double, tunnel: Boolean = false) = DrawnRoad(listOf(at(from, 0.0), at(to, 0.0)), RoadWidths.SERVICE, half = false, ramp = false, tunnel = tunnel, private = false)
-        fun closed(m: Double) = RoadShapes(45.5).build(listOf(lane(-40.0, 0.0), lane(0.0, m, tunnel = true), lane(m, 60.0)), emptyList(), at(0.0, 0.0), 16.5, 200.0, 100.0,
-            emptyList(), emptyList()).crumbs.filter { it.size == RoadWidths.SERVICE && it.tint == 1.0 && it.points.size == 4 }
-        assertEquals(1, closed(4.0).size)
-        assertEquals(1, closed(7.0).size)
-        assertEquals(0, closed(20.0).size)
+        fun passages(m: Double, vararg more: DrawnRoad) = RoadShapes(45.5).build(listOf(lane(-40.0, 0.0), lane(0.0, m, tunnel = true), lane(m, m + 60.0), *more), emptyList(),
+            at(0.0, 0.0), 16.5, 200.0, 100.0, emptyList(), emptyList()) { true }.passages.size
+        assertEquals(1, passages(12.0))
+        assertEquals(0, passages(80.0))
+        // Sotto una strada è una galleria, anche se è corta.
+        assertEquals(0, passages(12.0, street(at(6.0, -50.0), at(6.0, 50.0))))
     }
 
-    /** Una freccia che sfiora una scritta si spegne una volta e torna solo dopo due secondi lontano: non lampeggia. */
+    @Test
+    fun smallRoadsJoinTheBigOnes() {
+        for (s in RadarStyle.ALL) {
+            val layers = JSONObject(MapStyle.build(s, MapStyle.Detail.MED, MapStyle.Option.DEFAULT)).getJSONArray("layers").let { l -> (0 until l.length()).map { l.getJSONObject(it).getString("id") } }
+            fun at(id: String) = layers.indexOf(id).also { assertTrue("$id in ${s.name}", it >= 0) }
+            // Le strade si disegnano sopra tutti i bordi: un bordo disegnato dopo la stradina la staccherebbe dalla via dove sbocca.
+            for (small in listOf("servizio", "passaggi", "briciole-servizio")) {
+                assertTrue("$small in ${s.name}", at(small) < at("via"))
+                for (rim in layers.filter { Regex("(via|principale|veloce|strada|raccordi)-(bordo|alone|orlo)(-doppia)?").matches(it) })
+                    assertTrue("$rim sopra $small in ${s.name}", at(rim) < at(small))
+            }
+        }
+    }
+
+    @Test
+    fun shadowsReachTheCornersOfTheHouse() {
+        // Una casa quadrata in senso orario, con l'ombra verso sud est: due strisce unite, sui muri a est e a sud.
+        val house = Building(listOf(listOf(at(0.0, 0.0), at(0.0, 10.0), at(10.0, 10.0), at(10.0, 0.0), at(0.0, 0.0))), 9.0)
+        val kx = cos(Math.toRadians(45.5))
+        val shadow = house.shadow(3.0 / 111_320 / kx, -4.0 / 111_320, kx)
+        assertEquals(1, shadow.size)
+        assertEquals(6, shadow[0].size)
+        for (corner in listOf(at(10.0, 10.0), at(10.0, 0.0), at(0.0, 0.0), at(13.0, 6.0), at(13.0, -4.0), at(3.0, -4.0)))
+            assertTrue(shadow[0].any { meters(it, corner) < 0.1 })
+    }
+
+    @Test
+    fun iconsStayPutWhileTheMapZooms() {
+        val roads = listOf(street(at(-100.0, 0.0), at(100.0, 0.0), size = RoadWidths.MAIN))
+        val icon = at(0.0, 2.0)
+        val step = Parkings.step(16.2)
+        val first = RoadShapes(45.5).offTheRoad(listOf(icon), roads, emptyList(), emptyList(), Parkings.range(step), 45.5)[0]
+        // La stessa icona, con un pezzo di mappa in più: resta dov'era anche se adesso sceglierebbe un altro posto.
+        val more = roads + street(at(-60.0, 60.0), at(60.0, 60.0))
+        assertEquals(first, RoadShapes(45.5).offTheRoad(listOf(icon), more, emptyList(), emptyList(), Parkings.range(step), 45.5, mapOf(icon to first))[0])
+        val clear = (RoadWidths.main.at(16.45) / 2 + 12) * Geo.metersPerDp(16.45, 45.5)
+        assertTrue("${meters(first, at(0.0, 0.0))} m", meters(first, at(0.0, 0.0)) >= clear)
+    }
+
     @Test
     fun arrowsDoNotBlinkNearLabels() {
         val a = listOf(LL(45.48, 9.2))

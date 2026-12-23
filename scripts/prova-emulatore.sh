@@ -169,6 +169,14 @@ shot_retry() {
   return 1
 }
 
+# Un viaggio vero al posto delle schermate: l'app deve essere compilata con il motore finto, vedi emulatore.yml.
+if [ -n "${VIAGGIO:-}" ]; then
+  adb shell am start -n $APP/.MainActivity
+  sleep 40
+  python3 scripts/prova-navigazione.py
+  exit $?
+fi
+
 # Primo avvio di riscaldamento, non controllato: la rete dell'emulatore appena acceso è molto lenta.
 adb shell am start -n $APP/.MainActivity
 gps_walk

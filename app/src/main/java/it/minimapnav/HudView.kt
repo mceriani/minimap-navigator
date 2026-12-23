@@ -80,11 +80,23 @@ class HudView(context: Context) : View(context) {
     /** Il bordo della vista tonda (centro e raggio), o null a tutto schermo. */
     fun border(w: Float, h: Float): Triple<Float, Float, Float>? = if (round) circle(w, h) else null
 
+    /** Quello che la vista inclinata disegna sopra la mappa: la freccia girata di [turn] nel suo disco, la "N" e la meta sul bordo. */
+    class Tilt(val turn: Double, val disc: Float, val north: Dot, val goal: Dot?, val goalColor: Int)
+    class Dot(val x: Float, val y: Float, val radius: Float, val seen: Float)
+    var tilted = false
+    var tilt: Tilt? = null
+
+    /** Vista inclinata a tutto schermo: dove possono stare la "N" e la meta. */
+    fun tiltFree() = RectF(20 * dp, freeArea.top, width - 20 * dp, freeArea.bottom + 33 * dp)
+
     /** Dove sta l'auto sullo schermo: la mappa viene centrata su questo punto. */
     fun carPoint(w: Float, h: Float): PointF =
         if (round) {
             val (cx, cy, r) = circle(w, h)
-            PointF(cx, cy + r * 140f / 360f)
+            PointF(cx, cy + r * (if (tilted) 138f else 140f) / 360f)
+        } else if (tilted) {
+            // Più in basso che dall'alto: davanti si vede più lontano.
+            PointF(w / 2f, h * 640f / 915f)
         } else {
             PointF(w / 2f, insetTop + (h - insetTop - insetBottom) * 0.66f)
         }
@@ -152,8 +164,11 @@ class HudView(context: Context) : View(context) {
         if (round) drawRound(canvas, w, h) else drawRect(canvas, w, h)
 
         val car = carPoint(w, h)
-        arrival?.let { drawFlag(canvas, it.x, it.y) }
-        if (hasPosition) {
+        val t = tilt
+        if (t != null) {
+            if (hasPosition) drawTilt(canvas, car, t)
+        } else arrival?.let { drawFlag(canvas, it.x, it.y) }
+        if (hasPosition && t == null) {
             drawCar(canvas, car.x, car.y)
         }
 
@@ -950,6 +965,45 @@ class HudView(context: Context) : View(context) {
         canvas.drawPath(arrow, stroke)
     }
 
+    /** Vista inclinata: la meta, l'auto nel suo disco e la "N". Restano sempre dritti, come nel gioco. */
+    private fun drawTilt(canvas: Canvas, car: PointF, t: Tilt) {
+        t.goal?.takeIf { it.seen > 0 }?.let { g ->
+            fill.color = fade(t.goalColor, g.seen)
+            canvas.drawCircle(g.x, g.y, g.radius, fill)
+            stroke.color = fade(GOAL_EDGE, g.seen)
+            stroke.strokeWidth = g.radius * .16f
+            canvas.drawCircle(g.x, g.y, g.radius, stroke)
+        }
+        val r = t.disc
+        fill.color = Color.argb(247, 46, 47, 50)
+        canvas.drawCircle(car.x, car.y, r, fill)
+        stroke.color = Color.rgb(7, 8, 11)
+        stroke.strokeWidth = r * .12f
+        canvas.drawCircle(car.x, car.y, r, stroke)
+        canvas.save()
+        canvas.rotate(Math.toDegrees(t.turn).toFloat(), car.x, car.y)
+        arrow.reset()
+        arrow.moveTo(car.x, car.y - r * .6f)
+        arrow.lineTo(car.x + r * .5f, car.y + r * .46f)
+        arrow.lineTo(car.x, car.y + r * .2f)
+        arrow.lineTo(car.x - r * .5f, car.y + r * .46f)
+        arrow.close()
+        fill.color = Color.WHITE
+        canvas.drawPath(arrow, fill)
+        canvas.restore()
+        val n = t.north
+        if (n.seen <= 0) return
+        fill.color = fade(Color.rgb(5, 6, 8), n.seen)
+        canvas.drawCircle(n.x, n.y, n.radius, fill)
+        text.textSize = n.radius * 1.18f
+        text.typeface = bold
+        text.color = fade(Color.WHITE, n.seen)
+        canvas.drawText("N", n.x, n.y + n.radius * .42f, text)
+        text.color = Color.WHITE
+    }
+
+    private fun fade(c: Int, seen: Float) = Color.argb((Color.alpha(c) * seen).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+
     private fun pill(canvas: Canvas, px: Float, py: Float, msg: String, sizeDp: Float, maxW: Float = width - 32 * dp) {
         text.textSize = sizeDp * dp
         val shown = fit(msg, maxW - 36 * dp)
@@ -997,6 +1051,8 @@ class HudView(context: Context) : View(context) {
         private const val BAR_AREAS = 10
         /** Lato del quadrato che contiene la bandierina di [drawFlag] a grandezza 1. */
         private const val FLAG_SIDE = 41.6f
+        /** Il bordo del pallino della meta nella vista inclinata. */
+        private val GOAL_EDGE = Color.rgb(143, 31, 76)
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */
         private val CARD = Color.rgb(12, 14, 18)
         val BACKGROUND = Color.parseColor("#0b0d10")

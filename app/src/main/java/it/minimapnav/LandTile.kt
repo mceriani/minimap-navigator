@@ -22,16 +22,20 @@ class LandRoad(val points: List<Coordinate>, val cls: String, val link: Boolean,
 /** Un palazzo visto dall'alto; [heightM] è null se la mappa non dice quanto è alto. */
 class Building(val shape: Geometry, val heightM: Double?)
 
+/** Il nome di una strada grande, scritto dove la si incrocia. */
+class LandName(val name: String, val points: List<Coordinate>)
+
 /**
  * Quello che serve alla vista inclinata in un riquadro di zoom 14: strade, viette, palazzi, verde e acqua. Le coordinate sono in una griglia
  * unica per tutto il mondo, [TileLayer.GRID] punti per riquadro, con la y verso sud.
  */
 class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val buildings: List<Building>, val greens: List<Geometry>,
-               val waters: List<Geometry>) {
+               val waters: List<Geometry>, val names: List<LandName> = emptyList()) {
     companion object {
         val EMPTY = LandTile(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
         val ROADS = setOf("motorway", "trunk", "primary", "secondary", "tertiary", "minor")
         private val WITH_LINKS = ROADS - "minor"
+        private val NAMED = setOf("primary", "secondary", "tertiary")
         private val GREENS = setOf("grass", "wood", "farmland")
         private val NOT_LANES = setOf("parking_aisle", "drive-through", "driveway")
         private val factory = GeometryFactory()
@@ -49,6 +53,7 @@ class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val
             val buildings = ArrayList<Building>()
             val greens = ArrayList<Geometry>()
             val waters = ArrayList<Geometry>()
+            val names = ArrayList<LandName>()
             val x0 = x.toDouble() * TileLayer.GRID
             val y0 = y.toDouble() * TileLayer.GRID
             // I riquadri sporgono un po' oltre il bordo: senza tagliarli lì, i pezzi in comune sarebbero doppi.
@@ -76,6 +81,10 @@ class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val
                             for (l in lines()) if (l.size > 1) lanes.addAll(line(l))
                         }
                     }
+                    "transportation_name" -> layer.eachOnGrid(TileLayer.LINE) { tags, lines ->
+                        val name = tags["name"] as? String
+                        if (!name.isNullOrBlank() && tags["class"] in NAMED) for (l in lines()) if (l.size > 1) for (p in line(l)) names.add(LandName(name, p))
+                    }
                     "building" -> layer.eachOnGrid(TileLayer.AREA) { tags, rings ->
                         val h = number(tags["render_height"])?.takeIf { it != UNKNOWN_HEIGHT }?.let { FLOORS[it]?.times(FLOOR_M) ?: it.toDouble() }
                         for (g in areas(rings())) buildings.add(Building(g, h))
@@ -85,7 +94,7 @@ class LandTile(val roads: List<LandRoad>, val lanes: List<List<Coordinate>>, val
                     "water" -> layer.eachOnGrid(TileLayer.AREA) { _, rings -> waters.addAll(areas(rings())) }
                 }
             }
-            return LandTile(roads, lanes, buildings, greens, waters)
+            return LandTile(roads, lanes, buildings, greens, waters, names)
         }
 
         private fun number(v: Any?) = (v as? Number)?.toInt()

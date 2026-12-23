@@ -14,4 +14,6 @@ PROGRAMMI
   licenza Apache 2.0. OkHttp contiene l'elenco pubblico dei suffissi internet (https://publicsuffix.org), licenza MPL 2.0
 - Le librerie dentro il motore di MapLibre (FreeType, HarfBuzz, Boost, RapidJSON, earcut, protozero e altre), ognuna con la
   sua licenza. Questo programma usa in parte il lavoro di The FreeType Project (https://freetype.org)
-- Qui sotto ci sono i testi completi, come li pubblica MapLibre (in inglese)
+- JTS Topology Suite 1.20.0, che calcola le forme della vista inclinata: © Vivid Solutions, LocationTech e collaboratori,
+  usata con la Eclipse Distribution License 1.0. https://github.com/locationtech/jts
+- Qui sotto ci sono i testi completi, come li pubblicano MapLibre ed Eclipse (in inglese)

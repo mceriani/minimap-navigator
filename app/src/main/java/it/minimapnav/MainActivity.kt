@@ -85,6 +85,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val ARROWS_EVERY_M = 400.0
         /** Quanto attorno all'auto e alla fine del viaggio servono le strade: più della ricerca del percorso, che guarda 600 m avanti. */
         private const val NEAR_M = 1700.0
+        /** Vista inclinata: quanto percorso davanti può servire, e quanto vicino all'auto cercare la strada dove si è. */
+        private const val TILT_SHOWN_M = 2500.0
+        private const val STREET_M = 25.0
     }
 
     private lateinit var mapView: MapView
@@ -117,6 +120,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var lastStreetCheck = 0L
 
     private var demo: DemoDrive? = null
+    /** La vista inclinata, se accesa. Non è ancora nel menu: si accende solo dalle prove (extra "inclinata": 1 notte, 2 giorno). */
+    private var tilt: TiltMap? = null
 
     // Stato per i messaggi in alto: vengono ricalcolati di continuo, così spariscono da soli quando il problema finisce.
     private var permissionDenied = false
@@ -177,6 +182,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (intent.hasExtra("style")) {
             styleIndex = intent.getIntExtra("style", 0).coerceIn(0, RadarStyle.ALL.size - 1)
             hud.style = RadarStyle.ALL[styleIndex]
+        }
+        when (intent.getIntExtra("inclinata", 0)) { 1 -> TiltColors.NIGHT; 2 -> TiltColors.DAY; else -> null }?.let { c ->
+            tilt = TiltMap(c, nearTiles) { r -> runOnUiThread(r) }
+            hud.tilted = true
+            hud.style = c.radar
         }
         hud.version = "v" + BuildConfig.VERSION_NAME + " · " + BuildConfig.GIT_SHA
         // Spazio occupato da barra di stato e tasti di Android: le scritte vanno messe dentro.
@@ -263,6 +273,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     private fun nextStyle() {
+        if (tilt != null) return
         styleIndex = (styleIndex + 1) % RadarStyle.ALL.size
         hud.style = RadarStyle.ALL[styleIndex]
         prefs.edit().putInt("style", styleIndex).apply()
@@ -311,6 +322,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun applyStyle() {
         val m = map ?: return
+        tilt?.let { t -> m.setStyle(t.style(MapStyle.Option.GREEN in options, if (hasFix) lat else 45.5)); return }
         // Dopo il cambio di stile il percorso va ridisegnato nella nuova mappa.
         val builder = Style.Builder().fromJson(MapStyle.build(hud.style, detail, options))
             .withImage(MapStyle.ICON_FUEL, Icons.fuel())
@@ -344,7 +356,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         tilesAsked = now
         val here = LL(lat, lon)
         val end = demo?.current()?.path?.lastOrNull()
-        nearTiles.want(Geo.tilesAround(here, 0.0) + Geo.tilesAround(here, NEAR_M) + end?.let { Geo.tilesAround(it, NEAR_M) }.orEmpty())
+        nearTiles.want((Geo.tilesAround(here, 0.0) + tilt?.wantedTiles.orEmpty() + Geo.tilesAround(here, NEAR_M) + end?.let { Geo.tilesAround(it, NEAR_M) }.orEmpty()).distinct())
     }
 
     /**
@@ -770,6 +782,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         routeSearch.shutdown()
         arrowSearch.shutdown()
         pictureWork.shutdown()
+        tilt?.close()
         if (nearTilesMade.isInitialized()) nearTiles.close()
         super.onDestroy()
         mapView.onDestroy()
@@ -870,14 +883,16 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.speed = speed
         checkRoads()
         wantTiles()
-        updateArrows()
-        drawArrows(dt)
-        drawLights()
-        drawRouteLights(dt)
-        drawParkings()
-        updatePicture()
-        pushNames()
-        pushHudAreas()
+        if (tilt == null) {
+            updateArrows()
+            drawArrows(dt)
+            drawLights()
+            drawRouteLights(dt)
+            drawParkings()
+            updatePicture()
+            pushNames()
+            pushHudAreas()
+        }
         confirmOptions()
         logLayerCounts()
         updateStatus()
@@ -990,6 +1005,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun updateCamera(dt: Double) {
         val m = map ?: return
+        tilt?.let { tiltCamera(it, m, dt); return }
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         if (w == 0f || h == 0f) return
@@ -1023,6 +1039,27 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             hud.streetName = streetAt(m, LL(lat, lon), heading)
         }
     }
+
+    /** La vista inclinata muove la telecamera da sola: sa dov'è la corsia e quanto manca alla svolta. */
+    private fun tiltCamera(t: TiltMap, m: MapLibreMap, dt: Double) {
+        t.place(mapView, hud)
+        val d = demo
+        val trip = d?.current()
+        val done = d?.done ?: 0.0
+        t.frame(m, mapView, hud, TiltMap.Now(lat, lon, heading, speed * 3.6, trip, done, trip?.shownTo(done, TILT_SHOWN_M) ?: 0.0, d?.end(), MapStyle.Option.LIGHTS in options,
+            setOf(hud.streetName, hud.maneuverStreet)), dt)
+        val now = System.currentTimeMillis()
+        if (now - lastStreetCheck > 1000) {
+            lastStreetCheck = now
+            hud.streetName = streetNear(LL(lat, lon), heading)
+        }
+    }
+
+    /** Come [streetAt] ma dai riquadri letti dall'app: la vista inclinata sulla mappa non ha strade né nomi da interrogare. */
+    private fun streetNear(p: LL, dir: Double): String =
+        Guidance.streetAlong(nearTiles.get(Geo.tilesAround(p, STREET_M)).values.flatMap { it.names }.filter { passes(it.points, p) }, p, dir)
+
+    private fun passes(l: List<LL>, p: LL) = l.zipWithNext().any { (a, b) -> DemoRoute.project(p, a, b).second < STREET_M }
 
     /**
      * Controlla ogni 2 secondi se sulla mappa ci sono strade. Se dopo 12 secondi dalla prima posizione
@@ -1076,7 +1113,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (now - lastRoadCheck < 2000) return
         lastRoadCheck = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
-        val n = try {
+        val t = tilt
+        val n = if (t != null) t.readyCells else try {
             m.queryRenderedFeatures(box, *MapStyle.ROAD_LAYERS).size
         } catch (e: Exception) {
             0
@@ -1277,6 +1315,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Velocità massima credibile (m/s) sulla strada sotto l'auto: 50 km/h in città, di più su superstrade e autostrade. */
     private fun speedLimitAt(m: MapLibreMap, p: LL, dir: Double): Double {
+        if (tilt != null) {
+            val roads = nearTiles.get(Geo.tilesAround(p, STREET_M)).values.flatMap { it.roads }.filter { passes(it.points, p) }.map { NamedLine(it.cls, it.points) }
+            return DemoRoute.speedLimitKmh(Guidance.streetAlong(roads, p, dir)) / 3.6
+        }
         val q = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
         val r = 20 * resources.displayMetrics.density
         val lines = ArrayList<NamedLine>()

@@ -75,6 +75,17 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** true se di [tiles] ne è arrivato almeno uno e gli altri sono arrivati o non si riesce ad averli. */
     fun ready(tiles: Collection<TileId>): Boolean = tiles.any { it in loaded } && tiles.all { it in loaded || it in retryAt }
 
+    /** true se il riquadro è arrivato, o se per ora non si riesce ad averlo. */
+    fun settled(t: TileId): Boolean = t in loaded || t in retryAt
+
+    /** Il riquadro [t] com'è arrivato, per chi ci deve leggere altro ([LandTile]); null se non c'è. Legge dal disco: mai dal thread che disegna. */
+    fun raw(t: TileId): ByteArray? {
+        if (t !in loaded) return null
+        val a = address ?: return null
+        val file = (listOf(folder(a)) + others(a)).map { File(it, name(t)) }.firstOrNull { it.exists() } ?: return null
+        return try { file.readBytes() } catch (e: IOException) { null }
+    }
+
     fun close() {
         disk.shutdownNow()
         network.shutdownNow()

@@ -47,6 +47,9 @@ class FlatPlane private constructor(private val cx: Double, private val cy: Doub
     /** Quanti metri sono [n] punti della griglia. */
     fun meters(n: Double) = n * scale
 
+    /** Metà del lato di un quadrato ([CellId]). */
+    val halfM get() = meters(CellId.SIDE / 2)
+
     fun toLL(p: Coordinate): LL = toLL(p.x, p.y)
     fun toLL(x: Double, y: Double): LL {
         val east = (x / scale + cx) / WORLD
@@ -71,18 +74,21 @@ class FlatPlane private constructor(private val cx: Double, private val cy: Doub
     }
 }
 
-/** Un palazzo già semplificato, con la sua altezza vera. */
-class Tower(val shape: Polygon, val heightM: Double)
+/** Un palazzo già semplificato, con la sua altezza vera. [key] lo riconosce anche se il quadrato si rifà. */
+class Tower(val shape: Polygon, val heightM: Double, val key: Pair<Int, Int>)
 
 /** Un ponte: la strada sopra, il piano e il piano con i bordi. Se passa sopra o sotto il percorso lo decide il viaggio. */
-class Bridge(val road: List<Coordinate>, val deck: Geometry, val rim: Geometry)
+class Bridge(val road: List<Coordinate>, val deck: Geometry, val rim: Geometry, val key: Pair<Int, Int>)
 
 /** Una strada del quadrato, larga come si disegna: serve per mettere la linea nella corsia giusta. */
 class BlockRoad(val points: List<Coordinate>, val widthM: Double, val cls: String, val link: Boolean, val oneWay: Boolean, val ring: Boolean, val lanes: Int)
 
+/** Il nome di una strada grande che passa dal quadrato. */
+class BlockName(val name: String, val points: List<Coordinate>)
+
 /** Il disegno di un quadrato, in metri nel piano [plane]. Lo sfondo è la strada: qui c'è tutto quello che strada non è. */
 class Blocks(val cell: CellId, val plane: FlatPlane, val roads: List<BlockRoad>, val blocks: List<Polygon>, val edges: List<LineString>, val greens: List<Polygon>,
-             val waters: List<Polygon>, val lanes: List<Polygon>, val towers: List<Tower>, val bridges: List<Bridge>)
+             val waters: List<Polygon>, val lanes: List<Polygon>, val towers: List<Tower>, val bridges: List<Bridge>, val names: List<BlockName>)
 
 /**
  * Disegna un pezzo di mappa per la vista inclinata, come nella prova I8 approvata: strade larghe, isolati dagli angoli tondi, volumi semplici.
@@ -92,7 +98,7 @@ class Blocks(val cell: CellId, val plane: FlatPlane, val roads: List<BlockRoad>,
  */
 class BlockMaker private constructor(private val cell: CellId, tiles: List<LandTile>) {
     private val plane = FlatPlane.of(cell)
-    private val half = plane.meters(CellId.SIDE / 2)
+    private val half = plane.halfM
     private val square = Envelope(-half, half, -half, half)
     private val wide = Envelope(square).apply { expandBy(MARGIN_M) }
     private val area: Geometry = FlatShapes.factory.toGeometry(wide)
@@ -132,6 +138,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
     private val greens: Geometry
     private val waters: Geometry
     private val survey: Survey
+    private val names: List<BlockName>
 
     init {
         fun flat(l: List<Coordinate>) = l.map { plane.fromGrid.transform(it, Coordinate()) }
@@ -145,6 +152,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         lanes = tiles.flatMap { it.lanes }.map(::flat).filter(::near)
         val around = Envelope(wide)
         buildings = tiles.flatMap { it.buildings }.map { Building(flat(it.shape), it.heightM) }.filter { it.shape.envelopeInternal.intersects(around) }
+        names = tiles.flatMap { it.names }.map { BlockName(it.name, flat(it.points)) }.filter { n -> Envelope().also { e -> n.points.forEach(e::expandToInclude) }.intersects(square) }
         val green = tiles.flatMap { it.greens }.map(::flat)
         greens = FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(FlatShapes.union(green.filter { it.envelopeInternal.intersects(wide) }
             .map { FlatShapes.common(it, area) }), 4.0), -7.0), 3.0)
@@ -453,10 +461,10 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         /** 0 da vedere, -1 strada, oppure il numero dell'isolato. */
         private val block = IntArray(n * n)
         private val share = ArrayList<Double>()
+        private val green = BooleanArray(n * n)
 
         init {
             for ((l, r) in roads) for (i in 1 until l.size) strip(l[i - 1], l[i], r)
-            val green = BooleanArray(n * n)
             for (g in greens) for (q in LandTile.polygonsOf(g)) fill(q) { green[it] = true }
             val queue = IntArray(n * n)
             share.add(0.0)
@@ -522,7 +530,71 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             return if (x < 0 || y < 0 || x >= n || y >= n) 0.0 else block[y * n + x].let { if (it > 0) share[it] else 0.0 }
         }
 
-        private companion object { const val STEP_M = 3.0 }
+        /**
+         * Dove, guardando attorno per [AROUND] passi, la terra è in gran parte verde. Serve per gli isolati più grandi di un quadrato, come i campi
+         * fuori città: lì il conto sull'isolato intero non si può fare, e senza questo il verde sarebbe a chiazze. [m]: fin dove guardare.
+         */
+        fun mostlyGreen(m: Double): Geometry {
+            // Somme dall'angolo: quanto verde e quanta terra ci sono in qualsiasi rettangolo, senza ricontare.
+            val w = n + 1
+            val land = IntArray(w * w)
+            val lush = IntArray(w * w)
+            for (y in 0 until n) for (x in 0 until n) {
+                val k = y * n + x
+                val i = (y + 1) * w + x + 1
+                val here = if (block[k] > 0) 1 else 0
+                land[i] = here + land[i - 1] + land[i - w] - land[i - w - 1]
+                lush[i] = (if (green[k]) here else 0) + lush[i - 1] + lush[i - w] - lush[i - w - 1]
+            }
+            fun level(x: Int, y: Int): Double {
+                val x0 = (x - AROUND).coerceIn(0, n); val x1 = (x + AROUND).coerceIn(0, n)
+                val y0 = (y - AROUND).coerceIn(0, n); val y1 = (y + AROUND).coerceIn(0, n)
+                fun sum(a: IntArray) = a[y1 * w + x1] - a[y0 * w + x1] - a[y1 * w + x0] + a[y0 * w + x0]
+                val l = sum(land)
+                return if (l == 0) -.4 else sum(lush) / l.toDouble() - .4
+            }
+            val from = at(-m) / GRID * GRID
+            val steps = (at(m) - from) / GRID + 1
+            val v = Array(steps + 1) { j -> DoubleArray(steps + 1) { i -> level(from + i * GRID, from + j * GRID) } }
+            val parts = ArrayList<Geometry>()
+            fun place(i: Double, j: Double) = Coordinate((from + i * GRID) * STEP_M - half, (from + j * GRID) * STEP_M - half)
+            for (j in 0 until steps) {
+                var i = 0
+                while (i < steps) {
+                    val c = listOf(i to j, i + 1 to j, i + 1 to j + 1, i to j + 1)
+                    val inside = c.count { (a, b) -> v[b][a] > 0 }
+                    if (inside == 4) {
+                        // Quadretti pieni in fila: un rettangolo solo.
+                        var to = i + 1
+                        while (to < steps && v[j][to + 1] > 0 && v[j + 1][to + 1] > 0) to++
+                        parts.add(FlatShapes.factory.toGeometry(Envelope(place(i.toDouble(), j.toDouble()), place(to.toDouble(), j + 1.0))))
+                        i = to
+                        continue
+                    }
+                    if (inside > 0) {
+                        val ring = ArrayList<Coordinate>()
+                        for (k in 0..3) {
+                            val (ax, ay) = c[k]
+                            val (bx, by) = c[(k + 1) % 4]
+                            val a = v[ay][ax]
+                            val b = v[by][bx]
+                            if (a > 0) ring.add(place(ax.toDouble(), ay.toDouble()))
+                            if (a > 0 != b > 0) (a / (a - b)).let { t -> ring.add(place(ax + (bx - ax) * t, ay + (by - ay) * t)) }
+                        }
+                        if (ring.size > 2) FlatShapes.factory.createPolygon((ring + ring[0].copy()).toTypedArray()).let { if (it.isValid && it.area > 0) parts.add(it) }
+                    }
+                    i++
+                }
+            }
+            return if (parts.isEmpty()) FlatShapes.NOTHING else FlatShapes.grow(FlatShapes.union(parts.map { FlatShapes.growSharp(it, .05) }), 0.0)
+        }
+
+        private companion object {
+            const val STEP_M = 3.0
+            /** Un punto ogni tanti passi, e quanti passi attorno. */
+            const val GRID = 8
+            const val AROUND = 60
+        }
     }
 
     private fun greensIn(blocks: List<Polygon>): List<Polygon> {
@@ -530,6 +602,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         val fields = FlatShapes.polygons(greens)
         val index = STRtree()
         for (f in fields) index.insert(f.envelopeInternal, f)
+        val lush by lazy { FlatShapes.common(survey.mostlyGreen(wide.maxX), area) }
         for (q in blocks) {
             val v = index.query(q.envelopeInternal).map { it as Polygon }
             if (v.isEmpty()) continue
@@ -542,6 +615,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             var s = DouglasPeuckerSimplifier.simplify(g, r * .3)
             s = FlatShapes.plus(s, FlatShapes.common(FlatShapes.minus(FlatShapes.grow(q, 30.0), q), FlatShapes.grow(s, 36.0)))
             s = FlatShapes.common(FlatShapes.grow(FlatShapes.grow(FlatShapes.grow(s, r), -2 * r), r), q)
+            if (big) s = FlatShapes.plus(s, FlatShapes.common(lush, q))
             val parts = FlatShapes.polygons(FlatShapes.grow(FlatShapes.grow(s, -3.0), 3.0)).filter { it.area > 350 }
                 .flatMap { FlatShapes.polygons(FlatShapes.common(FlatShapes.polish(it), q)) }
             if (!big && parts.sumOf { it.area } > .55 * q.area) out.add(q) else out.addAll(parts)
@@ -588,7 +662,8 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
                 var sum = 0.0
                 var weight = 0.0
                 for (b in index.query(cut.envelopeInternal)) { b as B; val a = FlatShapes.common(b.shape, cut).area; sum += a * b.h; weight += a }
-                out.add(Tower(cut, if (weight > 0) sum / weight else 12.0))
+                // Arrotondata: la media di palazzi da 24 m può fare 23,999, e sparirebbero.
+                out.add(Tower(cut, Math.round((if (weight > 0) sum / weight else 12.0) * 10) / 10.0, keyOf(cut.centroid.coordinate)))
             }
         }
         // Ogni palazzo sta in un quadrato solo, intero: tagliato al confine farebbe vedere un muro.
@@ -642,8 +717,11 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
         val edges = blocks.filter { it.envelopeInternal.intersects(square) }.flatMap { FlatShapes.inside(it.boundary, exact) }
         val roads = ways.withIndex().filter { (_, w) -> w.line.envelopeInternal.intersects(square) }
             .map { (i, w) -> BlockRoad(w.points, widths[i], w.cls, w.link, w.oneWay, w.ring, w.laneCount) }
-        return Blocks(cell, plane, roads, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median))
+        return Blocks(cell, plane, roads, cut(blocks, .03), edges, cut(greensIn(blocks), .05), cut(water, .1), cut(lanesIn, .15), towers(blocks, islands, lanesShape), bridges(median), names)
     }
+
+    /** Un numero per ogni metro di mondo: basta a distinguere palazzi e ponti. */
+    private fun keyOf(p: Coordinate) = plane.toLL(p).let { Math.round(it.lat * 1e5).toInt() to Math.round(it.lon * 1e5).toInt() }
 
     private fun bridges(median: Geometry): List<Bridge> = ways.indices.filter { ways[it].bridge && mine(ways[it].soft.let { l -> l[l.size / 2] }) }.map { i ->
         val w = ways[i]
@@ -659,7 +737,7 @@ class BlockMaker private constructor(private val cell: CellId, tiles: List<LandT
             deck = FlatShapes.minus(deck, FlatShapes.growSharp(FlatShapes.union(along), 1.4))
             rim = FlatShapes.minus(rim, FlatShapes.growSharp(FlatShapes.union(along), 1.5))
         }
-        Bridge(w.points, deck, rim)
+        Bridge(w.points, deck, rim, keyOf(w.soft[w.soft.size / 2]))
     }
 
     companion object {

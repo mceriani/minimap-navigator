@@ -175,13 +175,24 @@ class TripTest {
 
     @Test
     fun longStreetNamesKeepTheSurname() {
-        assertEquals(listOf("Via Monsignor Giovanni Battista Montini", "Via Mons. Giovanni Battista Montini", "Via Mons. G. B. Montini"),
+        assertEquals(listOf("Via Monsignor Giovanni Battista Montini", "Via Mons. Giovanni Battista Montini", "Via Mons. G. B. Montini", "Via Montini"),
             StreetNames.shorter("Via Monsignor Giovanni Battista Montini"))
-        assertEquals("2ª uscita · V.le G. P. da Palestrina", StreetNames.shorter("2ª uscita · Viale Giovanni Pierluigi da Palestrina").last())
+        assertEquals(listOf("2ª uscita · V.le G. P. da Palestrina", "2ª uscita · V.le Palestrina"), StreetNames.shorter("2ª uscita · Viale Giovanni Pierluigi da Palestrina").takeLast(2))
         assertEquals("C.so V. Emanuele II", StreetNames.shorter("Corso Vittorio Emanuele II").last())
+        assertEquals("2ª uscita · Via Cavour", StreetNames.shorter("2ª uscita · Via Camillo Benso conte di Cavour").last())
+        assertEquals("2ª uscita · Via F.lli Cervi", StreetNames.shorter("2ª uscita · Via Fratelli Cervi e Martiri della Libertà").last())
+        assertEquals("P.za Dalla Chiesa", StreetNames.shorter("Piazza Generale Carlo Alberto Dalla Chiesa").last())
+        assertEquals("Via Melzi d'Eril", StreetNames.shorter("Via Francesco Melzi d'Eril").last())
+        assertEquals("Via Martiri di Cefalonia", StreetNames.shorter("Via Martiri di Cefalonia e Corfù").last())
+        assertEquals("Via G. e L. Rossi", StreetNames.shorter("Via Giuseppe e Luigi Rossi").last())
+        assertEquals("2ª uscita · P.za S. Giovanni Bosco", StreetNames.shorter("2ª uscita · Piazza San Giovanni Bosco").last())
+        assertEquals("Via V. Emanuele Secondo", StreetNames.shorter("Via Vittorio Emanuele Secondo").last())
+        assertEquals(listOf("Via Primo Levi"), StreetNames.shorter("Via Primo Levi"))
+        assertEquals("Via Papa G. Paolo Secondo", StreetNames.shorter("Via Papa Giovanni Paolo Secondo").last())
         assertEquals("P.le Papa Giovanni XXIII", StreetNames.shorter("Piazzale Papa Giovanni XXIII").last())
         assertEquals("SP ex SS 35 dei Giovi", StreetNames.shorter("Strada Provinciale ex Strada Statale 35 dei Giovi").last())
-        for (same in listOf("Via San Giovanni Battista", "Via Dante", "Via Sant'Antonio Maria Zaccaria", "Arrivo a destinazione"))
+        assertEquals("Via S. Giovanni Battista", StreetNames.shorter("Via San Giovanni Battista").last())
+        for (same in listOf("Via Dante", "Via Sant'Antonio Maria Zaccaria", "Arrivo a destinazione"))
             assertEquals(listOf(same), StreetNames.shorter(same))
     }
 
@@ -270,6 +281,24 @@ class TripTest {
                 assertTrue(!layers[ids.indexOf(id)].getJSONObject("layout").has("icon-allow-overlap"))
             }
         }
+    }
+
+    /** Un parcheggio per zona, sempre gli stessi mentre l'auto va avanti, e nessuno dipende da dove passa il percorso. */
+    @Test
+    fun oneParkingPerArea() {
+        val rnd = java.util.Random(5)
+        val all = List(400) { Parking(LL(45.55 + rnd.nextDouble() * 0.01, 9.07 + rnd.nextDouble() * 0.014), 1 + rnd.nextInt(90)) }
+        for (z in listOf(14.0, 15.5, 16.2)) {
+            val shown = Parkings.pick(all, z)
+            val room = 140 * Geo.metersPerDp(Parkings.step(z), 45.55)
+            assertTrue("$z: ${shown.size}", shown.isNotEmpty() && shown.size < all.size / 2)
+            for ((i, a) in shown.withIndex()) for (b in shown.drop(i + 1))
+                assertTrue(Geo.distance(a.at.lat, a.at.lon, b.at.lat, b.at.lon) > room * 0.7)
+            // Con altri parcheggi lontani e in un altro ordine la scelta qui non cambia.
+            val more = (all + List(50) { Parking(LL(45.60, 9.0 + it * 0.001), 1) }).shuffled(rnd)
+            assertEquals(shown.map { it.at }.toSet(), Parkings.pick(more, z + 0.2).map { it.at }.filter { it.lat < 45.59 }.toSet())
+        }
+        assertEquals(emptyList<Parking>(), Parkings.pick(emptyList(), 16.0))
     }
 
     private val italy by lazy {

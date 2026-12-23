@@ -9,22 +9,46 @@ object StreetNames {
     fun shorter(s: String): List<String> {
         val titles = s.replaceWords(ROADS).replaceWords(TITLES)
         val initials = initials(titles)
-        return listOf(s, titles, initials, initials.replaceWords(TYPES)).distinct()
+        val types = initials.replaceWords(TYPES)
+        val saints = types.replace(Regex("(?<!\\S)(San|Santa|Santo) "), "S. ")
+        return listOf(s, titles, initials, types, saints, surnameOnly(s) ?: firstOfTwo(saints)).distinct()
     }
+
+    /** L'ultima possibilità per le vie dedicate a una persona: "Via Camillo Benso conte di Cavour" diventa "Via Cavour". */
+    private fun surnameOnly(s: String): String? {
+        val words = s.substringAfterLast(SEPARATOR).split(' ')
+        val person = words.drop(1).any { it in GIVEN || it in TITLES }
+        if (!person || words.size < 3 || hasSaint(words) || "e" in words || words.last().matches(NUMERAL)) return null
+        val before = if (SEPARATOR in s) s.substringBeforeLast(SEPARATOR) + SEPARATOR else ""
+        // Fanno parte del cognome anche "Dalla" Chiesa e "Melzi" d'Eril; minuscolo ("conte di Cavour") no.
+        val from = if (words.last().startsWith("d'") || words[words.size - 2] in PARTICLES) words.size - 2 else words.size - 1
+        return before + (words.take(1) + words.drop(maxOf(from, 1))).joinToString(" ").replaceWords(TYPES)
+    }
+
+    /** Per le vie con due nomi il primo: "Via F.lli Cervi e Martiri della Libertà" diventa "Via F.lli Cervi". */
+    private fun firstOfTwo(s: String): String {
+        val first = s.substringBefore(" e ")
+        val last = first.substringAfterLast(' ')
+        return if (last in GIVEN || last.endsWith(".")) s else first
+    }
+
+    // I santi si riconoscono dal nome: "Via San Giovanni Battista" resta com'è.
+    private fun hasSaint(words: List<String>) = words.any { it in SAINTS || it.startsWith("Sant'") || it.startsWith("Sant’") }
 
     private fun String.replaceWords(short: Map<String, String>) =
         short.entries.fold(this) { t, (long, brief) -> t.replace(Regex("(?<!\\S)$long(?!\\S)"), brief) }
 
     private fun initials(s: String): String {
         val words = s.split(' ')
-        // I santi si riconoscono dal nome: "Via San Giovanni Battista" resta com'è.
-        if (words.any { it in SAINTS || it.startsWith("Sant'") || it.startsWith("Sant’") }) return s
+        if (hasSaint(words)) return s
         // L'ultima parola è il cognome, anche quando dopo c'è un numero: "Corso V. Emanuele II".
-        val last = words.indexOfLast { !it.matches(ROMAN) }
+        val last = words.indexOfLast { !it.matches(NUMERAL) }
         return words.mapIndexed { i, w -> if (i < last && w in GIVEN) "${w[0]}." else w }.joinToString(" ")
     }
 
-    private val ROMAN = Regex("[IVXL]+")
+    private const val SEPARATOR = " · "
+    private val NUMERAL = Regex("[IVXL]+|Primo|Secondo|Terzo|Quarto|Quinto|Sesto|Settimo|Ottavo|Nono|Decimo|Dodicesimo|Tredicesimo|Ventitreesimo")
+    private val PARTICLES = setOf("Da", "Dal", "Dalla", "De", "Dei", "Del", "Della", "Di", "La", "Li", "Lo")
     private val SAINTS = setOf("San", "Santa", "Santo", "Santi", "Sante", "S.", "Beato", "Beata", "Madonna")
     private val ROADS = mapOf("Strada Provinciale" to "SP", "Strada Statale" to "SS", "Strada Regionale" to "SR", "Strada Comunale" to "SC")
     private val TITLES = mapOf(

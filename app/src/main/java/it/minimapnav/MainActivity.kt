@@ -69,6 +69,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** Semafori: quanti metri attorno all'auto, ogni quanti rifare la ricerca, e quanto stanno di fianco alla linea. */
         private const val LIGHTS_M = 2500.0
         private const val LIGHTS_EVERY_M = 500.0
+        private const val PARKINGS_EVERY_M = 200.0
         private const val LIGHT_ASIDE_DP = 17.0
         /** Quanto resta la scritta "Arrivato!", con la mappa ferma sull'arrivo. */
         private const val ARRIVED_MS = 3000L
@@ -414,7 +415,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var hudAreas = emptyList<Pair<Float, Float>>()
     private var hudAt = LL(0.0, 0.0)
 
-    /** Dice alla mappa dove sono le scritte della vista tonda. Le icone invisibili seguono l'auto, spostate ogni pochi dp. */
+    /** Dice alla mappa dove sono le scritte della vista tonda e dove finisce lo schermo. Le icone invisibili seguono l'auto, spostate ogni pochi dp. */
     private fun pushHudAreas() {
         val st = map?.style ?: return
         val dp = resources.displayMetrics.density
@@ -423,7 +424,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             MapStyle.borderOffsets((cx - car.x) / dp, (cy - car.y) / dp, r / dp) + hud.labelAreas.flatMap {
                 MapStyle.hudOffsets((it.left - car.x) / dp, (it.top - car.y) / dp, (it.right - car.x) / dp, (it.bottom - car.y) / dp)
             }
-        }.orEmpty()
+        } ?: MapStyle.sideOffsets(-car.x / dp, (mapView.width - car.x) / dp, -car.y / dp, (mapView.height - car.y) / dp)
         val moved = Geo.distance(lat, lon, hudAt.lat, hudAt.lon) > 4 * Geo.metersPerDp(zoom, lat)
         if (hudStyle === st && areas == hudAreas && (areas.isEmpty() || !moved)) return
         val source = st.getSourceAs<GeoJsonSource>(MapStyle.HUD_SOURCE) ?: return
@@ -433,6 +434,49 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 addProperty("da-auto", com.google.gson.JsonArray().apply { add(x); add(y) })
             }
         }))
+    }
+
+    private var parkings = emptyList<Parking>()
+    private var parkingsStyle: Style? = null
+    private var parkingsAround = LL(0.0, 0.0)
+    private var parkingsStep = 0.0
+    private var parkingsNext = 0L
+    private var parkingsTries = 0
+
+    /**
+     * Rimette i parcheggi, uno per zona, quando l'auto si è spostata e quando cambia lo zoom. I riquadri nuovi arrivano dopo un po':
+     * dopo ogni spostamento rilegge ancora due volte, poi si ferma.
+     */
+    private fun drawParkings() {
+        val m = map ?: return
+        val style = m.style ?: return
+        if (MapStyle.Option.PARKING !in options || !hasFix || zoom == 0.0) return
+        val now = SystemClock.elapsedRealtime()
+        if (parkingsStyle !== style || Geo.distance(lat, lon, parkingsAround.lat, parkingsAround.lon) >= PARKINGS_EVERY_M) {
+            parkingsAround = LL(lat, lon)
+            parkingsTries = 3
+            parkingsNext = now
+        }
+        val step = Parkings.step(zoom)
+        val read = parkingsTries > 0 && now >= parkingsNext
+        if (!read && step == parkingsStep) return
+        val source = style.getSourceAs<GeoJsonSource>(MapStyle.PARKING_SOURCE) ?: return
+        if (read) {
+            parkingsTries--
+            parkingsNext = now + 4000
+            val found = (style.getSource(MapStyle.SOURCE) as? VectorSource)
+                ?.querySourceFeatures(arrayOf("poi"), Expression.eq(Expression.get("class"), "parking")).orEmpty()
+                .mapNotNull { f ->
+                    (f.geometry() as? Point)?.let { p ->
+                        Parking(LL(p.latitude(), p.longitude()), if (f.hasNonNullValueForProperty("rank")) f.getNumberProperty("rank").toInt() else 999)
+                    }
+                }
+            // Finché i riquadri non arrivano la lettura è vuota: restano quelli di prima.
+            if (found.isNotEmpty()) parkings = found
+        }
+        parkingsStyle = style
+        parkingsStep = step
+        source.setGeoJson(FeatureCollection.fromFeatures(Parkings.pick(parkings, zoom).map { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) }))
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */
@@ -699,6 +743,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         updateArrows()
         drawArrows()
         drawLights()
+        drawParkings()
         pushHudAreas()
         confirmOptions()
         logLayerCounts()

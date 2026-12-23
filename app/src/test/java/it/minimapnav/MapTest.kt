@@ -81,6 +81,15 @@ class MapTest {
             assertEquals(MapStyle.Option.ONEWAY in opts && !tilt, ids.contains("sensi-unici"))
             assertTrue(ids.contains("vie"))
             assertEquals(!tilt && MapStyle.Option.MINOR_ROADS in opts, ids.contains("private"))
+            // Le sterrate stanno sotto a tutte le strade asfaltate, e sono tratteggiate.
+            assertEquals(!tilt && MapStyle.Option.TRACKS in opts, ids.contains("sterrate"))
+            if (ids.contains("sterrate")) {
+                assertTrue(ids.indexOf("sterrate") < ids.indexOf("stradine-bordo"))
+                assertTrue(layers.getJSONObject(ids.indexOf("sterrate")).getJSONObject("paint").has("line-dasharray"))
+            }
+            // Il bagliore di ogni strada ha il colore di quella strada (nelle stradine era quello delle autostrade).
+            fun color(id: String) = layers.getJSONObject(ids.indexOf(id)).getJSONObject("paint").getString("line-color")
+            for (id in ids.filter { it.endsWith("-alone") && it != "percorso-alone" }) assertEquals("${s.name} $id", color(id.removeSuffix("-alone")), color(id))
             // Le stradine dove si abita non spariscono mai, nemmeno con "Minimo".
             assertEquals(!tilt, ids.contains("stradine"))
             // "Verde" spento toglie prati e parchi; acqua e strade restano a ogni dettaglio.
@@ -92,6 +101,7 @@ class MapTest {
             assertEquals(MapStyle.Option.BRIDGES in opts, ids.contains("vie-ponte"))
             assertEquals(MapStyle.Option.SHIELDS in opts, ids.contains("cartelli"))
             assertEquals(MapStyle.Option.FUEL in opts, ids.contains("poi-fuel"))
+            if (ids.contains("poi-fuel")) assertTrue(layers.getJSONObject(ids.indexOf("poi-fuel")).getJSONArray("filter").toString().contains("charging_station"))
             // Le scritte hanno bisogno dei caratteri (glyphs).
             assertEquals(MapStyle.needsGlyphs(opts), o.has("glyphs"))
             // Il percorso resta sotto icone e scritte, ma sopra le strade.

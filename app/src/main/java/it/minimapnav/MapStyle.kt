@@ -34,6 +34,7 @@ object MapStyle {
     /** Tutta la linea del viaggio, anche già fatta: serve solo a tenere lontane scritte e icone (vedi KEEP_CLEAR). */
     const val CLEAR_SOURCE = "percorso-libero"
     const val LIGHT_SOURCE = "semafori"
+    const val PARKING_SOURCE = "parcheggi"
     /** Dove l'app ha scritto numeri e indicazioni sopra la mappa, per non metterci sotto altre scritte (vedi [hudOffsets]). */
     const val HUD_SOURCE = "scritte-app"
     private const val KEEP_CLEAR = "tieni-libero"
@@ -57,6 +58,8 @@ object MapStyle {
         GREEN("Verde", true),
         /** Accessi privati, passi carrai e corsie dei parcheggi. Le stradine dove si abita ci sono sempre, vedi [localRoads]. */
         MINOR_ROADS("Strade private e accessi", true),
+        /** Strade di campagna non asfaltate: tratteggiate, per non confonderle con le altre. */
+        TRACKS("Strade sterrate", false),
         ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
         LIGHTS("Semafori", true),
@@ -146,6 +149,15 @@ object MapStyle {
                 else -> true
             }
         }
+        if (Option.TRACKS in options && !tilted) {
+            // Senza bordo: nei colori chiari il bianco delle strade non si vedrebbe sul terreno, meglio il colore del loro bordo.
+            val ink = listOf(s.street, s.roadOutline).maxByOrNull { kotlin.math.abs(light(it) - light(s.land)) }!!
+                .let { blend(s.land, it, 0.75f) }
+            val l = line("sterrate", inClass(listOf("track")), ink, 0.8f, 2.6f, 0f)
+            l.getJSONObject("layout").put("line-cap", "butt")
+            l.getJSONObject("paint").put("line-dasharray", JSONArray(listOf(3, 2)))
+            layers.put(l)
+        }
         // Prima tutti i bordi scuri, poi le strade sopra: così gli incroci restano puliti.
         // Nella vista inclinata niente bordi: strade e isolati si toccano morbidi, come in GTA 6.
         val bridges = Option.BRIDGES in options
@@ -154,7 +166,7 @@ object MapStyle {
         }
         if (s.glow > 0f) {
             for ((g, w) in groups) {
-                val l = line(g.first + "-alone", g.second, s.colorFor(g.first), w[0] * 2f, w[1] * 2.2f, s.glow, 0.45f)
+                val l = line(g.first + "-alone", g.second, g.third, w[0] * 2f, w[1] * 2.2f, s.glow, 0.45f)
                 if (tilted) l.getJSONObject("paint").put("line-width", metersWide(TILT_ROAD_M.getValue(g.first) * 1.8, w[0] * 2f, narrowOneWay = true))
                 layers.put(l)
             }
@@ -258,15 +270,19 @@ object MapStyle {
             .put("paint", JSONObject().put("line-width", 12).put("line-opacity", 0.01)))
 
         // Distributori e parcheggi: icone disegnate dall'app.
-        for ((opt, pair) in listOf(Option.FUEL to ("fuel" to ICON_FUEL), Option.PARKING to ("parking" to ICON_PARKING))) {
-            if (opt !in options) continue
-            layers.put(JSONObject().put("id", "poi-" + pair.first).put("type", "symbol").put("source", SOURCE)
+        if (Option.FUEL in options) {
+            // Nei dati tra i distributori ci sono anche le colonnine elettriche, che sono di più dei benzinai.
+            layers.put(JSONObject().put("id", "poi-fuel").put("type", "symbol").put("source", SOURCE)
                 .put("source-layer", "poi").put("minzoom", 13)
-                .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "class")), pair.first)))
-                .put("layout", JSONObject().put("icon-image", pair.second)
-                    // Nei dati ci sono tutti i parcheggi, anche 26 in 200 metri: se ne mostra uno per zona, il più importante.
-                    .put("icon-padding", if (opt == Option.PARKING) PARKING_ROOM_DP else 4)
+                .put("filter", JSONArray(listOf("all", JSONArray(listOf("==", JSONArray(listOf("get", "class")), "fuel")),
+                    JSONArray(listOf("!=", JSONArray(listOf("get", "subclass")), "charging_station")))))
+                .put("layout", JSONObject().put("icon-image", ICON_FUEL).put("icon-padding", 4)
                     .put("symbol-sort-key", JSONArray(listOf("get", "rank")))))
+        }
+        // I parcheggi li sceglie l'app, uno per zona (vedi Parkings).
+        if (Option.PARKING in options) {
+            layers.put(JSONObject().put("id", "poi-parking").put("type", "symbol").put("source", PARKING_SOURCE).put("minzoom", 13)
+                .put("layout", JSONObject().put("icon-image", ICON_PARKING).put("icon-padding", 4)))
         }
 
         // Numeri delle strade (A4, SS36...) in un cartello verde (autostrade) o blu (le altre).
@@ -339,6 +355,8 @@ object MapStyle {
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(LIGHT_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+                .put(PARKING_SOURCE, JSONObject().put("type", "geojson")
+                    .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(HUD_SOURCE, JSONObject().put("type", "geojson")
                     .put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
                 .put(CLEAR_SOURCE, JSONObject().put("type", "geojson")
@@ -375,8 +393,9 @@ object MapStyle {
         return List(n) { k -> (2 * Math.PI * k / n).let { cx + at * Math.cos(it).toFloat() to cy + at * Math.sin(it).toFloat() } }
     }
 
-    /** Spazio libero attorno a ogni parcheggio, in dp: nelle zone commerciali con meno ne restano sei insieme. */
-    private const val PARKING_ROOM_DP = 110
+    /** Lo stesso lungo i due lati dello schermo nella vista telefono: [left] e [right] sono i bordi rispetto all'auto, in dp. */
+    fun sideOffsets(left: Float, right: Float, top: Float, bottom: Float): List<Pair<Float, Float>> =
+        listOf(left - EMPTY_DP * 0.3f, right + EMPTY_DP * 0.3f).flatMap { x -> hudOffsets(x - EMPTY_DP / 2f, top, x + EMPTY_DP / 2f, bottom) }
 
     const val VEIL_LAYER = "velo"
     const val VEIL_COLOR = 0xFF05070A.toInt()
@@ -470,13 +489,6 @@ object MapStyle {
     private fun lights(id: String, onRoute: Boolean, minZoom: Double) = JSONObject().put("id", id).put("type", "symbol")
         .put("source", LIGHT_SOURCE).put("minzoom", minZoom)
         .put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "percorso")), onRoute)))
-
-    private fun RadarStyle.colorFor(group: String) = when (group) {
-        "servizio" -> blend(land, street, 0.65f)
-        "vie" -> street
-        "principali" -> main
-        else -> highway
-    }
 
     private fun fill(id: String, sourceLayer: String, color: Int, filter: JSONArray?): JSONObject {
         val o = JSONObject().put("id", id).put("type", "fill").put("source", SOURCE)

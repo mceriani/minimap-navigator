@@ -806,7 +806,8 @@ class HudView(context: Context) : View(context) {
         fill.color = Color.argb(140, 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, fill)
         val opts = MapStyle.Option.MENU
-        val rowH = 52 * dp
+        // Sugli schermi più bassi le righe si stringono, così ci stanno sempre tutte.
+        val rowH = min(52 * dp, (h - insetTop - insetBottom - (16 + 64 + 60) * dp) / opts.size)
         val pw = min(w - 32 * dp, 420 * dp)
         val ph = 64 * dp + opts.size * rowH + 60 * dp
         val left = (w - pw) / 2f

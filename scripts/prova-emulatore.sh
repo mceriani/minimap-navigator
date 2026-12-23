@@ -16,7 +16,11 @@ adb shell pm disable-user --user 0 com.google.android.googlesdksetup || true
 adb shell cmd overlay list | grep -iE "cutout|navbar" || true
 adb shell cmd overlay enable com.android.internal.display.cutout.emulation.hole || true
 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
-sleep 3
+# Appena acceso l'emulatore può restare qualche minuto senza rete: senza strade ogni prova fallirebbe.
+for t in $(seq 1 60); do
+  adb shell dumpsys connectivity | grep -q "VALIDATED" && break
+  sleep 3
+done
 
 # Salva in $1 solo le righe del registro che servono: quelle dell'app e quelle di Android su crash, blocchi e finestre. Le
 # altre app dell'emulatore ci scrivono di tutto, e le schermate finiscono nel repository.

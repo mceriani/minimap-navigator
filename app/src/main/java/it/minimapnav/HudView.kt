@@ -315,6 +315,13 @@ class HudView(context: Context) : View(context) {
         canvas.drawArc(dialEdge, start, sweep, false, stroke)
         stroke.color = color
         canvas.drawArc(dialEdge, start, sweep * f.coerceIn(0.012f, 1f), false, stroke)
+        // Anche sotto la barra niente nomi, icone e frecce tagliati a metà: tanti quadretti in fila lungo l'arco.
+        for (i in 0..BAR_AREAS) {
+            val angle = Math.toRadians((start + sweep * i / BAR_AREAS).toDouble())
+            val x = 360 + 345 * cos(angle).toFloat()
+            val y = 360 + 345 * sin(angle).toFloat()
+            dialArea(x - 15, y - 15, x + 15, y + 15)
+        }
     }
 
     /** Oltre l'ora i minuti si capiscono da soli: "5 h 40". */
@@ -1044,6 +1051,8 @@ class HudView(context: Context) : View(context) {
         private const val BARS_UNIT = 22f
         private const val BARS_MINUTES = 27f
         private const val BARS_DROP = 29.4f
+        /** In quanti tratti si divide una barra per dire alla mappa dov'è. */
+        private const val BAR_AREAS = 10
         /** Lato del quadrato che contiene la bandierina di [drawFlag] a grandezza 1. */
         private const val FLAG_SIDE = 41.6f
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */

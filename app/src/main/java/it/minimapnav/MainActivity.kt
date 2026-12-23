@@ -1559,6 +1559,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     lastRouteUpdate = 0L
                     route = emptyList()
                     pushRoute()
+                } else if (lineComing && s != null && s.route === t.route) {
+                    // Già di nuovo fuori dal percorso, e magari senza rete: la strada a cui tornare si deve vedere lo stesso.
+                    showLine(s, s.lineM(t.done))
                 }
                 return
             }
@@ -1584,11 +1587,16 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             setTarget(p.lat + asideLat, p.lon + asideLon, s.mapBearing(done), if (t.blind) 0f else t.speed.toFloat())
             if (now - lastRouteUpdate >= 100) {
                 lastRouteUpdate = now
-                val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
-                route = s.line.glow(done + hidden, s.shownTo(done, ROUTE_SHOWN_M))
-                lineComing = false
-                pushRoute()
+                showLine(s, done)
             }
+        }
+
+        /** Colora la strada davanti, da [m] metri della linea. */
+        private fun showLine(s: LiveTrip, m: Double) {
+            val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
+            route = s.line.glow(m + hidden, s.shownTo(m, ROUTE_SHOWN_M))
+            lineComing = false
+            pushRoute()
         }
 
         /** Rifà la linea quando cambia il percorso, quando si è andati avanti, e quando arrivano strade nuove: danno la larghezza e le rotonde. */

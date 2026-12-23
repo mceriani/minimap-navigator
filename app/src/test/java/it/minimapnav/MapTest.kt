@@ -1723,63 +1723,27 @@ class MapTest {
     }
 
     @Test
-    fun roundViewWidensToShowTheWholeTurn() {
-        val base = Geo.viewRadiusFor(47 / 3.6f)
-        val share = 1.0
-        assertEquals("svolta già in vista: non cambia", base, Geo.radiusForTurn(base, 60.0, share), 1e-9)
-        assertEquals("svolta a 250 m: si vede tutta con 50 m dopo", 300.0, Geo.radiusForTurn(base, 250.0, share), 1e-9)
-        assertEquals("svolta lontana: decide la velocità", base, Geo.radiusForTurn(base, 2000.0, share), 1e-9)
-        // Avvicinandosi la mappa si stringe piano, senza scalini.
-        var last = Geo.radiusForTurn(base, 300.0, share)
-        for (m in 299 downTo 0) {
-            val r = Geo.radiusForTurn(base, m.toDouble(), share)
-            assertTrue(r <= last && last - r <= 1.001)
-            last = r
-        }
-    }
-
-    @Test
-    fun roundViewKeepsTheTurnInSightWhenStopping() {
-        val share = 0.9
-        // Da 47 km/h a fermo, a 250 m dalla svolta: la mappa non si muove.
-        val moving = Geo.radiusForTurn(Geo.viewRadiusFor(47 / 3.6f), 250.0, share)
-        for (kmh in 47 downTo 0) assertEquals("a $kmh km/h", moving, Geo.radiusForTurn(Geo.viewRadiusFor(kmh / 3.6f), 250.0, share), 1e-9)
-        // Svolte a 200 e 350 m: la seconda non ci sta, la prima deve restare in vista.
-        val base = Geo.viewRadiusFor(46 / 3.6f)
-        val both = Geo.radiusForTurn(base, 200.0, share, 350.0)
-        assertTrue("si vede fino a ${both * share} m", both * share >= 250)
-        // Svolte a 100 e 180 m: ci stanno tutte e due.
-        assertTrue(Geo.radiusForTurn(base, 100.0, share, 180.0) * share >= 230 - 1e-6)
-    }
-
-    @Test
-    fun roundViewWidensOnlyOnceBeforeTwoCloseTurns() {
-        val share = 310 / 360.0
-        for (kmh in listOf(0, 30, 46, 70)) for (gap in listOf(80, 150)) {
+    fun roundViewDoesNotMoveInTownWhenTheSpeedDoesNot() {
+        // In paese c'è una svolta ogni cento metri: a velocità fissa la mappa deve stare ferma, qualunque cosa ci sia davanti.
+        for (share in listOf(0.6, 0.9)) for (kmh in 0..65) {
             val base = Geo.viewRadiusFor(kmh / 3.6f)
-            val radii = (600 downTo 0).map { Geo.radiusForTurn(base, it.toDouble(), share, it + gap.toDouble()) }
-            // Prima tutta lontana (base), poi un solo allargamento, e da lì il raggio non cresce più.
-            val grows = radii.zipWithNext().count { (a, b) -> b > a + 1e-9 }
-            assertTrue("$kmh km/h, $gap m: si allarga $grows volte", grows <= 1)
-            // Con la prima svolta a 250 m o meno, quella si vede sempre.
-            for (m in 250 downTo 0) assertTrue(radii[600 - m] * share >= m + 50 - 1e-6)
+            for (m in 0..600) for (gap in listOf(null, 40.0, 150.0))
+                assertEquals("$kmh km/h, svolta a $m m", base, Geo.radiusForTurn(base, m.toDouble(), share, gap?.let { m + it }), 1e-9)
         }
     }
 
     @Test
-    fun motorwayMapTightensUntilLanesShow() {
+    fun fastRoadMapTightensUntilLanesShow() {
         val share = 300 / 360.0
-        for (kmh in listOf(70, 88, 92, 110, 130)) {
+        for (kmh in listOf(70, 88, 92, 110, 130)) for (gap in listOf(null, 150)) {
             val base = Geo.viewRadiusFor(kmh / 3.6f)
-            val radii = (900 downTo 0).map { Geo.radiusForTurn(base, it.toDouble(), share) }
+            val radii = (900 downTo 0).map { Geo.radiusForTurn(base, it.toDouble(), share, gap?.let { g -> it + g.toDouble() }) }
             assertEquals("$kmh km/h, lontano: decide la velocità", base, radii[0], 1e-9)
-            assertEquals("$kmh km/h, sulla manovra", Geo.LANES_RADIUS, radii.last(), 1e-9)
-            // Al massimo un allargamento, quando la manovra entra in vista; poi si stringe soltanto, e senza scatti.
-            val start = radii.indexOfFirst { it != base }
-            assertTrue("$kmh km/h: si riallarga", radii.drop(start).zipWithNext().all { (a, b) -> b <= a + 1e-9 && a - b <= 1.21 })
-            assertTrue("$kmh km/h: più largo di ${radii.max()}", radii.max() <= max(base, 600.0))
+            if (gap == null) assertEquals("$kmh km/h, sulla manovra", Geo.LANES_RADIUS, radii.last(), 1e-9)
+            // Si stringe soltanto, e senza scatti.
+            assertTrue("$kmh km/h: si allarga", radii.zipWithNext().all { (a, b) -> b <= a + 1e-9 && a - b <= 1.21 })
             // La manovra non esce mai dallo schermo mentre la mappa si stringe.
-            for (k in start..900) assertTrue(radii[k] * share >= 900 - k + 50 - 1e-6)
+            for (k in radii.indexOfFirst { it < base }..900) assertTrue(radii[k] * share >= 900 - k + 50 - 1e-6)
         }
         // Stessa distanza dalla manovra, velocità quasi uguale: stesso zoom.
         fun at(kmh: Int, m: Double) = Geo.radiusForTurn(Geo.viewRadiusFor(kmh / 3.6f), m, share)
@@ -1792,7 +1756,8 @@ class MapTest {
         val share = Geo.dialAheadShare(hasThen = false, arriving = true)
         for (kmh in listOf(0, 30, 50)) {
             val base = Geo.viewRadiusFor(kmh / 3.6f)
-            for (m in 265 downTo 0) {
+            // Entra intera negli ultimi metri, e da lì non esce più.
+            for (m in 65 downTo 0) {
                 val radius = Geo.radiusForTurn(base, m.toDouble(), share)
                 // Altezza della cima della bandierina sopra il centro del cerchio, in raggi, con la meta dritta davanti.
                 val top = m / radius + (360 - Geo.DIAL_CAR_Y + Geo.DIAL_FLAG) / 360

@@ -73,7 +73,8 @@ object MapStyle {
     enum class Option(val label: String, val defaultOn: Boolean) {
         FOCUS("Percorso in risalto", false),
         BUILDINGS("Palazzi", true),
-        HEIGHTS("Altezza dei palazzi", true),
+        /** Spento, i palazzi hanno le tinte leggere delle immagini approvate; acceso, l'altezza si vede bene: ombre e colori più staccati. */
+        HEIGHTS("Altezza dei palazzi", false),
         /** Prati, parchi, campi e boschi. Spento prendono il colore del terreno; l'acqua resta. */
         GREEN("Verde", true),
         /** Accessi privati, passi carrai e corsie dei parcheggi. Le stradine dove si abita ci sono sempre, vedi [localRoads]. */
@@ -146,8 +147,20 @@ object MapStyle {
         put("sfondo", "background", null, obj("background-color" to hex(land)))
         if (buildings) {
             // Per primi: cornice, prati e strade ci passano sopra, quindi un palazzo non può mai finire sulla strada.
-            val color: Any = if (Option.HEIGHTS in options) heightColors(s) else hex(s.building)
+            val heights = Option.HEIGHTS in options
+            val color = heightColors(s, if (heights) HEIGHT_STEPS else SOFT_STEPS)
             val fade = byZoom(13.9 to 0, 14.1 to 1)
+            if (heights) for ((i, shadow) in SHADOWS.withIndex()) {
+                val (from, metres) = shadow
+                val until = SHADOWS.getOrNull(i + 1)?.let { arrayOf(ex("<", BUILDING_HEIGHT, it.first)) } ?: emptyArray()
+                val shift = listOf(14, 16, 18, 20).flatMap { z ->
+                    val dp = metres / Geo.metersPerDp(z.toDouble(), 45.0)
+                    listOf(z, ex("literal", ex(dp * 0.6, dp * 0.8)))
+                }
+                put("ombre-$from", "fill", SOURCE, obj("fill-color" to hex(blend(s.ground, 0, 0.5f)), "fill-opacity" to 0.8, "fill-antialias" to false,
+                    "fill-translate" to ex("interpolate", ex("exponential", 2), ex("zoom"), *shift.toTypedArray()), "fill-translate-anchor" to "viewport"),
+                    filter = ex("all", ex(">=", BUILDING_HEIGHT, from), *until), minzoom = 14.0, sourceLayer = "building")
+            }
             put("palazzi-corpo", "line", SOURCE, obj("line-color" to color, "line-opacity" to fade, "line-width" to byZoom(14 to 0.5, 16 to 3, 18 to 9)),
                 obj("line-join" to "miter"), minzoom = 14.0, sourceLayer = "building")
             put("palazzi", "fill", SOURCE, obj("fill-color" to color, "fill-opacity" to fade), minzoom = 14.0, sourceLayer = "building")
@@ -429,25 +442,41 @@ object MapStyle {
     /** Quanto è chiaro un colore, da 0 (nero) a 1 (bianco). */
     fun light(c: Int): Float = ((c shr 16 and 255) * 0.3f + (c shr 8 and 255) * 0.59f + (c and 255) * 0.11f) / 255f
 
-    /** Le altezze dei palazzi a cui cambia il colore, in metri: sotto, basso; in mezzo, normale; sopra, alto. */
-    val HEIGHT_STEPS = listOf(3, 14, 32)
-
-    /** Colore di un palazzo all'altezza [step] di [HEIGHT_STEPS]: più è basso più è vicino al terreno, più è alto più va verso le strade. */
-    fun buildingColor(s: RadarStyle, step: Int): Int = when (step) {
-        HEIGHT_STEPS[0] -> blend(s.ground, s.building, 0.6f)
-        HEIGHT_STEPS[1] -> s.building
-        else -> blend(s.building, s.street, 0.16f)
-    }
-
     /** Chi prepara i dati scrive 5 metri quando di un palazzo non si sa l'altezza: non vuol dire che sia basso. */
     const val UNKNOWN_HEIGHT = 5
+    private val BUILDING_HEIGHT = ex("coalesce", get("render_height"), UNKNOWN_HEIGHT)
+
+    /** Colori dei palazzi per altezza in metri, come nelle immagini approvate: il più basso verso il terreno, il più alto verso le strade. */
+    private val SOFT_STEPS = listOf<Pair<Int, (RadarStyle) -> Int>>(3 to { s -> blend(s.ground, s.building, 0.6f) }, 14 to { s -> s.building },
+        32 to { s -> blend(s.building, s.street, 0.16f) })
+
+    /**
+     * Con "Altezza dei palazzi" acceso: più il palazzo è alto più si stacca dal terreno. Negli stili dove i palazzi sono più chiari del
+     * terreno va verso il colore delle vie senza mai raggiungerlo, negli altri si scurisce.
+     */
+    private val HEIGHT_STEPS = listOf(3 to 0.0f, 10 to 0.0f, 20 to 0.18f, 40 to 0.36f, 100 to 0.55f).map { (m, f) ->
+        m to { s: RadarStyle ->
+            when {
+                m == 3 -> blend(s.building, s.ground, 0.4f)
+                light(s.building) > light(s.ground) -> blend(s.building, s.street, f)
+                else -> blend(s.building, 0, f * 0.47f)
+            }
+        }
+    }
+
+    /** I colori dei palazzi dal più basso al più alto. */
+    fun buildingColors(s: RadarStyle, heights: Boolean): List<Int> = (if (heights) HEIGHT_STEPS else SOFT_STEPS).map { it.second(s) }
 
     /** I palazzi di altezza sconosciuta restano del colore normale. */
-    private fun heightColors(s: RadarStyle): JSONArray {
-        val h = ex("coalesce", get("render_height"), UNKNOWN_HEIGHT)
-        return ex("case", ex("==", h, UNKNOWN_HEIGHT), hex(s.building),
-            ex("interpolate", ex("linear"), h, *HEIGHT_STEPS.flatMap { listOf(it, hex(buildingColor(s, it))) }.toTypedArray()))
-    }
+    private fun heightColors(s: RadarStyle, steps: List<Pair<Int, (RadarStyle) -> Int>>): JSONArray =
+        ex("case", ex("==", BUILDING_HEIGHT, UNKNOWN_HEIGHT), hex(s.building),
+            ex("interpolate", ex("linear"), BUILDING_HEIGHT, *steps.flatMap { (m, color) -> listOf(m, hex(color(s))) }.toTypedArray()))
+
+    /**
+     * Ombra dei palazzi: la stessa sagoma, più scura del terreno e spostata. Più il palazzo è alto più è lunga; una corta ce l'hanno tutti,
+     * altrimenti nei paesi, dove le case sono basse, l'opzione non cambierebbe niente. Da quanti metri di altezza, e quanto è lunga.
+     */
+    private val SHADOWS = listOf(0 to 5.0, 9 to 8.0, 20 to 12.0, 45 to 18.0)
 
     /** Le frecce contrastano con la strada: scure sulle strade chiare, chiare su quelle scure. Mai bianche: il bianco è dell'auto. */
     fun arrowColor(s: RadarStyle, road: Int): Int {

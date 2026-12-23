@@ -64,6 +64,10 @@ class MapTest {
             val buildings = MapStyle.Option.BUILDINGS in opts && d != MapStyle.Detail.MIN
             assertEquals(buildings, ids.contains("palazzi"))
             if (buildings) assertTrue(ids.indexOf("palazzi") < ids.indexOf("fascia-via"))
+            // Le ombre dei palazzi stanno sotto i palazzi.
+            val shadows = ids.filter { it.startsWith("ombre") }
+            assertEquals(buildings && MapStyle.Option.HEIGHTS in opts, shadows.isNotEmpty())
+            for (i in shadows) assertTrue(ids.indexOf(i) < ids.indexOf("palazzi"))
             // I semafori: quelli fuori dal percorso sotto il velo, quelli sul percorso sopra a tutto tranne le scritte dell'app.
             assertEquals(MapStyle.Option.LIGHTS in opts, ids.contains("semafori") && ids.contains("semafori-percorso"))
             if (MapStyle.Option.LIGHTS in opts && MapStyle.Option.FOCUS in opts) assertTrue(ids.indexOf("semafori") < ids.indexOf(MapStyle.VEIL_LAYER))
@@ -220,8 +224,8 @@ class MapTest {
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "HEIGHTS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "HEIGHTS", "LIGHTS"), MapStyle.Option.load("", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS"), MapStyle.Option.load("", null))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
@@ -235,15 +239,16 @@ class MapTest {
     }
 
     @Test
-    fun everyBuildingHeightHasItsColorAndNoneLooksLikeARoad() {
+    fun tallerBuildingsStandOutMoreAndNeverLookLikeRoads() {
         for (s in RadarStyle.ALL) {
-            val steps = MapStyle.HEIGHT_STEPS.map { MapStyle.light(MapStyle.buildingColor(s, it)) }
-            // Colori approvati sulle immagini: il più basso è vicino al terreno, il più alto va verso il colore delle strade.
-            for ((x, y) in steps.zipWithNext()) assertTrue("${s.name}: $steps", kotlin.math.abs(y - x) > 0.01f)
+            val steps = MapStyle.buildingColors(s, heights = true).map { MapStyle.light(it) }
+            val away = if (MapStyle.light(s.building) > MapStyle.light(s.ground)) 1 else -1
+            for ((a, b) in steps.zipWithNext()) assertTrue("${s.name}: $steps", (b - a) * away > 0.002f)
             // Il palazzo più alto resta ben distinto dalle vie.
-            val gap = kotlin.math.abs(MapStyle.light(s.street) - steps.last())
-            assertTrue("${s.name}: $gap", gap > 0.03f)
-            println("${s.name}: velo ${MapStyle.veil(s)}, palazzi $steps, vie ${MapStyle.light(s.street)}")
+            for (heights in listOf(true, false)) {
+                val gap = kotlin.math.abs(MapStyle.light(s.street) - MapStyle.light(MapStyle.buildingColors(s, heights).last()))
+                assertTrue("${s.name}: $gap", gap > 0.03f)
+            }
         }
     }
 

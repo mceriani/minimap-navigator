@@ -192,7 +192,7 @@ class VoiceGuide {
     }
 
     companion object {
-        const val RECALC = "Ricalcolo."
+        const val RECALC = "Ricalcolo il percorso."
         const val NO_ROUTE = "Non trovo un'altra strada."
         const val NO_WAY = "Non trovo una strada per arrivarci."
         const val NO_ANSWER = "Non riesco a calcolare il percorso, continuo a provare."

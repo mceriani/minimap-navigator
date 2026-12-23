@@ -131,7 +131,7 @@ class VoiceTest {
             val files = File(assets, folder).listFiles().orEmpty().associateBy { it.name }
             assertEquals("mancano in $folder", emptyList<String>(), want.filterKeys { it !in files }.values.toList())
             assertEquals("di troppo in $folder", emptySet<String>(), files.keys - want.keys)
-            // Meno di così è un file rotto o muto: "Ricalcolo." pesa più di 2.000 byte.
+            // Meno di così è un file rotto o muto: anche la frase più corta pesa di più.
             for (f in files.values) assertTrue("$folder/${f.name}: ${want[f.name]}", f.length() > 2_000 && f.readBytes().take(4) == "OggS".toByteArray().toList())
         }
     }

@@ -466,6 +466,16 @@ class NavigationTest {
     }
 
     @Test
+    fun countsTheRoundaboutExitsInsteadOfTrustingTheEngine() {
+        fun exits(json: String) = Route.parse(json, 1)!!.plan.filter { it.turn == Turn.ROUNDABOUT }.map { it.exit }
+        assertEquals(listOf(3, 2), exits(javaClass.getResource("/percorso-vero.json")!!.readText()))
+        // Piazzale Brescia a Milano, risposte vere in cui il numero del motore è sempre 2: prima uscita, e poi la quarta.
+        val both = JSONArray(javaClass.getResource("/rotonde-vere.json")!!.readText())
+        assertEquals(listOf("Via Lorenzo di Credi" to 1), Route.parse(both.getJSONObject(0).toString(), 1)!!.plan.filter { it.turn == Turn.ROUNDABOUT }.map { it.street to it.exit })
+        assertTrue(Route.parse(both.getJSONObject(1).toString(), 1)!!.plan.any { it.turn == Turn.ROUNDABOUT && it.street == "Viale Murillo" && it.exit == 4 })
+    }
+
+    @Test
     fun choosesTheRoadNumberWrittenOnItalianSigns() {
         assertEquals("A7", Route.ref("E 62;A7"))
         assertEquals("SS36", Route.ref("SS36"))

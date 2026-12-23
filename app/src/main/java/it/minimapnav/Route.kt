@@ -179,7 +179,7 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                     out.add(Maneuver(
                         turn, if (turn == Turn.ARRIVE) route.length else c.m, route.points[c.index],
                         street = street,
-                        exit = if (ring) man.optInt("exit") else 0,
+                        exit = if (ring) exitNumber(list) else 0,
                         lengthM = if (ring) end - c.m else 0.0,
                         degrees = if (ring) side(route.at(end + RING_LOOK_M / 2).second, entry) else 0.0,
                         others = if (ring) others(list, entry) else emptyList(),
@@ -188,6 +188,14 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                 first += list.size
             }
             return out
+        }
+
+        /**
+         * Che uscita si prende: una più degli incroci dell'anello, dopo l'entrata, dove si poteva uscire. Il motore ha un numero suo, ma in
+         * certe installazioni risponde sempre 2: contate qui, le uscite sono le stesse che si vedono disegnate.
+         */
+        private fun exitNumber(list: List<JSONObject>) = 1 + list.drop(1).count { c ->
+            c.getJSONArray("entry").let { e -> (0 until e.length()).count { e.getBoolean(it) } } > 1
         }
 
         /** Le altre uscite della rotonda. La strada appena lasciata e quella che si prende non contano. */

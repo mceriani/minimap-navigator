@@ -22,5 +22,5 @@ Le strade arrivano dalle tile vettoriali gratuite di [OpenFreeMap](https://openf
 Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Licenze" del menu.
 I semafori d'Italia (`app/src/main/assets/semafori.bin`) sono un estratto di OpenStreetMap, sotto ODbL: lo rifà il lavoro
 "Semafori d'Italia" con [scripts/semafori.py](scripts/semafori.py), dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
-Anche le strade e il percorso usati nelle prove (`strade-milano.txt.gz` e `percorso-vero.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`) vengono da OpenStreetMap e
+Anche le strade e il percorso usati nelle prove (`strade-milano.txt.gz`, `percorso-vero.json` e `rotonde-vere.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`) vengono da OpenStreetMap e
 restano sotto ODbL.

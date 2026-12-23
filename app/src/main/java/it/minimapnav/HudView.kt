@@ -854,12 +854,16 @@ class HudView(context: Context) : View(context) {
                 o !in options -> ""
                 o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
                 detailLabel != MapStyle.Detail.MIN.label || MapStyle.Option.TILT in options -> ""
-                o == MapStyle.Option.BUILDINGS -> " (spenti da \"Minimo\")"
-                o == MapStyle.Option.HEIGHTS -> " (spenta da \"Minimo\")"
-                o == MapStyle.Option.GREEN -> " (spento da \"Minimo\")"
+                o == MapStyle.Option.BUILDINGS -> " (no \"Minimo\")"
+                o == MapStyle.Option.HEIGHTS -> " (no \"Minimo\")"
+                o == MapStyle.Option.GREEN -> " (no \"Minimo\")"
                 else -> ""
             }
-            canvas.drawText(fit(o.label + note, pw - 110 * dp), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
+            // La nota deve leggersi intera anche sugli schermi stretti: se serve la riga si scrive un po' più piccola.
+            val room = pw - 110 * dp
+            val wide = text.measureText(o.label + note)
+            if (wide > room) text.textSize = maxOf(12.5f * dp, text.textSize * room / wide * 0.99f)
+            canvas.drawText(fit(o.label + note, room), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
             // Interruttore: verde e pallino a destra se acceso, grigio e pallino a sinistra se spento.
             val sw = 48 * dp
             val sh = 26 * dp

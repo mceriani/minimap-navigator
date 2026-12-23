@@ -2,7 +2,10 @@ package it.minimapnav
 
 import java.io.File
 import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -162,6 +165,50 @@ class JourneyTest {
         for (v in listOf(15.0, 31.0, 47.0, 57.0)) assertTrue("$v", !road(v).fastAfter(2))
     }
 
+    /**
+     * Un percorso dritto, poi una manovra. [before] e [after] = le medie del motore, all'ora; [forks] = a quanti metri prima della manovra ci sono
+     * altri bivi.
+     */
+    private fun turnAfter(type: String, modifier: String, before: Double, after: Double, vararg forks: Int): Maneuver {
+        // Un incrocio ogni 50 m, la manovra è a 1500.
+        val points = (0..40).map { Geo.move(45.0, 9.0, 0.0, it * 50.0).let { p -> LL(p.first, p.second) } }
+        fun crossing(i: Int) = JSONObject().put("geometry_index", i).put("duration", 50 / ((if (i < 30) before else after) / 3.6)).put("bearings", JSONArray())
+            .put("entry", JSONArray(List(if (i == 30 || (30 - i) * 50 in forks) 2 else 1) { true }))
+        fun step(type: String, modifier: String, list: List<Int>) = JSONObject().put("name", "").put("duration", list.sumOf { crossing(it).getDouble("duration") })
+            .put("maneuver", JSONObject().put("type", type).put("modifier", modifier)).put("intersections", JSONArray(list.map { crossing(it) }))
+        val steps = listOf(step("depart", "", (0..29).toList()), step(type, modifier, (30..39).toList()), step("arrive", "", listOf(40)))
+        val json = JSONObject().put("routes", JSONArray().put(JSONObject().put("geometry", Polyline.encode(points)).put("legs", JSONArray().put(JSONObject().put("steps", JSONArray(steps))))))
+        return Route.parse(json.toString(), 1)!!.plan.first()
+    }
+
+    /** L'uscita di una superstrada finisce su una rampa lenta: conta come ci si arriva, altrimenti "esci a destra" si sente a 110 m. */
+    @Test fun uscita_da_una_superstrada_annunciata_presto_anche_se_la_rampa_e_lenta() {
+        assertTrue(turnAfter("off ramp", "slight right", 85.0, 30.0).fast)
+        assertTrue("con un'altra uscita poco prima", turnAfter("off ramp", "slight right", 85.0, 30.0, 200).fast)
+        assertFalse("da una strada lenta verso una veloce", turnAfter("on ramp", "slight right", 35.0, 85.0).fast)
+    }
+
+    /** "Gira a destra" detto a 250 metri con un'altra via in mezzo manderebbe in quella. */
+    @Test fun svolta_secca_con_un_bivio_prima_non_si_annuncia_troppo_presto() {
+        for (side in listOf("left", "right", "sharp left", "sharp right")) {
+            assertTrue(side, turnAfter("turn", side, 85.0, 30.0).fast)
+            assertTrue("$side, bivio lontano", turnAfter("turn", side, 85.0, 30.0, 500).fast)
+            assertFalse("$side, bivio in mezzo", turnAfter("turn", side, 85.0, 30.0, 200).fast)
+        }
+    }
+
+    /** In un viale veloce con un bivio ogni poco si evita solo il primo pezzo, come nelle altre vie; sulle strade senza bivi si va più in là. */
+    @Test fun strada_chiusa_corta_nei_viali_con_tanti_bivi() {
+        fun closed(every: Int, motorway: Boolean = false): Double {
+            val p = (0..60).map { Geo.move(45.0, 9.0, 0.0, it * 50.0).let { q -> LL(q.first, q.second) } }
+            val r = Route(1, p, (0..59).map { Crossing(it * 50.0, it, if (it % every == 0) 2 else 1, motorway, false, false, 50 / (72 / 3.6)) }, emptyList())
+            return ClosedRoad.leftAt(r, 610.0)!!.points.zipWithNext().sumOf { (a, b) -> Geo.distance(a, b) }
+        }
+        assertEquals("viale, un bivio ogni 200 m", 200.0, closed(4), 5.0)
+        assertEquals("superstrada, uno ogni 600 m", 1800.0, closed(12), 5.0)
+        assertEquals("autostrada, anche con tanti svincoli", 1600.0, closed(4, true), 5.0)
+    }
+
     @Test fun strada_chiusa_compare_da_sola_quando_si_esce_dal_percorso() {
         val o = ClosedOffer()
         var t = 0L
@@ -190,6 +237,25 @@ class JourneyTest {
         assertEquals(setOf(0), (run(2, true, 3) + run(15, false, 4, Turn.LEFT)).toSet())
         run(4, true, 4)
         assertTrue("alla prossima uscita sì", o.side != 0)
+    }
+
+    /** Chi trova chiuso ignora il percorso nuovo ed esce di nuovo: il tasto è già lì, e deve restarci fermo. */
+    @Test fun strada_chiusa_resta_dov_e_se_si_esce_di_nuovo() {
+        val o = ClosedOffer()
+        var t = 0L
+        fun run(s: Int, off: Boolean, route: Int, turn: Turn? = null) = (1..s * 10).map { t += 100; o.tick(off, route, turn, t); o.side }
+        run(1, false, 1)
+        run(2, true, 1)
+        assertEquals(setOf(1), run(6, false, 2, Turn.LEFT).toSet())
+        val again = run(2, true, 2, Turn.LEFT) + run(6, false, 3, Turn.RIGHT) + run(2, true, 3) + run(5, false, 4, Turn.RIGHT)
+        assertEquals("né sparire né cambiare lato", setOf(1), again.toSet())
+        // Anche se la seconda uscita era un salto del GPS, e dopo si è ancora sullo stesso percorso.
+        assertEquals(setOf(1), (run(1, true, 4) + run(5, false, 4, Turn.RIGHT)).toSet())
+        assertEquals("poi se ne va", 0, run(15, false, 4).last())
+        // Senza risposta sparisce lo stesso dopo mezzo minuto.
+        run(2, true, 4)
+        run(5, false, 5)
+        assertEquals(0, run(31, true, 5).last())
     }
 
     @Test fun auto_simulata_passa_al_percorso_nuovo_solo_se_ci_sta_sopra() {

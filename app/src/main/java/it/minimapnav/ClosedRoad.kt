@@ -102,8 +102,14 @@ class ClosedRoad private constructor(
 
     /** Il primo incrocio da cui si può lasciare la strada, abbastanza lontano da [from]. */
     private fun next(from: Int): Int? {
-        val need = if (old.fastAfter(from)) FAST_MIN_M else TOWN_MIN_M
+        val need = if (old.crossings[from].motorway || old.fastAfter(from) && !dense(from)) FAST_MIN_M else TOWN_MIN_M
         return old.crossings.indices.firstOrNull { it > from && old.crossings[it].m - old.crossings[from].m >= need && old.crossings[it].ways > 1 }
+    }
+
+    /** Un viale veloce di città: ha un bivio ogni poco, e chiuderne più di un chilometro costa un giro lungo per niente. */
+    private fun dense(from: Int): Boolean {
+        val m = old.crossings[from].m
+        return old.crossings.subList(from + 1, old.crossings.size).count { it.ways > 1 && it.m > m + 1 && it.m <= m + DENSE_OVER_M } >= DENSE_WAYS
     }
 
     companion object {
@@ -112,6 +118,8 @@ class ClosedRoad private constructor(
         /** In autostrada si evita fino al primo bivio dopo questi metri: prima si rientrerebbe dallo stesso casello. */
         private const val FAST_MIN_M = 1500.0
         private const val TOWN_MIN_M = 200.0
+        private const val DENSE_OVER_M = 1000.0
+        private const val DENSE_WAYS = 5
         /** Un bivio più vicino di così non si fa in tempo a prenderlo. */
         const val TURN_OFF_M = 30.0
         private const val APPROACH_M = 250.0

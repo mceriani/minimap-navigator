@@ -73,6 +73,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val ASK_NOTES = 2
         /** Per quanto resta il tasto "Annulla" dopo aver segnalato una strada chiusa. */
         private const val UNDO_MS = 12_000L
+        /** Per quanto "Annulla", appena comparso, non sente i tocchi. */
+        private const val UNDO_WAIT_MS = 1_000L
         private const val ROADS_WAIT_MS = 12_000L
         /** Quanto davanti al centro della freccia comincia la linea del percorso: sotto la sua punta, che arriva a 18. */
         private const val ROUTE_START_DP = 8.0
@@ -286,7 +288,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     HudView.Button.MENU -> hud.menuOpen = true
                     HudView.Button.SEARCH -> openSearch()
                     HudView.Button.CLOSED -> closeRoad()
-                    HudView.Button.REOPEN -> undoClosed()
+                    // Compare sotto il dito che ha appena premuto "strada chiusa": un secondo tocco, o un dito che rimbalza, non deve riaprirla.
+                    HudView.Button.REOPEN -> if (SystemClock.elapsedRealtime() - undoSince >= UNDO_WAIT_MS) undoClosed()
                     HudView.Button.PAUSE -> togglePause()
                     HudView.Button.FASTER -> journey.faster()
                     // Fuori dal menu è l'"Annulla" della destinazione che aspetta il GPS.
@@ -1460,6 +1463,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         Journey.running()?.setTolls(hud.tolls)
     }
 
+    /** Quando è comparso "Annulla". */
+    private var undoSince = 0L
     private val hideUndo = Runnable { hud.offerUndo = false }
     private val closedOffer = ClosedOffer()
 
@@ -1492,6 +1497,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             closing = closed.name
             hud.closedRoads = journey.closedCount
             hud.offerUndo = true
+            undoSince = SystemClock.elapsedRealtime()
             main.removeCallbacks(hideUndo)
             main.postDelayed(hideUndo, UNDO_MS)
         }

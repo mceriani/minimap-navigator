@@ -49,6 +49,7 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
         private const val SHADOW_MAX_M = 20.0
         /** Quanto terreno in più coprono, in parti del raggio della vista: di più vuol dire rifarle meno spesso, ma più grandi. */
         private const val SHADOW_SPARE = 0.6
+        private const val BEHIND_STEP_M = 10.0
         private val NO_SHADOWS = Shadows(LL(0.0, 0.0), 0.0, emptySet(), emptyList())
 
         /**
@@ -61,9 +62,10 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
             val roads = tiles.flatMap { it.drawn }
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, fin dove si vede.
             val near = view.reachM * 1.5 + 60
-            val ridden = line?.road(done - near, min(endM, done + near)).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
+            val start = line?.let { behind(it, done, near, view) } ?: 0.0
+            val ridden = line?.road(start, min(endM, done + near)).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
             val shapes = RoadShapes(view.car.lat).build(roads, tiles.flatMap { it.greens }, view.middle, view.zoom, view.reachM, view.crumbsM,
-                line?.between(done - near, min(endM, done + near)).orEmpty(), ridden) { minor || !it.private }
+                line?.between(start, min(endM, done + near)).orEmpty(), ridden) { minor || !it.private }
             fun seen(l: List<LL>) = l.filter { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 }
             // Il posto di un'icona vale per tutto il mezzo livello di zoom: calcolato su quello esatto, si sposterebbe di continuo.
             fun aside(l: List<LL>, was: Places?): Places {
@@ -73,6 +75,16 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
             }
             return RoadPicture(view, shapes, ridden, if (heights && view.zoom > MapStyle.SHADOW_MIN_ZOOM - ZOOM_STEP) shadows(tiles.toSet(), view, before?.shadows) else NO_SHADOWS, aside(fuels, before?.fuelPlaces),
                 aside(parkings.map { it.at }, before?.parkingPlaces))
+        }
+
+        /**
+         * Da che metro della linea si segna la strada percorsa: da dove è entrata l'ultima volta nella vista. Girando attorno a un isolato
+         * la strada di prima può rientrare da un'altra parte, e lì ne resterebbe un pezzo staccato.
+         */
+        private fun behind(line: TripLine, done: Double, near: Double, view: View): Double {
+            var m = done
+            while (m > done - near && line.at(m).let { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) } < view.reachM * 1.1) m -= BEHIND_STEP_M
+            return m
         }
 
         /** Le ombre cadono sempre a sud est, come se il sole fosse fermo: girano con la mappa e con i palazzi. */

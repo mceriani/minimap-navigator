@@ -251,6 +251,19 @@ class MapTest {
     }
 
     @Test
+    fun aroundABlockTheRoadBehindHasNoStrayPiece() {
+        // Si scende a est, si esce dalla vista, si risale fino all'auto: la discesa è di nuovo in vista, ma non è la strada appena dietro.
+        val path = listOf(at(100.0, 200.0), at(100.0, -205.0), at(0.0, -205.0), at(0.0, 300.0))
+        val line = TripLine(path, path.zipWithNext { a, b -> street(a, b) })
+        val done = 405.0 + 100 + 205
+        val view = RoadPicture.View(line.at(done), 0.0, 16.0, 170.0, round = true)
+        val p = RoadPicture.of(view, emptyList(), line, done, line.length, true, emptyList(), emptyList(), emptyList())
+        val points = p.ridden.flatMap { it.points }
+        assertTrue(points.isNotEmpty() && points.all { meters(it, LL(it.lat, at(0.0, 0.0).lon)) < 5 })
+        assertTrue("arriva fuori dalla vista", points.maxOf { meters(it, view.middle) } > view.reachM)
+    }
+
+    @Test
     fun turnArrowIsReadableOnEveryRouteColor() {
         val white = 0xFFFFFFFF.toInt()
         assertEquals(listOf("Neon", "Nebbia"), RadarStyle.ALL.filter { MapStyle.inkOn(it.route) != white }.map { it.name })

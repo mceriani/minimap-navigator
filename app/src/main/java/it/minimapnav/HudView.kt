@@ -90,7 +90,7 @@ class HudView(context: Context) : View(context) {
     fun tiltFree() = RectF(20 * dp, freeArea.top, width - 20 * dp, freeArea.bottom + 33 * dp)
 
     /** Dove sta l'auto sullo schermo: la mappa viene centrata su questo punto. */
-    fun carPoint(w: Float, h: Float): PointF =
+    fun carPoint(w: Float, h: Float, tilted: Boolean = this.tilted): PointF =
         if (round) {
             val (cx, cy, r) = circle(w, h)
             PointF(cx, cy + r * (if (tilted) 138f else 140f) / 360f)

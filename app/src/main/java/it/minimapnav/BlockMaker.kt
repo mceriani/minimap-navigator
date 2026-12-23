@@ -50,6 +50,9 @@ class FlatPlane private constructor(private val cx: Double, private val cy: Doub
     /** Metà del lato di un quadrato ([CellId]). */
     val halfM get() = meters(CellId.SIDE / 2)
 
+    /** Quanti metri è lontano [p] dal quadrato centrato qui, 0 se è dentro. */
+    fun outside(p: LL): Double = fromLL(p).let { hypot(max(0.0, abs(it.x) - halfM), max(0.0, abs(it.y) - halfM)) }
+
     fun toLL(p: Coordinate): LL = toLL(p.x, p.y)
     fun toLL(x: Double, y: Double): LL {
         val east = (x / scale + cx) / WORLD

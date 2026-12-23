@@ -123,6 +123,36 @@ class TiltTest {
     }
 
     @Test
+    fun topViewCoversWhatIsNotReady() {
+        val s = TiltSwitch()
+        var changes = 0
+        var was = false
+        fun run(from: Double, to: Double, state: (Double) -> Pair<Boolean, Boolean>) {
+            var t = from
+            while (t < to) { val (near, far) = state(t); if (s.step(t, near, far) != was) { was = !was; changes++ }; t += .2 }
+        }
+        run(0.0, 4.0) { false to false }
+        assertTrue("si parte dall'alto", !s.tilted)
+        run(4.0, 6.0) { true to false }
+        assertTrue("manca ancora qualcosa lontano", !s.tilted)
+        run(6.0, 8.0) { true to true }
+        assertTrue(s.tilted)
+        // Un quadrato in ritardo di un secondo, o uno lontano, non fanno cambiare vista.
+        run(8.0, 40.0) { t -> (t % 10 > 1) to false }
+        assertTrue(s.tilted && changes == 1)
+        run(40.0, 42.0) { false to false }
+        assertTrue("manca vicino", !s.tilted)
+        run(42.0, 54.0) { true to true }
+        assertTrue("prima di risalire si aspetta", !s.tilted)
+        run(54.0, 60.0) { true to true }
+        assertTrue(s.tilted)
+        changes = 0
+        // Nel caso peggiore, con la mappa che va e viene, i cambi restano pochi.
+        run(60.0, 180.0) { t -> (t % 4 > 2).let { it to it } }
+        assertTrue("$changes cambi in due minuti", changes <= 14)
+    }
+
+    @Test
     fun cellsCoverTheirTiles() {
         assertEquals(tile, cell.tiles[0])
         assertEquals(4, cell.tiles.toSet().size)

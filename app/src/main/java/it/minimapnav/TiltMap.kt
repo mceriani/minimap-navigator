@@ -42,6 +42,11 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         nearAt = 0L
         farFrom = Double.NaN
         hazeFor = null
+        signsWere = ""
+        cleared = false
+        scale = 0.0
+        onLine = false
+        wasLat = 0.0
         return Style.Builder().fromJson(TiltStyle.build(colors, lat, green)).withImage(TiltStyle.LIGHT_ICON, TiltIcons.light())
     }
 
@@ -74,6 +79,42 @@ class TiltMap(val colors: TiltColors, private val tiles: NearTiles, private val 
         if (p.width == side && p.leftMargin == left && p.topMargin == top) return
         map.layoutParams = FrameLayout.LayoutParams(side, side, Gravity.TOP or Gravity.START).apply { setMargins(left, top, 0, 0) }
     }
+
+    /** Torna grande quanto lo schermo, per la mappa vista dall'alto. */
+    fun spread(map: MapView) {
+        map.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    }
+
+    /** Come si vedrebbe adesso con la vista inclinata. */
+    private fun standing(hud: HudView, now: Now): TiltView {
+        val dp = hud.resources.displayMetrics.density.toDouble()
+        val point = hud.carPoint(hud.width.toFloat(), hud.height.toFloat(), true)
+        val t = trip
+        val car = t?.at(now.doneM) ?: LL(now.lat, now.lon)
+        val heading = t?.mapBearing(now.doneM) ?: now.heading
+        val b = hud.border(hud.width.toFloat(), hud.height.toFloat())
+            ?: return TiltView(car, heading, TiltView.scaleFor(now.kmh, null), hud.width / dp, hud.height / dp, point.x / dp, point.y / dp)
+        val side = b.third * 2 / dp
+        return TiltView(car, heading, TiltView.scaleFor(now.kmh, side), side, side, (point.x - b.first + b.third) / dp, (point.y - b.second + b.third) / dp)
+    }
+
+    /** Mentre si guarda dall'alto: prepara i quadrati e la linea. */
+    fun prepare(hud: HudView, now: Now) {
+        if (hud.width == 0) return
+        if (now.trip !== demo) take(now.trip)
+        ask(standing(hud, now), trip, now)
+    }
+
+    /** true se attorno all'auto, fino a [near] metri, è tutto pronto; il secondo valore vale fino a [far] metri, linea compresa. */
+    fun covered(hud: HudView, now: Now, near: Double, far: Double): Pair<Boolean, Boolean> {
+        if (hud.width == 0) return false to false
+        val view = standing(hud, now)
+        val gap = view.cells().filter { cells.ready(it) == null }.minOfOrNull { FlatPlane.of(it).outside(view.car) } ?: Double.MAX_VALUE
+        return (gap > near) to (gap > far && trip?.ready(now.doneM) != false)
+    }
+
+    /** true quando in [style] ci sono già isolati e strade. */
+    fun drawn(style: Style?) = style != null && pushed?.style === style
 
     /** Un fotogramma: muove la telecamera e fa partire quello che c'è da rifare. */
     fun frame(map: MapLibreMap, view: MapView, hud: HudView, now: Now, dt: Double) {

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import android.view.View
 import android.view.WindowManager
 import android.view.Choreographer
 import android.view.GestureDetector
@@ -87,6 +88,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private const val NEAR_M = 1700.0
         /** Vista inclinata: quanto percorso davanti può servire, e quanto vicino all'auto cercare la strada dove si è. */
         private const val TILT_SHOWN_M = 2500.0
+        /** Più di così la mappa non resta coperta tra una vista e l'altra, anche se quella nuova non ha ancora disegnato. */
+        private const val VEIL_MAX_MS = 2500L
         private const val STREET_M = 25.0
     }
 
@@ -122,6 +125,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var demo: DemoDrive? = null
     /** La vista inclinata, se accesa. Non è ancora nel menu: si accende solo dalle prove (extra "inclinata": 1 notte, 2 giorno). */
     private var tilt: TiltMap? = null
+    /** La vista inclinata se è lei che si vede adesso: dove non è pronta la mappa si guarda dall'alto, con gli stessi colori. */
+    private val tiltShown get() = tilt?.takeIf { hud.tilted }
+    private val tiltSwitch = TiltSwitch()
+    /** Copre la mappa mentre si passa da una vista all'altra. */
+    private lateinit var veil: View
+    private var veilSince = 0L
+    private var flatStyle: Style? = null
+    private var tiltChecked = 0L
 
     // Stato per i messaggi in alto: vengono ricalcolati di continuo, così spariscono da soli quando il problema finisce.
     private var permissionDenied = false
@@ -149,6 +160,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val root = FrameLayout(this)
         root.setBackgroundColor(HudView.BACKGROUND)
         root.addView(mapView)
+        veil = View(this).apply { alpha = 0f }
+        root.addView(veil)
         root.addView(hud)
         setContentView(root)
 
@@ -185,7 +198,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
         when (intent.getIntExtra("inclinata", 0)) { 1 -> TiltColors.NIGHT; 2 -> TiltColors.DAY; else -> null }?.let { c ->
             tilt = TiltMap(c, nearTiles) { r -> runOnUiThread(r) }
-            hud.tilted = true
             hud.style = c.radar
         }
         hud.version = "v" + BuildConfig.VERSION_NAME + " · " + BuildConfig.GIT_SHA
@@ -322,7 +334,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun applyStyle() {
         val m = map ?: return
-        tilt?.let { t -> m.setStyle(t.style(MapStyle.Option.GREEN in options, if (hasFix) lat else 45.5)); return }
+        tiltShown?.let { t -> m.setStyle(t.style(MapStyle.Option.GREEN in options, if (hasFix) lat else 45.5)); return }
         // Dopo il cambio di stile il percorso va ridisegnato nella nuova mappa.
         val builder = Style.Builder().fromJson(MapStyle.build(hud.style, detail, options))
             .withImage(MapStyle.ICON_FUEL, Icons.fuel())
@@ -332,6 +344,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             .withImage(MapStyle.ICON_SHIELD_GREEN, Icons.shield(Icons.SHIELD_GREEN))
             .withImage(MapStyle.ICON_SHIELD_BLUE, Icons.shield(Icons.SHIELD_BLUE))
         m.setStyle(builder) {
+            flatStyle = it
             focusStyle = null
             picture?.let { p -> pushPicture(it, p) }
             pushRoute()
@@ -782,6 +795,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         routeSearch.shutdown()
         arrowSearch.shutdown()
         pictureWork.shutdown()
+        veil.animate().cancel()
         tilt?.close()
         if (nearTilesMade.isInitialized()) nearTiles.close()
         super.onDestroy()
@@ -883,7 +897,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.speed = speed
         checkRoads()
         wantTiles()
-        if (tilt == null) {
+        chooseView()
+        if (tiltShown == null) {
             updateArrows()
             drawArrows(dt)
             drawLights()
@@ -1005,7 +1020,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     private fun updateCamera(dt: Double) {
         val m = map ?: return
-        tilt?.let { tiltCamera(it, m, dt); return }
+        tiltShown?.let { tiltCamera(it, m, dt); return }
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         if (w == 0f || h == 0f) return
@@ -1029,6 +1044,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             .target(LatLng(lat, lon))
             .zoom(zoom)
             .bearing(Math.toDegrees(heading))
+            .tilt(0.0)
             .padding(0.0, top, 0.0, bottom)
             .build()
         m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
@@ -1043,15 +1059,51 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** La vista inclinata muove la telecamera da sola: sa dov'è la corsia e quanto manca alla svolta. */
     private fun tiltCamera(t: TiltMap, m: MapLibreMap, dt: Double) {
         t.place(mapView, hud)
-        val d = demo
-        val trip = d?.current()
-        val done = d?.done ?: 0.0
-        t.frame(m, mapView, hud, TiltMap.Now(lat, lon, heading, speed * 3.6, trip, done, trip?.shownTo(done, TILT_SHOWN_M) ?: 0.0, d?.end(), MapStyle.Option.LIGHTS in options,
-            setOf(hud.streetName, hud.maneuverStreet)), dt)
+        t.frame(m, mapView, hud, tiltNow(), dt)
         val now = System.currentTimeMillis()
         if (now - lastStreetCheck > 1000) {
             lastStreetCheck = now
             hud.streetName = streetNear(LL(lat, lon), heading)
+        }
+    }
+
+    private fun tiltNow(): TiltMap.Now {
+        val d = demo
+        val trip = d?.current()
+        val done = d?.done ?: 0.0
+        return TiltMap.Now(lat, lon, heading, speed * 3.6, trip, done, trip?.shownTo(done, TILT_SHOWN_M) ?: 0.0, d?.end(), MapStyle.Option.LIGHTS in options,
+            setOf(hud.streetName, hud.maneuverStreet))
+    }
+
+    /** Dove la vista inclinata non è pronta si passa da soli a quella dall'alto, e poi si torna. */
+    private fun chooseView() {
+        val t = tilt ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!hasFix || now - tiltChecked < 200) return
+        tiltChecked = now
+        val state = tiltNow()
+        if (tiltShown == null) t.prepare(hud, state)
+        if (veilSince > 0) {
+            val style = map?.style
+            val done = if (tiltShown != null) t.drawn(style) else style != null && style === flatStyle
+            if (veil.alpha == 1f && hud.tilted == tiltSwitch.tilted && (done || now - veilSince > VEIL_MAX_MS)) {
+                veilSince = 0L
+                // Un attimo in più, perché la mappa abbia già disegnato quello che le è appena arrivato.
+                veil.animate().alpha(0f).setStartDelay(150).setDuration(250)
+            }
+            return
+        }
+        val (near, far) = t.covered(hud, state, TiltSwitch.NEAR_M, TiltSwitch.FAR_M)
+        if (tiltSwitch.step(now / 1000.0, near, far) == hud.tilted) return
+        veilSince = now
+        veil.setBackgroundColor(t.colors.block)
+        veil.animate().alpha(1f).setStartDelay(0).setDuration(200).withEndAction {
+            hud.tilted = tiltSwitch.tilted
+            hud.tilt = null
+            zoom = 0.0
+            if (!hud.tilted) t.spread(mapView)
+            Log.i(TAG, if (hud.tilted) "vista: inclinata" else "vista: dall'alto, i quadrati non sono pronti")
+            applyStyle()
         }
     }
 
@@ -1113,7 +1165,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (now - lastRoadCheck < 2000) return
         lastRoadCheck = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
-        val t = tilt
+        val t = tiltShown
         val n = if (t != null) t.readyCells else try {
             m.queryRenderedFeatures(box, *MapStyle.ROAD_LAYERS).size
         } catch (e: Exception) {
@@ -1315,7 +1367,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Velocità massima credibile (m/s) sulla strada sotto l'auto: 50 km/h in città, di più su superstrade e autostrade. */
     private fun speedLimitAt(m: MapLibreMap, p: LL, dir: Double): Double {
-        if (tilt != null) {
+        if (tiltShown != null) {
             val roads = nearTiles.get(Geo.tilesAround(p, STREET_M)).values.flatMap { it.roads }.filter { passes(it.points, p) }.map { NamedLine(it.cls, it.points) }
             return DemoRoute.speedLimitKmh(Guidance.streetAlong(roads, p, dir)) / 3.6
         }

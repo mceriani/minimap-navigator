@@ -8,17 +8,18 @@ import java.security.MessageDigest
  * Le frasi con i nomi delle vie. Non si possono registrare tutte prima, quindi si creano in rete appena si sa il percorso e restano sul
  * telefono: la strada di tutti i giorni si paga una volta sola. Se manca la rete non succede niente, si dice la frase senza nome.
  *
- * [make] chiede il suono al servizio e lancia IOException se non ci riesce. [voice] entra nel nome dei file: cambiando voce quelli
- * vecchi non si usano più.
+ * [make] chiede al servizio il suono di una frase con una certa voce, e lancia IOException se non ci riesce. [voice] è la voce scelta adesso:
+ * entra nel nome dei file, così ognuna ha i suoi. [rise] dice quanto un suono finisce come una domanda ([ToneCheck]): se troppo, si rifà.
  */
 class VoiceNames(
     private val dir: File,
-    private val voice: String,
-    private val make: (String) -> ByteArray,
+    private val voice: () -> String,
+    private val make: (String, String) -> ByteArray,
     private val clock: () -> Long,
     /** Caratteri già chiesti questo mese, e come ricordarne altri: oltre [MONTH_CHARS] ci si ferma, perché poi si paga. */
     private val spent: () -> Int,
     private val spend: (Int) -> Unit,
+    private val rise: (File) -> Double = { 0.0 },
 ) {
     private val lock = Object()
     private var wanted: List<Words> = emptyList()
@@ -28,7 +29,7 @@ class VoiceNames(
     private val maker = Thread({ while (true) fetch(take() ?: break) }, "voce-nomi").apply { isDaemon = true; start() }
 
     /** Il file con il suono di [w] con il nome, se c'è già. */
-    fun find(w: Words): File? = if (w.full == w.plain) null else file(w).takeIf { it.length() > 0 }
+    fun find(w: Words): File? = if (w.full == w.plain) null else file(w, voice()).takeIf { it.length() > 0 }
 
     /** Le frasi che serviranno, dalla più vicina. Sostituisce la lista di prima: dopo un ricalcolo quelle vecchie non servono. */
     fun prepare(words: List<Words>): Unit = synchronized(lock) {
@@ -48,7 +49,7 @@ class VoiceNames(
         lock.notifyAll()
     }
 
-    private fun file(w: Words): File {
+    private fun file(w: Words, voice: String): File {
         val id = MessageDigest.getInstance("SHA-1").digest("$voice|${w.full}".toByteArray()).joinToString("") { "%02x".format(it) }
         return File(dir, "$id.ogg")
     }
@@ -65,15 +66,8 @@ class VoiceNames(
 
     private fun fetch(w: Words) {
         try {
-            // Si contano prima di chiedere: se la risposta si perde per strada, il servizio li ha contati lo stesso.
-            spend(w.full.length)
-            val sound = make(w.full)
-            if (sound.isEmpty()) throw IOException("Risposta vuota")
-            dir.mkdirs()
-            // Prima con un altro nome: un file scritto a metà non deve sembrare pronto.
-            val part = File(dir, "nuovo.parte")
-            part.writeBytes(sound)
-            if (!part.renameTo(file(w))) throw IOException("Non posso salvare la frase")
+            val who = voice()
+            if (!best(w.full, who).renameTo(file(w, who))) throw IOException("Non posso salvare la frase")
             synchronized(lock) { failures = 0 }
             tidy()
         } catch (e: IOException) {
@@ -83,6 +77,32 @@ class VoiceNames(
                 failures++
             }
         }
+    }
+
+    /** La stessa frase esce ogni volta con un tono un po' diverso: si riprova finché non chiude in basso, e si tiene la migliore. */
+    private fun best(text: String, who: String): File {
+        dir.mkdirs()
+        // Con un altro nome: un file scritto a metà non deve sembrare pronto.
+        val part = File(dir, "nuovo.parte")
+        val best = File(dir, "migliore.parte")
+        var least = Double.MAX_VALUE
+        for (n in 1..TAKES) {
+            if (n > 1 && spent() + text.length > MONTH_CHARS) break
+            try {
+                // Si contano prima di chiedere: se la risposta si perde per strada, il servizio li ha contati lo stesso.
+                spend(text.length)
+                // Il punto esclamativo aiuta a chiudere in basso le frasi che con il punto continuano a salire.
+                val sound = make(who, if (n == TAKES) text.removeSuffix(".") + "!" else text)
+                if (sound.isEmpty()) throw IOException("Risposta vuota")
+                part.writeBytes(sound)
+            } catch (e: IOException) {
+                if (least < Double.MAX_VALUE) break else throw e
+            }
+            val r = rise(part)
+            if (r < least && part.renameTo(best)) least = r
+            if (r <= RISE_OK) break
+        }
+        return best
     }
 
     /** Oltre il limite si buttano le frasi più vecchie. */
@@ -100,6 +120,9 @@ class VoiceNames(
     companion object {
         /** Il servizio ne regala un milione al mese: un margine per le frasi create altrove. */
         const val MONTH_CHARS = 800_000
+        private const val TAKES = 3
+        /** Semitoni: provato su 413 frasi, trova 112 domande su 113 e ne scambia per domande 12 su 300 che non lo sono. */
+        private const val RISE_OK = 3.0
         private const val RETRY_MS = 30_000L
         private const val RETRY_MAX_MS = 900_000L
         private const val MAX_BYTES = 80_000_000L

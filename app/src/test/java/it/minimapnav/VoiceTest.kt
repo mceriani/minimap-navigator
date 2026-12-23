@@ -206,6 +206,49 @@ class VoiceTest {
         assertEquals(listOf("buona"), log)
     }
 
+    @Test fun laFraseCheSembraUnaDomandaSiRifa() {
+        val dir = Files.createTempDirectory("tono").toFile()
+        try {
+            val asked = Collections.synchronizedList(ArrayList<String>())
+            // Il primo suono sale tanto, il secondo un po', il terzo di più: resta il secondo. L'altra frase va bene subito.
+            val rises = mapOf(1 to 9.0, 2 to 4.0, 3 to 6.0, 4 to 0.5)
+            val n = VoiceNames(dir, { "voce" }, { _, text -> asked += text; byteArrayOf(asked.size.toByte()) }, { 0L }, { 0 }, {}, { rises.getValue(it.readBytes()[0].toInt()) })
+            val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
+            val roma = Words("Gira a sinistra in via Roma.", "Gira a sinistra.")
+            n.prepare(listOf(verdi, roma))
+            until("le due frasi") { n.find(roma) != null }
+            n.close()
+            assertEquals(listOf(verdi.full, verdi.full, "Gira a destra in via Verdi!", roma.full), asked)
+            assertEquals(2, n.find(verdi)!!.readBytes()[0].toInt())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** Un suono con il tono dato, in Hz, momento per momento: una "voce" fatta di denti di sega. */
+    private fun hum(rate: Int, seconds: Double, hz: (Double) -> Double): FloatArray {
+        var phase = 0.0
+        return FloatArray((rate * seconds).toInt()) { i -> phase += hz(i.toDouble() / rate) / rate; (0.5 * (2 * (phase % 1.0) - 1)).toFloat() }
+    }
+
+    @Test fun ilFinaleCheSaleSiRiconosce() {
+        for (rate in listOf(24_000, 48_000)) {
+            // Scende da 240 a 150 Hz; uguale, ma in fondo risale a 300; piatta.
+            val down = { t: Double -> 240 - 60 * t }
+            assertEquals(0.0, ToneCheck.rise(hum(rate, 1.5, down), rate), 0.01)
+            val up = ToneCheck.rise(hum(rate, 1.5) { t -> if (t < 1.2) down(t) else down(1.2) + (t - 1.2) * 450 }, rate)
+            assertTrue("$up", up > 6)
+            assertTrue(ToneCheck.rise(hum(rate, 1.5) { 200.0 }, rate) < 1)
+        }
+        assertEquals(0.0, ToneCheck.rise(FloatArray(24_000), 24_000), 0.0)
+        assertEquals(0.0, ToneCheck.rise(FloatArray(10), 24_000), 0.0)
+    }
+
+    @Test fun lOttavaUscita() {
+        assertEquals("Alla rotonda prendi l'ottava uscita.", VoiceGuide.immediate(Cue("k", Turn.ROUNDABOUT, 0.0, exit = 8), null).plain)
+        assertEquals("Alla rotonda prendi la settima uscita.", VoiceGuide.immediate(Cue("k", Turn.ROUNDABOUT, 0.0, exit = 7), null).plain)
+    }
+
     @Test fun iNomiSiCreanoUnaVoltaESenzaReteSiAspetta() {
         val dir = Files.createTempDirectory("nomi").toFile()
         try {
@@ -213,7 +256,7 @@ class VoiceTest {
             var online = false
             var month = 0
             val asked = Collections.synchronizedList(ArrayList<String>())
-            fun names() = VoiceNames(dir, "voce", { asked += it; if (!online) throw IOException("niente rete"); byteArrayOf(1, 2) }, { now }, { month }, { month += it })
+            fun names() = VoiceNames(dir, { "voce" }, { _, text -> asked += text; if (!online) throw IOException("niente rete"); byteArrayOf(1, 2) }, { now }, { month }, { month += it })
             val verdi = Words("Gira a destra in via Verdi.", "Gira a destra.")
             val roma = Words("Gira a sinistra in via Roma.", "Gira a sinistra.")
             val n = names()

@@ -12,15 +12,22 @@ import java.time.YearMonth
 import org.json.JSONException
 import org.json.JSONObject
 
+/** Le voci tra cui scegliere. [folder] è la cartella delle sue registrazioni dentro l'app. */
+enum class Speaker(val label: String, val folder: String, val google: String) {
+    FIRST("Voce 1", "voce/1", "it-IT-Chirp3-HD-Callirrhoe"),
+    SECOND("Voce 2", "voce/2", "it-IT-Chirp3-HD-Despina"),
+}
+
 /**
  * La voce delle indicazioni, tutta insieme: [trip] va attaccato al [Navigator] e chiamato dopo ogni suo tick, il resto va da solo. Le
- * frasi senza nomi stanno nell'app; quelle con i nomi delle vie si creano in rete se [key] dà una chiave di Google.
+ * frasi senza nomi stanno nell'app; quelle con i nomi delle vie si creano in rete se c'è la chiave di Google.
+ * Voce, chiave e acceso o spento si possono cambiare anche durante il viaggio: valgono dalla frase dopo.
  */
-class Voice(context: Context, private val key: () -> String?) {
+class Voice(context: Context, private val key: GoogleKey) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("voce", Context.MODE_PRIVATE)
-    private val recorded = app.assets.list("voce").orEmpty().toSet()
-    private val names = VoiceNames(File(app.filesDir, "voce"), VOICE, ::make, SystemClock::elapsedRealtime, ::spent, ::spend)
+    private val recorded = Speaker.entries.associateWith { app.assets.list(it.folder).orEmpty().toSet() }
+    private val names = VoiceNames(File(app.filesDir, "voce"), { speaker.google }, ::make, SystemClock::elapsedRealtime, ::spent, ::spend, ::rise)
     private val player = VoicePlayer(app)
     private val queue = VoiceQueue(::find, player::play, SystemClock::elapsedRealtime) { Log.w("Voce", "Frase non detta", it) }
 
@@ -31,9 +38,15 @@ class Voice(context: Context, private val key: () -> String?) {
             if (!v) queue.hush()
         }
 
-    val trip = VoiceTrip({ if (on) queue.say(it) }, { names.prepare(if (on && !key().isNullOrEmpty()) it else emptyList()) })
+    @Volatile var speaker = Speaker.entries.firstOrNull { it.name == prefs.getString("quale", null) } ?: Speaker.FIRST
+        set(v) {
+            field = v
+            prefs.edit().putString("quale", v.name).apply()
+        }
 
-    /** Una frase qualunque, per sentire com'è il volume. */
+    val trip = VoiceTrip({ if (on) queue.say(it) }, { names.prepare(if (on && key.get() != null) it else emptyList()) })
+
+    /** Una frase qualunque, per sentire la voce e il volume. Si sente anche con la voce spenta. */
     fun sample() = queue.say(Phrase(Words("Tra trecento metri, gira a destra."), true, SystemClock.elapsedRealtime() + 3_000))
 
     /** Il viaggio è stato annullato. */
@@ -42,7 +55,7 @@ class Voice(context: Context, private val key: () -> String?) {
         queue.hush()
     }
 
-    /** È tornata la rete. */
+    /** È tornata la rete, o c'è una chiave nuova. */
     fun online() = names.retry()
 
     fun close() {
@@ -53,7 +66,8 @@ class Voice(context: Context, private val key: () -> String?) {
     private fun find(w: Words): Sound? {
         names.find(w)?.let { return Sound(it) }
         val name = VoicePhrases.file(w.plain)
-        if (name in recorded) return Sound("voce/$name")
+        val who = speaker
+        if (name in recorded.getValue(who)) return Sound("${who.folder}/$name")
         Log.w("Voce", "Manca la registrazione: ${w.plain}")
         return null
     }
@@ -65,12 +79,45 @@ class Voice(context: Context, private val key: () -> String?) {
         prefs.edit().putString("mese", "${YearMonth.now()}").putInt("caratteri", total).apply()
     }
 
-    private fun make(text: String): ByteArray {
-        val k = key()
-        if (k.isNullOrEmpty()) throw IOException("Manca la chiave")
+    /** Quanto il suono finisce come una domanda. Se non si riesce a leggerlo, va bene così: meglio il nome della via con un tono dubbio. */
+    private fun rise(f: File): Double = try {
+        val (x, rate) = SoundReader.read(f)
+        ToneCheck.rise(x, rate)
+    } catch (e: IOException) {
+        Log.w("Voce", "Tono non misurato", e)
+        0.0
+    }
+
+    /**
+     * Chiede a Google una parola con la chiave [k]: null se funziona, altrimenti cosa non va, con parole da mostrare. Aspetta la rete, quindi
+     * non va chiamata dal thread principale.
+     */
+    fun problem(k: String): String? = try {
+        spend(TRIAL.length)
+        request(k, speaker.google, TRIAL)
+        null
+    } catch (e: Refused) {
+        when {
+            e.reason == "API_KEY_INVALID" -> "Google non riconosce questa chiave. Controlla di averla copiata tutta."
+            e.reason == "SERVICE_DISABLED" -> "La chiave è giusta, ma il servizio Text-to-Speech non è attivo nel tuo progetto Google."
+            e.reason.startsWith("BILLING") -> "La chiave è giusta, ma nel progetto Google manca la carta."
+            e.reason.startsWith("API_KEY_") -> "La chiave è giusta, ma le sue limitazioni non ammettono questa app o questo servizio."
+            e.code == 429 -> "Google dice che le richieste sono troppe. Riprova più tardi."
+            else -> "Google ha risposto con l'errore ${e.code}. Riprova più tardi."
+        }
+    } catch (e: IOException) {
+        "Non riesco a contattare Google. Controlla la rete e riprova."
+    }
+
+    private fun make(who: String, text: String): ByteArray = request(key.get() ?: throw IOException("Manca la chiave"), who, text)
+
+    /** Google ha detto di no. [reason] è il motivo in codice, vuoto se non lo dice; il suo testo non si usa, perché può ripetere la chiave. */
+    private class Refused(val code: Int, val reason: String) : IOException("Google ha risposto $code $reason")
+
+    private fun request(k: String, who: String, text: String): ByteArray {
         val ask = JSONObject()
             .put("input", JSONObject().put("text", text))
-            .put("voice", JSONObject().put("languageCode", "it-IT").put("name", VOICE))
+            .put("voice", JSONObject().put("languageCode", "it-IT").put("name", who))
             .put("audioConfig", JSONObject().put("audioEncoding", "OGG_OPUS").put("sampleRateHertz", 24_000))
         val c = URL("https://texttospeech.googleapis.com/v1/text:synthesize").openConnection() as HttpURLConnection
         try {
@@ -79,22 +126,28 @@ class Voice(context: Context, private val key: () -> String?) {
             c.requestMethod = "POST"
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            // Nell'intestazione e non nell'indirizzo, che può finire nei registri.
-            c.setRequestProperty("X-Goog-Api-Key", k)
+            key.sign(c, k)
             c.outputStream.use { it.write(ask.toString().toByteArray()) }
-            if (c.responseCode != 200) throw IOException("Google ha risposto ${c.responseCode}")
+            if (c.responseCode != 200) throw Refused(c.responseCode, reason(c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()))
             return Base64.decode(JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getString("audioContent"), Base64.DEFAULT)
         } catch (e: JSONException) {
-            throw IOException("Risposta incomprensibile", e)
+            throw IOException("Risposta incomprensibile")
         } catch (e: IllegalArgumentException) {
-            throw IOException("Risposta incomprensibile", e)
+            // Anche una chiave con dentro un a capo o un simbolo strano finisce qui, e il messaggio di Android la ripeterebbe.
+            throw IOException("Richiesta o risposta non valida")
         } finally {
             c.disconnect()
         }
     }
 
-    companion object {
-        /** Ancora da scegliere: le frasi dentro l'app devono essere registrate con la stessa. */
-        const val VOICE = "it-IT-Chirp3-HD-Callirrhoe"
+    private fun reason(body: String): String = try {
+        val details = JSONObject(body).getJSONObject("error").optJSONArray("details")
+        (0 until (details?.length() ?: 0)).firstNotNullOfOrNull { details!!.getJSONObject(it).optString("reason").ifEmpty { null } }.orEmpty()
+    } catch (e: JSONException) {
+        ""
+    }
+
+    private companion object {
+        const val TRIAL = "Ciao."
     }
 }

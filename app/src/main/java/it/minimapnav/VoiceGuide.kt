@@ -258,7 +258,7 @@ class VoiceGuide {
             Turn.SLIGHT_RIGHT -> "tieni la destra"
             Turn.RIGHT -> "gira a destra"
             Turn.SHARP_RIGHT -> "gira tutto a destra"
-            Turn.ROUNDABOUT -> if (c.exit in 1..MAX_EXIT) "alla rotonda prendi la ${SpokenText.ordinal(c.exit, true)} uscita" else "entra nella rotonda"
+            Turn.ROUNDABOUT -> if (c.exit in 1..MAX_EXIT) "alla rotonda prendi ${the(SpokenText.ordinal(c.exit, true))} uscita" else "entra nella rotonda"
             Turn.ARRIVE -> "sei arrivato"
             Turn.UTURN_LEFT, Turn.UTURN_RIGHT -> "inverti la marcia appena puoi"
             Turn.FORK_LEFT -> "al bivio tieni la sinistra"
@@ -266,6 +266,9 @@ class VoiceGuide {
             Turn.EXIT_LEFT -> "esci a sinistra"
             Turn.EXIT_RIGHT -> "esci a destra"
         }
+
+        /** "La terza", ma "l'ottava". */
+        private fun the(n: String) = if (n[0] in "aeiou") "l'$n" else "la $n"
 
         /** La seconda manovra di "poi subito": se è dello stesso tipo della prima il verbo non si ripete. */
         private fun chain(c: Cue, then: Cue): String {

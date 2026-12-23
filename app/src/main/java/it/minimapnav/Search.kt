@@ -271,7 +271,8 @@ class Photon(private val url: String) : PlaceSearch {
             /** Un negozio o un locale scritto davanti al suo indirizzo, come negli indirizzi copiati: qui le parole del suo nome che ci sono. */
             private val ownName = if (isAddress) emptySet() else Asked.words(name).toSet() - Asked.words("$street $town").toSet()
             val named = ownName.any { it in asked.front }
-            val placeName = ownName.takeIf { it.isNotEmpty() && asked.front.containsAll(it) }.orEmpty()
+            /** Il nome del locale conta solo se il suo è l'indirizzo scritto: "Monza" davanti a una via è il comune, anche se tra le risposte c'è la città. */
+            val placeName = ownName.takeIf { lacks != null && it.isNotEmpty() && asked.front.containsAll(it) }.orEmpty()
             private val type = p.optString("type")
             /** Province e regioni: non ci si va, e hanno il nome del capoluogo. */
             val area = type == "county" || type == "state" || type == "country"

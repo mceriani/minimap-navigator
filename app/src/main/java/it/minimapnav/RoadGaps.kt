@@ -17,6 +17,26 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     /** Uno spazio da riempire, lungo [length] metri. [kinds]: un bit per ogni tipo di strada che ha attorno, se non la tocca appena. [open]: da qualche parte dà sul terreno. */
     class Gap(val outline: List<DoubleArray>, val holes: List<List<DoubleArray>>, val kinds: Int, val length: Double, val open: Boolean)
 
+    /**
+     * Che spazi sono stati riempiti l'ultima volta. Uno al limite cambia per pochi centimetri, e mentre si guida si aprirebbe e si chiuderebbe:
+     * finché la differenza è poca resta come era.
+     */
+    class Memory internal constructor(private val x: Double, private val y: Double, private val reach: Double) {
+        private val filled = HashSet<Long>()
+        /** Quelli rimasti solo perché arrivano al bordo della griglia: quanto sono lunghi non si sapeva. */
+        private val unknown = HashSet<Long>()
+        private fun key(px: Double, py: Double) = (floor(px / MEMORY_M).toLong() shl 32) xor (floor(py / MEMORY_M).toLong() and 0xffffffffL)
+        internal fun add(px: Double, py: Double, full: Boolean) { (if (full) filled else unknown).add(key(px, py)) }
+        /** Quanto conta di più o di meno quello che serve allo spazio che passa di qui. */
+        internal fun factor(px: Double, py: Double): Double {
+            fun near(s: Set<Long>) = s.isNotEmpty() && (-1..1).any { i -> (-1..1).any { j -> key(px + i * MEMORY_M, py + j * MEMORY_M) in s } }
+            return if (near(filled)) 1 + SAME else if (max(kotlin.math.abs(px - x), kotlin.math.abs(py - y)) > reach - EDGE_M || near(unknown)) 1.0 else 1 - SAME
+        }
+    }
+
+    private val middleX = x
+    private val middleY = y
+    private val reachM = reach
     private val x0 = floor((x - reach) / cell).toInt()
     private val y0 = floor((y - reach) / cell).toInt()
     private val n = ceil(2 * reach / cell).toInt()
@@ -41,6 +61,9 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         under = max(under, less)
         strip(ax, ay, bx, by, half - slack, flatA, flatB) { k, d -> near(k, d, type, less.toFloat()) }
     }
+
+    /** Dove segnare che spazi si riempiono in questa griglia. */
+    fun memory() = Memory(middleX, middleY, reachM)
 
     private inline fun strip(ax: Double, ay: Double, bx: Double, by: Double, side: Double, flatA: Boolean, flatB: Boolean, put: (Int, Float) -> Unit) {
         val px = ax / cell - x0; val py = ay / cell - y0
@@ -114,12 +137,12 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     }
 
     /** Quanto dista la cella [k] dal terreno che resta sicuramente, cioè dove il cerchio ci sta con il centro. */
-    private fun distances(radius: Double, needed: (Double, Int) -> Double) {
+    private fun distances(radius: Double, needed: (Double, Int) -> Double, before: Memory?, now: Memory?) {
         val seed = grid.seed
         val core = (radius + slack).toFloat()
         val deep = (-cell * 2 - under).toFloat()
         each { k -> seed[k] = if (away[k] >= core) k else NONE }
-        forgetNarrow(needed)
+        forgetNarrow(needed, before, now)
         // Quanto dista la cella dal suo seme migliore, tenuto da parte: si confronta otto volte per cella.
         val far = grid.over
         each { k -> far[k] = if (seed[k] == k) 0f else Float.MAX_VALUE }
@@ -174,9 +197,10 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     /**
      * Uno spazio resta terreno tutto intero se da qualche parte è abbastanza largo, se no si riempie tutto: decidere punto per punto lascerebbe
      * qua e là pezzetti scuri. [needed] dice che raggio ci deve stare nel punto più largo, da quanti metri è lungo e da che strade ha attorno (come
-     * in [Gap.kinds]): più è lungo, meno ne serve, e più tipi di strada incontra, meno ne serve.
+     * in [Gap.kinds]): più è lungo, meno ne serve, e più tipi di strada incontra, meno ne serve. [before] e [now]: cosa si è deciso
+     * l'ultima volta, e dove si segna quello che si decide adesso.
      */
-    private fun forgetNarrow(needed: (Double, Int) -> Double) {
+    private fun forgetNarrow(needed: (Double, Int) -> Double, before: Memory?, now: Memory?) {
         val seed = grid.seed
         val stack = grid.stack
         val state = grid.state
@@ -189,19 +213,28 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
             state[start] = KEPT
             var left = n; var right = 0; var low = n; var high = 0
             var widest = 0f
+            var where = start
+            var known = -1
+            var same = 1.0
             var kinds = 0
             var next = 0
+            var edge = false
             // Appena si vede che resta ci si ferma: il resto del terreno lo riconosce perché tocca una cella già segnata.
             var stays = false
             while (next < size && !stays) {
                 val k = stack[next++]
                 val x = xs(k); val y = k / n
                 left = min(left, x); right = max(right, x); low = min(low, y); high = max(high, y)
-                widest = max(widest, away[k])
+                if (away[k] > widest) { widest = away[k]; where = k }
                 kinds = kinds or (1 shl kind[k].toInt())
                 // Se arriva al bordo della griglia non si sa quanto va avanti.
-                val length = if (left == 0 || low == 0 || right == n - 1 || high == n - 1) Double.MAX_VALUE else max(right - left, high - low) * cell
-                if (widest >= needed(length, kinds) + slack) stays = true
+                edge = left == 0 || low == 0 || right == n - 1 || high == n - 1
+                val need = needed(if (edge) Double.MAX_VALUE else max(right - left, high - low) * cell, kinds)
+                if (before != null && known != where && widest >= need * (1 - SAME) + slack && widest < need * (1 + SAME) + slack) {
+                    known = where
+                    same = before.factor((xs(where) + x0 + 0.5) * cell, (where / n + y0 + 0.5) * cell)
+                }
+                if (widest >= need * (if (known == where) same else 1.0) + slack) stays = true
                 for (side in 0..3) {
                     val j = when (side) {
                         0 -> if (x > 0) k - 1 else continue
@@ -217,6 +250,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                     stack[size++] = j
                 }
             }
+            if (now != null && (!stays || edge)) for (i in 0 until size) now.add((xs(stack[i]) + x0 + 0.5) * cell, (stack[i] / n + y0 + 0.5) * cell, !stays)
             for (i in 0 until size) if (stays) state[stack[i]] = LEFT else seed[stack[i]] = NONE
         }
         state.fill(NEW, 0, n * n)
@@ -226,10 +260,10 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
 
     /**
      * Gli spazi dove non ci sta un cerchio di raggio [radius], e quelli che per intero sono troppo stretti: [needed] dice quanto deve essere largo il
-     * punto più largo di uno spazio lungo così. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai.
+     * punto più largo di uno spazio lungo così. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai. [before]: vedi [Memory].
      */
-    fun gaps(radius: Double, needed: (Double, Int) -> Double, spare: (Double, Double) -> Boolean): List<Gap> {
-        distances(radius, needed)
+    fun gaps(radius: Double, needed: (Double, Int) -> Double, before: Memory? = null, now: Memory? = null, spare: (Double, Double) -> Boolean): List<Gap> {
+        distances(radius, needed, before, now)
         val least = max(radius * CORNER, cell * LEAST_CELLS)
         val over = grid.over
         val state = grid.state
@@ -421,6 +455,10 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         /** Sotto questa parte del suo contorno, una strada tocca appena lo spazio. */
         const val BARELY = 0.1
         const val THIN_M = 0.04
+        /** Quanto può essere più largo o più stretto del limite uno spazio che resta come era. */
+        const val SAME = 0.2
+        const val MEMORY_M = 1.0
+        const val EDGE_M = 20.0
         const val MAX_SIDE_M = 12.0
     }
 }

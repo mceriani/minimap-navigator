@@ -93,7 +93,7 @@ class RoadPicture private constructor(private val from: View,
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
             val ridden = line?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
             val shapes = RoadShapes(view.car.lat).build(roads, tiles.flatMap { it.greens }, view.middle, view.drawnAt, view.reachM, view.gapsM,
-                line?.between(start, stop).orEmpty(), ridden, line?.sharp(start, stop).orEmpty()) { minor || !it.private }
+                line?.between(start, stop).orEmpty(), ridden, line?.sharp(start, stop).orEmpty(), before?.shapes?.slits) { minor || !it.private }
             fun seen(l: List<LL>) = l.filter { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 }
             // Il posto di un'icona vale per tutto il mezzo livello di zoom: calcolato su quello esatto, si sposterebbe di continuo.
             fun aside(l: List<LL>, was: Places?): Places {

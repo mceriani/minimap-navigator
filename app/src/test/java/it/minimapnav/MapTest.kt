@@ -675,6 +675,38 @@ class MapTest {
         assertEquals(0.0, edges(40.0), 0.0)
     }
 
+    /** Accanto a una stradina il bordo della strada del viaggio c'è a tutti gli ingrandimenti, anche se la stradina ci sbocca: se no si aprirebbe e si chiuderebbe. */
+    @Test
+    fun theEdgeBesideALaneStaysAtEveryZoom() {
+        val still = Geo.metersPerDp(RoadShapes.STILL_ZOOM, 45.5)
+        val ours = street(at(-150.0, 0.0), at(150.0, 0.0), size = RoadWidths.MAIN)
+        for (more in listOf(0.0, 0.6)) for (joins in listOf(false, true)) {
+            val apart = (RoadWidths.ridden.at(RoadShapes.STILL_ZOOM) + RoadWidths.service.at(RoadShapes.STILL_ZOOM)) / 2 * still + more
+            val lane = street(*(listOfNotNull(at(-80.0, 0.0).takeIf { joins }) + listOf(at(-60.0, apart), at(60.0, apart))).toTypedArray(), size = RoadWidths.SERVICE)
+            for (z in listOf(16.4, 16.7, 16.8, 16.9, 17.2)) {
+                val edge = RoadShapes(45.5).build(listOf(ours, lane), emptyList(), at(0.0, 0.0), z, 250.0, 250.0, ours.points, listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN)))
+                    .borders.filter { it.with == RoadShapes.RIDDEN && it.foot[0].lat > at(0.0, 0.0).lat }.sumOf { DemoRoute.length(it.foot) }
+                assertTrue("$more $joins $z: $edge", edge > 90)
+            }
+        }
+    }
+
+    /** Uno spazio al limite resta come era nel disegno di prima, riempito o no, finché non cambia davvero. */
+    @Test
+    fun aSlitAtTheLimitStaysAsItWas() {
+        val wide = RoadWidths.street.at(RoadShapes.STILL_ZOOM) * Geo.metersPerDp(RoadShapes.STILL_ZOOM, 45.5)
+        fun made(gap: Double, before: RoadShapes.Shapes? = null) = RoadShapes(45.5).build(listOf(street(at(-150.0, 0.0), at(150.0, 0.0)),
+            street(at(-30.0, 0.0), at(-30.0, wide + gap), at(30.0, wide + gap), at(30.0, 0.0))), emptyList(), at(0.0, 0.0), 16.8, 250.0, 250.0, emptyList(), emptyList(), before = before?.slits)
+        fun filled(s: RoadShapes.Shapes) = s.gaps.any { g -> g.points.maxOf { it.lon } > at(15.0, 0.0).lon && g.points.minOf { it.lon } < at(-15.0, 0.0).lon }
+        val most = (4..90).map { it / 10.0 }.last { filled(made(it)) }
+        assertTrue(filled(made(most + 0.2, made(most - 0.2))))
+        assertFalse(filled(made(most - 0.2, made(most + 0.2))))
+        // Da solo, o se cambia di molto, conta quanto è largo.
+        assertFalse(filled(made(most + 0.2)))
+        assertFalse(filled(made(most + 3, made(most - 0.2))))
+        assertTrue(filled(made(most / 2, made(most + 0.2))))
+    }
+
     /** Uno spazio che si stringe tra due strade si chiude in modo graduale: resta terreno finché ci sta, e il pezzo riempito è uno solo. */
     @Test
     fun aNarrowingGapIsFilledFromItsTip() {

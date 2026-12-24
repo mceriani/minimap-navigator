@@ -1,0 +1,279 @@
+12-24 18:15:23.216 I/ImeTracker(  576): it.minimapnav:9f975592: onRequestHide at ORIGIN_SERVER reason HIDE_REMOVE_CLIENT fromUser false
+12-24 18:15:23.216 I/ImeTracker(  576): it.minimapnav:9f975592: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 18:15:23.217 W/InputManager-JNI(  576): Input channel object 'b3775d7 it.minimapnav/it.minimapnav.MainActivity (client)' was disposed without first being removed with the input manager!
+12-24 18:15:23.234 W/ActivityManager(  576): setHasOverlayUi called on unknown pid: 4674
+12-24 18:15:23.401 V/WindowManager(  576): Sent Transition (#35) createdAt=12-24 18:15:23.097 via request=TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=10 displayId=0 isRunning=false baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=0 lastActiveTime=504816 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{6b003bf Task{ce5532b #10 type=standard A=10209:it.minimapnav}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 35 }
+12-24 18:15:23.401 V/WindowManager(  576):         {WCT{RemoteToken{6b003bf Task{ce5532b #10 type=standard A=10209:it.minimapnav}}} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x9bdec06 sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0 taskParent=-1},
+12-24 18:15:23.496 W/ActivityManager(  576): pid 576 system sent binder code 7 with flags 1 to frozen apps and got error -32
+12-24 18:15:23.496 W/WindowManager(  576): Exception thrown during dispatchAppVisibility Window{b3775d7 u0 it.minimapnav/it.minimapnav.MainActivity EXITING}
+12-24 18:15:23.547 V/SplashScreenExceptionList(  576): SplashScreen checking exception for package it.minimapnav (target sdk:35) -> false
+12-24 18:15:23.575 V/WindowManagerShell(  981): Transition requested (#36): android.os.BinderProxy@e092b71 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=11 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} topActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=1 lastActiveTime=605173 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@f8a1d56} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 136 - 0, 0) topActivityInfo=ActivityInfo{942e1d7 it.minimapnav.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=1080 topActivityLetterboxHeight=2400 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 36 }
+12-24 18:15:23.576 I/ActivityTaskManager(  576): START u0 {flg=0x10000000 cmp=it.minimapnav/.MainActivity (has extras)} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-24 18:15:23.668 D/CoreBackPreview(  576): Window{63c25e u0 Splash Screen it.minimapnav}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ca5a66a, mPriority=0, mIsAnimationCallback=false}
+12-24 18:15:23.706 W/ActivityManager(  576): Slow operation: 129ms so far, now at startProcess: done creating new process record
+12-24 18:15:23.706 W/ActivityManager(  576): Slow operation: 129ms so far, now at startProcess: stepping in to startProcess
+12-24 18:15:23.706 W/ActivityManager(  576): Slow operation: 130ms so far, now at startProcess: done starting proc!
+12-24 18:15:23.730 I/ActivityManager(  576): Start proc 5877:it.minimapnav/u0a209 for next-top-activity {it.minimapnav/it.minimapnav.MainActivity}
+12-24 18:15:23.791 I/it.minimapnav( 5877): Using CollectorTypeCMC GC.
+12-24 18:15:23.791 W/it.minimapnav( 5877): Unexpected CPU variant for x86: x86_64.
+12-24 18:15:23.791 W/it.minimapnav( 5877): Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-24 18:15:23.799 E/it.minimapnav( 5877): Not starting debugger since process cannot load the jdwp agent.
+12-24 18:15:23.858 D/nativeloader( 5877): Configuring clns-7 for other apk /data/app/~~0-kX6GxUjbrXm95S3kvtAw==/it.minimapnav-VNATQnL_ktwEHARlqx32kA==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~0-kX6GxUjbrXm95S3kvtAw==/it.minimapnav-VNATQnL_ktwEHARlqx32kA==/lib/x86_64:/data/app/~~0-kX6GxUjbrXm95S3kvtAw==/it.minimapnav-VNATQnL_ktwEHARlqx32kA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/it.minimapnav
+12-24 18:15:24.024 I/AppsFilter(  576): interaction: PackageSetting{a668522 com.android.microdroid.empty_payload/10205} -> PackageSetting{ef78d2f it.minimapnav/10209} BLOCKED
+12-24 18:15:24.034 I/TopTaskTracker( 4478): onTaskMovedToFront: (moved taskInfo to front) taskId=11, baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity }
+12-24 18:15:24.047 I/AppWidgetServiceImpl(  576): Updating package stopped masked state for uid 10209 package it.minimapnav isStopped false
+12-24 18:15:24.057 V/WindowManager(  576): Sent Transition (#36) createdAt=12-24 18:15:23.536 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=11 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} topActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=1 lastActiveTime=605173 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{475f658 Task{70f5174 #11 type=standard A=10209:it.minimapnav}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 136 - 0, 0) topActivityInfo=ActivityInfo{758e3b1 it.minimapnav.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=1080 topActivityLetterboxHeight=2400 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 36 }
+12-24 18:15:24.057 V/WindowManager(  576):         {WCT{RemoteToken{475f658 Task{70f5174 #11 type=standard A=10209:it.minimapnav}}} m=OPEN f=NONE leash=Surface(name=Task=11)/@0x9b0a1ca sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0 taskParent=-1},
+12-24 18:15:24.181 D/nativeloader( 5877): Load /data/app/~~0-kX6GxUjbrXm95S3kvtAw==/it.minimapnav-VNATQnL_ktwEHARlqx32kA==/base.apk!/lib/x86_64/libmaplibre.so using ns clns-7 from class loader (caller=/data/app/~~0-kX6GxUjbrXm95S3kvtAw==/it.minimapnav-VNATQnL_ktwEHARlqx32kA==/base.apk): ok
+12-24 18:15:24.583 V/Mbgl-ConnectivityReceiver( 5877): connected - true
+12-24 18:15:24.589 D/CoreBackPreview(  576): Window{c7eb6a3 u0 it.minimapnav/it.minimapnav.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@6842615, mPriority=0, mIsAnimationCallback=false}
+12-24 18:15:24.639 I/Mbgl-EGLConfigChooser( 5877): In emulator: false
+12-24 18:15:25.449 I/Mbgl    ( 5877): {RenderThread 57}[General]: GPU Identifier: Android Emulator OpenGL ES Translator (Google SwiftShader)
+12-24 18:15:25.451 I/ActivityTaskManager(  576): Displayed it.minimapnav/.MainActivity for user 0: +1s919ms
+12-24 18:15:25.455 D/CoreBackPreview(  576): Window{63c25e u0 Splash Screen it.minimapnav EXITING}: Setting back callback null
+12-24 18:15:25.456 W/InputManager-JNI(  576): Input channel object '63c25e Splash Screen it.minimapnav (client)' was disposed without first being removed with the input manager!
+12-24 18:15:25.503 W/InteractionJankMonitor( 5877): Initializing without READ_DEVICE_CONFIG permission. enabled=true, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=it.minimapnav
+12-24 18:15:25.539 I/MinimapNav( 5877): percorso in risalto: spento
+12-24 18:15:25.832 I/MinimapNav( 5877): conteggio: sensi-unici=0 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=0 spazi-servizio=0
+12-24 18:15:25.928 I/ImeTracker(  576): it.minimapnav:95f4f685: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-24 18:15:25.928 I/ImeTracker(  576): it.minimapnav:95f4f685: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 18:15:25.934 I/GoogleInputMethodService( 1407): GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-24 18:15:25.935 W/PackageConfigPersister(  576): App-specific configuration not found for packageName: it.minimapnav and userId: 0
+12-24 18:15:26.797 I/MinimapNav( 5877): frecce: 750 su 2160 strade (4 riquadri) in 1007 ms
+12-24 18:15:27.651 I/MinimapNav( 5877): semafori: 0 sul percorso, 379 altri vicini
+12-24 18:15:27.730 W/Mbgl    ( 5877): {Worker 2}[General]: Invalid geometry in line layer
+12-24 18:15:27.865 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 103MB AllocSpace bytes, 81(12MB) LOS objects, 39% free, 36MB/60MB, paused 19.286ms,39.901ms total 2.072s
+12-24 18:15:28.881 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 33MB AllocSpace bytes, 32(7324KB) LOS objects, 30% free, 54MB/78MB, paused 439us,12.337ms total 589.875ms
+12-24 18:15:29.325 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 123MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 62MB/86MB, paused 336us,2.830ms total 218.778ms
+12-24 18:15:29.454 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 64MB AllocSpace bytes, 0(0B) LOS objects, 39% free, 37MB/61MB, paused 165us,1.580ms total 107.034ms
+12-24 18:15:29.699 D/ProfileInstaller( 5877): Installing profile for it.minimapnav
+12-24 18:15:29.826 I/MinimapNav( 5877): strade visibili: 23
+12-24 18:15:31.098 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 22MB AllocSpace bytes, 0(0B) LOS objects, 38% free, 37MB/61MB, paused 173us,1.145ms total 219.749ms
+12-24 18:15:31.213 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:35.511 I/MinimapNav( 5877): tempi: 11.2 fotogrammi/s, 105 lenti, indicazioni 0.04 ms, disegno strade 2 volte da 1919 ms
+12-24 18:15:36.437 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:39.775 I/ImeTracker( 5877): it.minimapnav:282c67e9: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-24 18:15:39.800 I/GoogleInputMethodService( 1407): GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[mParcelledData.dataSize=168], hintText=non-empty, hintLocales=[]}}, false)
+12-24 18:15:39.800 D/ContentCapturePerUserService(  576): Notified activity assist data for activity: Token{f369d ActivityRecord{a1c4547 u0 it.minimapnav/.MainActivity t11}} without a session Id
+12-24 18:15:39.805 W/PackageConfigPersister(  576): App-specific configuration not found for packageName: it.minimapnav and userId: 0
+12-24 18:15:39.807 I/GoogleInputMethodService( 1407): GoogleInputMethodService.onStartInputView():2098 onStartInputView(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[{androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED=true}], hintText=non-empty, hintLocales=[]}}, false)
+12-24 18:15:39.810 I/AndroidIME( 1407): AbstractIme.onActivate():89 LatinIme.onActivate() : EditorInfo = EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[{androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED=true}], hintText=non-empty, hintLocales=[]}, IncognitoMode = false, DeviceLocked = false
+12-24 18:15:39.862 D/ActivityManager(  576): sync unfroze 1550 com.google.android.gms for 6
+12-24 18:15:40.497 I/ImeTracker( 5877): it.minimapnav:282c67e9: onShown
+12-24 18:15:41.708 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:43.282 D/ActivityManager(  576): freezing 1623 com.google.android.googlequicksearchbox:search
+12-24 18:15:43.283 D/ActivityManager(  576): freezing 2818 com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0
+12-24 18:15:45.542 I/MinimapNav( 5877): tempi: 11.7 fotogrammi/s, 107 lenti, indicazioni 0.00 ms, disegno strade 0 volte da 0 ms
+12-24 18:15:46.106 I/ActivityManager(  576): Killing 1723:android.process.media/u0a95 (adj 975): empty #17
+12-24 18:15:46.106 I/ActivityManager(  576): Killing 1956:com.google.android.partnersetup/u0a133 (adj 985): empty #18
+12-24 18:15:46.107 I/ActivityManager(  576): Killing 3016:com.android.chrome/u0a145 (adj 985): empty #19
+12-24 18:15:46.107 I/ActivityManager(  576): Killing 3590:com.google.android.marvin.talkback/u0a166 (adj 995): empty #20
+12-24 18:15:46.107 I/ActivityManager(  576): Killing 3579:com.google.android.healthconnect.controller/u0a192 (adj 995): empty #21
+12-24 18:15:46.107 I/ActivityManager(  576): Killing 2032:com.google.android.cellbroadcastreceiver/u0a198 (adj 999): empty #22
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 2855:com.android.traceur/u0a127 (adj 999): empty #23
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 2492:com.google.android.documentsui/u0a96 (adj 999): empty #24
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 2186:com.android.imsserviceentitlement/u0a139 (adj 999): empty #25
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 3445:com.google.android.packageinstaller/u0a101 (adj 999): empty #26
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 1593:com.android.providers.calendar/u0a100 (adj 999): empty #27
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 3348:com.google.android.ondevicepersonalization.services/u0a199 (adj 999): empty #28
+12-24 18:15:46.108 I/ActivityManager(  576): Killing 2752:com.android.carrierdefaultapp/u0a111 (adj 999): empty #29
+12-24 18:15:46.109 I/ActivityManager(  576): Killing 3203:com.google.android.federatedcompute/u0a200 (adj 999): empty #30
+12-24 18:15:46.124 I/ActivityManager(  576): Killing 3153:com.android.shell/2000 (adj 999): empty #31
+12-24 18:15:46.124 I/ActivityManager(  576): Killing 3119:com.android.dynsystem:dynsystem/1000 (adj 999): empty #32
+12-24 18:15:46.124 I/ActivityManager(  576): Killing 3099:com.android.dynsystem/1000 (adj 999): empty #33
+12-24 18:15:46.124 I/ActivityManager(  576): Killing 3073:com.android.camera2/u0a157 (adj 999): empty #34
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2925:com.google.android.webview:webview_apk/u0a151 (adj 999): empty #35
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2774:com.google.android.webview:webview_service/u0a151 (adj 999): empty #36
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2386:com.android.managedprovisioning/u0a102 (adj 999): empty #37
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2956:com.google.android.onetimeinitializer/u0a128 (adj 999): empty #38
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 1605:com.android.carrierconfig/u0a178 (adj 999): empty #39
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2137:com.android.cellbroadcastreceiver/u0a108 (adj 999): empty #40
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2454:com.android.externalstorage/u0a104 (adj 999): empty #41
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 1743:com.android.keychain/1000 (adj 999): empty #42
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 2057:com.android.localtransport/1000 (adj 999): empty #43
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 1563:com.android.printspooler/u0a126 (adj 999): empty #44
+12-24 18:15:46.125 I/ActivityManager(  576): Killing 1180:com.android.bluetooth/1002 (adj 999): empty #45
+12-24 18:15:46.411 W/ActivityManager(  576): Scheduling restart of crashed service com.google.android.webview/org.chromium.android_webview.services.MetricsBridgeService in 1000ms for connection
+12-24 18:15:46.737 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:51.466 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:51.468 E/FrameTracker( 5877): force finish cuj, time out: J<IME_INSETS_SHOW_ANIMATION::0@0@it.minimapnav>
+12-24 18:15:55.371 I/ActivityManager(  576): Killing 3181:com.google.android.configupdater/u0a135 (adj 975): empty #17
+12-24 18:15:55.565 D/AndroidRuntime( 5998): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-24 18:15:55.574 I/AndroidRuntime( 5998): Using default boot image
+12-24 18:15:55.574 I/AndroidRuntime( 5998): Leaving lock profiling enabled
+12-24 18:15:55.585 I/MinimapNav( 5877): tempi: 11.3 fotogrammi/s, 99 lenti, indicazioni 0.00 ms, disegno strade 0 volte da 0 ms
+12-24 18:15:55.712 D/AndroidRuntime( 5998): Calling main entry com.android.commands.uiautomator.Launcher
+12-24 18:15:56.428 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:15:58.531 I/AccessibilityNodeInfoDumper( 5998): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@1e7f4; boundsInParent: Rect(0, 0 - 954, 63); boundsInScreen: Rect(63, 1403 - 1017, 1395); boundsInWindow: Rect(63, 1403 - 1017, 1395); packageName: it.minimapnav; className: android.widget.TextView; text: Esselunga; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_NEXT_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_SET_SELECTION - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-24 18:15:58.770 I/AccessibilityNodeInfoDumper( 5998): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@1ebb5; boundsInParent: Rect(0, 0 - 954, 49); boundsInScreen: Rect(63, 1466 - 1017, 1395); boundsInWindow: Rect(63, 1466 - 1017, 1395); packageName: it.minimapnav; className: android.widget.TextView; text: Via Feltre 40, Milano  ·  3,0 km; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_NEXT_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_SET_SELECTION - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-24 18:15:58.784 I/AccessibilityNodeInfoDumper( 5998): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@1ef76; boundsInParent: Rect(0, 0 - 996, 173); boundsInScreen: Rect(42, 1546 - 1038, 1395); boundsInWindow: Rect(42, 1546 - 1038, 1395); packageName: it.minimapnav; className: android.widget.LinearLayout; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: true; focused: false; selected: false; clickable: true; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_FOCUS - null, AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_CLICK - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-24 18:15:58.813 D/AndroidRuntime( 5998): Shutting down VM
+12-24 18:15:59.895 I/ImeTracker( 5877): it.minimapnav:4816b40e: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-24 18:15:59.901 D/ConnectivityService(  576): requestNetwork for uid/pid:10209/5877 activeRequest: null callbackRequest: 146 [NetworkRequest [ REQUEST id=147, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647 isUidTracked: false
+12-24 18:15:59.902 D/OemPaidWifiNetworkFactory(  576): got request NetworkRequest [ REQUEST id=147, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-24 18:15:59.902 D/MultiInternetWifiNetworkFactory(  576): got request NetworkRequest [ REQUEST id=147, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-24 18:15:59.902 D/WifiNetworkFactory(  576): got request NetworkRequest [ REQUEST id=147, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-24 18:15:59.902 D/UntrustedWifiNetworkFactory(  576): got request NetworkRequest [ REQUEST id=147, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-24 18:15:59.904 I/MinimapNav( 5877): viaggio simulato iniziato
+12-24 18:16:00.467 I/ImeTracker( 5877): it.minimapnav:902d064e: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_ON_ANIMATION_STATE_CHANGED fromUser false
+12-24 18:16:00.468 I/ImeTracker( 5877): it.minimapnav:4816b40e: onHidden
+12-24 18:16:00.470 I/ImeTracker(  576): it.minimapnav:902d064e: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-24 18:16:01.810 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-24 18:16:02.572 I/MinimapNav( 5877): percorso pronto (START): 3162 m, 7 manovre
+12-24 18:16:02.963 W/it.minimapnav( 5877): Missing inline cache for java.util.List it.minimapnav.DemoRoute.splitAtCrossings(java.util.List)
+12-24 18:16:03.214 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 11(328KB) LOS objects, 29% free, 58MB/82MB, paused 682us,4.820ms total 424.999ms
+12-24 18:16:04.105 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:04.159 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:04.260 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 145MB AllocSpace bytes, 0(0B) LOS objects, 34% free, 46MB/70MB, paused 286us,3.755ms total 818.748ms
+12-24 18:16:04.262 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 156.980ms
+12-24 18:16:04.262 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:04.269 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 109.784ms
+12-24 18:16:04.269 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:04.632 I/MinimapNav( 5877): linea nuova dopo 2015 ms
+12-24 18:16:04.632 I/MinimapNav( 5877): percorso in risalto: acceso
+12-24 18:16:04.655 I/MinimapNav( 5877): svolta: RIGHT a 50 m
+12-24 18:16:05.002 I/MinimapNav( 5877): semafori: 15 sul percorso, 366 altri vicini
+12-24 18:16:05.055 I/it.minimapnav( 5877): Waiting for a blocking GC ProfileSaver
+12-24 18:16:05.126 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 44MB AllocSpace bytes, 12(16MB) LOS objects, 36% free, 42MB/66MB, paused 8.561ms,2.073ms total 648.643ms
+12-24 18:16:05.126 I/it.minimapnav( 5877): WaitForGcToComplete blocked ProfileSaver on Background for 70.912ms
+12-24 18:16:05.422 D/ActivityManager(  576): freezing 1550 com.google.android.gms
+12-24 18:16:05.602 I/MinimapNav( 5877): tempi: 12.0 fotogrammi/s, 114 lenti, indicazioni 0.01 ms, disegno strade 0 volte da 0 ms
+12-24 18:16:06.204 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:06.313 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 144MB AllocSpace bytes, 0(0B) LOS objects, 33% free, 47MB/71MB, paused 2.108ms,6.994ms total 936.812ms
+12-24 18:16:06.313 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 109.388ms
+12-24 18:16:06.313 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:06.595 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 99MB AllocSpace bytes, 0(0B) LOS objects, 21% free, 88MB/112MB, paused 3.254ms,12.809ms total 248.981ms
+12-24 18:16:06.863 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=9 spazi-servizio=0
+12-24 18:16:07.286 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 10(16MB) LOS objects, 35% free, 42MB/66MB, paused 121us,1.801ms total 280.457ms
+12-24 18:16:08.123 I/MediaFocusControl(  576): requestAudioFocus() from uid/pid 10209/5877 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@9c7d2b callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-24 18:16:09.372 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 36MB AllocSpace bytes, 10(18MB) LOS objects, 33% free, 48MB/72MB, paused 4.400ms,4.018ms total 557.036ms
+12-24 18:16:09.631 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 56MB AllocSpace bytes, 0(0B) LOS objects, 33% free, 47MB/71MB, paused 3.869ms,4.436ms total 202.474ms
+12-24 18:16:09.708 I/MinimapNav( 5877): manovra adesso: RIGHT
+12-24 18:16:10.429 I/MediaFocusControl(  576): abandonAudioFocus() from uid/pid 10209/5877 clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@9c7d2b
+12-24 18:16:11.112 E/FrameTracker( 5877): force finish cuj, time out: J<IME_INSETS_HIDE_ANIMATION::1@0@it.minimapnav>
+12-24 18:16:11.501 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 30MB AllocSpace bytes, 10(20MB) LOS objects, 35% free, 44MB/68MB, paused 144us,1.424ms total 394.274ms
+12-24 18:16:11.832 I/MinimapNav( 5877): conteggio: sensi-unici=5 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=5 isole=0 raccordi-via=18 spazi-servizio=0
+12-24 18:16:11.851 I/MinimapNav( 5877): svolta: RIGHT a 442 m
+12-24 18:16:13.462 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 41MB AllocSpace bytes, 0(0B) LOS objects, 34% free, 45MB/69MB, paused 509us,5.213ms total 696.355ms
+12-24 18:16:15.554 D/ActivityManager(  576): sync unfroze 2282 com.google.android.gms.unstable for 6
+12-24 18:16:15.582 D/ActivityManager(  576): sync unfroze 1550 com.google.android.gms for 4
+12-24 18:16:15.665 I/MinimapNav( 5877): tempi: 12.3 fotogrammi/s, 115 lenti, indicazioni 0.03 ms, disegno strade 5 volte da 899 ms
+12-24 18:16:15.756 W/libc    ( 2282): Access denied finding property "persist.adb.tls_server.enable"
+12-24 18:16:15.756 W/libc    ( 2282): Access denied finding property "service.adb.tls.port"
+12-24 18:16:16.693 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 30MB AllocSpace bytes, 10(20MB) LOS objects, 33% free, 48MB/72MB, paused 225us,8.812ms total 207.036ms
+12-24 18:16:16.927 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 0(0B) LOS objects, 33% free, 47MB/71MB, paused 181us,1.571ms total 139.168ms
+12-24 18:16:17.020 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=6 isole=0 raccordi-via=13 spazi-servizio=0
+12-24 18:16:19.756 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 36MB AllocSpace bytes, 10(21MB) LOS objects, 31% free, 51MB/75MB, paused 204us,1.818ms total 526.149ms
+12-24 18:16:20.947 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 10(25MB) LOS objects, 32% free, 50MB/74MB, paused 1.380ms,2.145ms total 829.680ms
+12-24 18:16:21.028 D/ActivityManager(  576): sync unfroze 3559 com.google.android.gms.ui for 10
+12-24 18:16:21.097 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 37MB AllocSpace bytes, 0(0B) LOS objects, 31% free, 53MB/77MB, paused 244us,1.621ms total 110.952ms
+12-24 18:16:22.174 I/MinimapNav( 5877): conteggio: sensi-unici=12 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=11 isole=0 raccordi-via=32 spazi-servizio=0
+12-24 18:16:23.886 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 50MB AllocSpace bytes, 10(26MB) LOS objects, 29% free, 57MB/81MB, paused 429us,14.332ms total 724.513ms
+12-24 18:16:24.993 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 48MB AllocSpace bytes, 10(29MB) LOS objects, 29% free, 57MB/81MB, paused 501us,7.390ms total 885.251ms
+12-24 18:16:25.685 I/MinimapNav( 5877): tempi: 13.1 fotogrammi/s, 124 lenti, indicazioni 0.05 ms, disegno strade 5 volte da 831 ms
+12-24 18:16:25.909 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 43MB AllocSpace bytes, 10(30MB) LOS objects, 24% free, 72MB/96MB, paused 2.364ms,24.057ms total 681.080ms
+12-24 18:16:26.335 I/MediaFocusControl(  576): requestAudioFocus() from uid/pid 10209/5877 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@85723f3 callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-24 18:16:26.518 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:26.519 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:26.545 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:26.652 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 131MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 60MB/84MB, paused 323us,3.036ms total 525.365ms
+12-24 18:16:26.652 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 133.354ms
+12-24 18:16:26.652 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:26.652 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 132.697ms
+12-24 18:16:26.652 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:26.653 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 108.947ms
+12-24 18:16:26.653 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:26.917 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:16:26.984 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 184us,2.360ms total 270.384ms
+12-24 18:16:26.984 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 66.810ms
+12-24 18:16:26.984 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:16:27.193 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 62MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 63MB/87MB, paused 178us,1.144ms total 178.774ms
+12-24 18:16:27.263 I/MinimapNav( 5877): conteggio: sensi-unici=10 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=5 isole=0 raccordi-via=22 spazi-servizio=0
+12-24 18:16:29.093 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 48MB AllocSpace bytes, 10(31MB) LOS objects, 31% free, 51MB/75MB, paused 244us,2.208ms total 224.632ms
+12-24 18:16:30.456 I/MediaFocusControl(  576): abandonAudioFocus() from uid/pid 10209/5877 clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@85723f3
+12-24 18:16:31.822 W/it.minimapnav( 5877): Suspending all threads took: 5.150ms
+12-24 18:16:32.066 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 42MB AllocSpace bytes, 0(0B) LOS objects, 23% free, 79MB/103MB, paused 44.158ms,50.941ms total 683.982ms
+12-24 18:16:32.109 I/MinimapNav( 5877): frecce: 704 su 2176 strade (6 riquadri) in 630 ms
+12-24 18:16:32.363 I/MinimapNav( 5877): conteggio: sensi-unici=11 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:16:33.154 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 60MB AllocSpace bytes, 10(31MB) LOS objects, 27% free, 63MB/87MB, paused 237us,2.340ms total 435.833ms
+12-24 18:16:33.848 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 61MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 444us,29.561ms total 470.188ms
+12-24 18:16:35.699 I/MinimapNav( 5877): tempi: 12.7 fotogrammi/s, 116 lenti, indicazioni 0.03 ms, disegno strade 3 volte da 1146 ms
+12-24 18:16:36.503 I/MinimapNav( 5877): simulazione in pausa
+12-24 18:16:37.158 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 39MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 58MB/82MB, paused 3.711ms,2.969ms total 633.298ms
+12-24 18:16:37.494 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:16:41.372 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 29MB AllocSpace bytes, 0(0B) LOS objects, 31% free, 53MB/77MB, paused 180us,1.633ms total 489.493ms
+12-24 18:16:42.614 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:16:45.716 I/MinimapNav( 5877): tempi: 13.2 fotogrammi/s, 124 lenti, indicazioni 0.04 ms, disegno strade 1 volte da 967 ms
+12-24 18:16:47.832 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:16:49.920 I/MinimapNav( 5877): stile cambiato: Neon
+12-24 18:16:50.038 I/it.minimapnav( 5877): Compiler allocated 8504KB to compile java.lang.String it.minimapnav.MapStyle.build(it.minimapnav.RadarStyle, it.minimapnav.MapStyle$Detail, java.util.Set)
+12-24 18:16:50.061 I/MinimapNav( 5877): percorso in risalto: acceso
+12-24 18:16:50.371 I/MinimapNav( 5877): frecce: 699 su 2192 strade (6 riquadri) in 268 ms
+12-24 18:16:50.534 I/MinimapNav( 5877): semafori: 14 sul percorso, 354 altri vicini
+12-24 18:16:50.609 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 78MB AllocSpace bytes, 9(456KB) LOS objects, 30% free, 54MB/78MB, paused 517us,53.697ms total 541.374ms
+12-24 18:16:51.102 D/ActivityManager(  576): freezing 1550 com.google.android.gms
+12-24 18:16:51.106 D/ActivityManager(  576): freezing 2282 com.google.android.gms.unstable
+12-24 18:16:51.106 D/ActivityManager(  576): freezing 3559 com.google.android.gms.ui
+12-24 18:16:51.744 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 42MB AllocSpace bytes, 1(60KB) LOS objects, 30% free, 53MB/77MB, paused 259us,1.761ms total 764.906ms
+12-24 18:16:53.138 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:16:55.723 I/MinimapNav( 5877): tempi: 10.1 fotogrammi/s, 98 lenti, indicazioni 0.04 ms, disegno strade 1 volte da 840 ms
+12-24 18:16:58.362 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:17:01.125 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 22MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 205us,4.039ms total 252.400ms
+12-24 18:17:03.484 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:17:05.748 I/MinimapNav( 5877): tempi: 13.8 fotogrammi/s, 130 lenti, indicazioni 0.03 ms, disegno strade 0 volte da 0 ms
+12-24 18:17:07.388 I/MinimapNav( 5877): simulazione ripresa
+12-24 18:17:08.615 I/MinimapNav( 5877): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:17:09.185 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 25MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 233us,10.293ms total 394.881ms
+12-24 18:17:10.741 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 15.832ms,45.557ms total 559.053ms
+12-24 18:17:13.772 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 55MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 160us,1.930ms total 548.608ms
+12-24 18:17:13.978 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 81MB AllocSpace bytes, 0(0B) LOS objects, 24% free, 74MB/98MB, paused 261us,2.276ms total 142.149ms
+12-24 18:17:14.101 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 88MB AllocSpace bytes, 0(0B) LOS objects, 22% free, 81MB/105MB, paused 313us,2.547ms total 101.840ms
+12-24 18:17:14.241 I/MinimapNav( 5877): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=2
+12-24 18:17:14.298 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 74MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 61MB/85MB, paused 186us,5.833ms total 168.712ms
+12-24 18:17:15.818 I/MinimapNav( 5877): tempi: 13.0 fotogrammi/s, 123 lenti, indicazioni 0.03 ms, disegno strade 2 volte da 864 ms
+12-24 18:17:17.659 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 41MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 63MB/87MB, paused 231us,11.778ms total 452.633ms
+12-24 18:17:17.952 I/MediaFocusControl(  576): requestAudioFocus() from uid/pid 10209/5877 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@a76cba5 callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-24 18:17:19.085 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=22 spazi-servizio=2
+12-24 18:17:19.871 I/MinimapNav( 5877): frecce: 685 su 2116 strade (9 riquadri) in 428 ms
+12-24 18:17:19.881 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 400us,1.946ms total 265.661ms
+12-24 18:17:20.426 I/MediaFocusControl(  576): abandonAudioFocus() from uid/pid 10209/5877 clientId=android.media.AudioManager@f2e817ait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@a76cba5
+12-24 18:17:20.455 I/MinimapNav( 5877): manovra adesso: RIGHT
+12-24 18:17:21.898 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 258us,2.520ms total 248.787ms
+12-24 18:17:22.687 I/MinimapNav( 5877): svolta: ROUNDABOUT 2 a 387 m
+12-24 18:17:23.187 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 42MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 58MB/82MB, paused 252us,7.211ms total 437.532ms
+12-24 18:17:24.095 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 41MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 195us,3.423ms total 317.552ms
+12-24 18:17:24.566 I/MinimapNav( 5877): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=1 poi-fuel=0 poi-parking=0 palazzi=0 strada=4 isole=0 raccordi-via=17 spazi-servizio=1
+12-24 18:17:25.193 I/it.minimapnav( 5877): Waiting for a blocking GC ProfileSaver
+12-24 18:17:25.945 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 7.420ms,74.038ms total 753.305ms
+12-24 18:17:25.945 I/it.minimapnav( 5877): WaitForGcToComplete blocked ProfileSaver on Background for 752.106ms
+12-24 18:17:26.186 I/MinimapNav( 5877): tempi: 11.7 fotogrammi/s, 113 lenti, indicazioni 0.04 ms, disegno strade 5 volte da 607 ms
+12-24 18:17:26.602 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 37MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 143us,52.155ms total 446.984ms
+12-24 18:17:29.152 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 45MB AllocSpace bytes, 0(0B) LOS objects, 31% free, 51MB/75MB, paused 336us,1.793ms total 501.561ms
+12-24 18:17:29.645 I/MinimapNav( 5877): conteggio: sensi-unici=8 via-ponte=0 scritte-vie=1 poi-fuel=0 poi-parking=0 palazzi=0 strada=8 isole=0 raccordi-via=58 spazi-servizio=2
+12-24 18:17:30.921 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 44MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 57MB/81MB, paused 5.610ms,19.874ms total 506.982ms
+12-24 18:17:31.832 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 46MB AllocSpace bytes, 0(0B) LOS objects, 31% free, 53MB/77MB, paused 170us,15.170ms total 333.976ms
+12-24 18:17:32.288 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 249us,1.780ms total 242.839ms
+12-24 18:17:33.035 W/it.minimapnav( 5877): Suspending all threads took: 5.313ms
+12-24 18:17:33.180 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 44MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 6.456ms,17.807ms total 343.451ms
+12-24 18:17:33.746 W/it.minimapnav( 5877): Suspending all threads took: 6.479ms
+12-24 18:17:33.862 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 57MB/81MB, paused 6.960ms,33.219ms total 295.395ms
+12-24 18:17:34.763 I/MinimapNav( 5877): conteggio: sensi-unici=8 via-ponte=0 scritte-vie=1 poi-fuel=0 poi-parking=0 palazzi=0 strada=5 isole=1 raccordi-via=34 spazi-servizio=0
+12-24 18:17:35.436 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 70MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 231us,1.853ms total 495.661ms
+12-24 18:17:36.188 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 111MB AllocSpace bytes, 0(0B) LOS objects, 14% free, 139MB/163MB, paused 5.173ms,39.513ms total 623.754ms
+12-24 18:17:36.195 I/MinimapNav( 5877): tempi: 9.8 fotogrammi/s, 94 lenti, indicazioni 0.05 ms, disegno strade 7 volte da 552 ms
+12-24 18:17:36.315 I/it.minimapnav( 5877): Waiting for a blocking GC Alloc
+12-24 18:17:36.423 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 133MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 58MB/82MB, paused 165us,2.232ms total 182.518ms
+12-24 18:17:36.423 I/it.minimapnav( 5877): WaitForGcToComplete blocked Alloc on Background for 108.094ms
+12-24 18:17:36.423 I/it.minimapnav( 5877): Starting a blocking GC Alloc
+12-24 18:17:36.650 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 51MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 62MB/86MB, paused 297us,2.193ms total 202.232ms
+12-24 18:17:37.351 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 49MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 506us,15.151ms total 634.259ms
+12-24 18:17:37.511 I/MinimapNav( 5877): frecce: 697 su 1888 strade (6 riquadri) in 276 ms
+12-24 18:17:37.561 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 54MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 134us,853us total 114.930ms
+12-24 18:17:38.486 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 42MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 8.133ms,2.351ms total 514.352ms
+12-24 18:17:38.719 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 52MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 218us,1.810ms total 110.634ms
+12-24 18:17:38.790 I/MinimapNav( 5877): manovra adesso: ROUNDABOUT
+12-24 18:17:39.675 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 55MB/79MB, paused 1.470ms,3.675ms total 417.688ms
+12-24 18:17:39.847 I/MinimapNav( 5877): svolta: SLIGHT_RIGHT a 224 m
+12-24 18:17:39.855 I/MinimapNav( 5877): conteggio: sensi-unici=2 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=1 raccordi-via=41 spazi-servizio=0
+12-24 18:17:40.566 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 45MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 58MB/82MB, paused 519us,9.409ms total 622.822ms
+12-24 18:17:41.746 I/it.minimapnav( 5877): Background concurrent mark compact GC freed 57MB AllocSpace bytes, 0(0B) LOS objects, 31% free, 51MB/75MB, paused 335us,1.891ms total 496.688ms

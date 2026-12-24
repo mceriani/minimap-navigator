@@ -104,8 +104,8 @@ class RoadShapes(lat: Double) {
     private class Arm(val x: Double, val y: Double, val half: Double, val size: Int, val rank: Int)
     /** Dove finisce una strada: il punto, da dove arriva, e le altre strade che passano o finiscono lì. */
     private class End(val line: Line, val p: P, val from: P) { val arms = ArrayList<Arm>() }
-    /** Un anello: centro, raggio della mezzeria, metà larghezza della strada. */
-    private class Circle(val x: Double, val y: Double, val r: Double, val half: Double = 0.0) {
+    /** Un anello: centro, raggio della mezzeria, metà larghezza della strada e la sua grandezza. */
+    private class Circle(val x: Double, val y: Double, val r: Double, val half: Double = 0.0, val size: Int = RoadWidths.STREET) {
         fun from(p: P) = sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y))
     }
 
@@ -456,7 +456,10 @@ class RoadShapes(lat: Double) {
             if (cos(turn) > -TIP_STRAIGHT) add(shape(before(turn, a, wide, disc), false))
             val road = follow(a, max(4 * (wide - a.half), h)) ?: return@apply
             val length = road.zipWithNext { p, q -> dist(p, q) }.sum()
-            if (length > h * 0.5) ribbon(this, road, e.line.size, ramp = e.line.ramp) { m -> wide + (side(a) - wide) * ease(m / length) }
+            // Comincia un poco prima, nella direzione di questa: se la stradina parte storta, dalla parte di fuori resterebbe una crepa.
+            val lead = max(1.5, finest * 3)
+            val first = P(e.p.x + back.x * lead, e.p.y + back.y * lead)
+            if (length > h * 0.5) ribbon(this, listOf(first) + road, e.line.size, ramp = e.line.ramp) { m -> wide + (side(a) - wide) * ease((m - lead) / length) }
         }
         // Le prime strade che si incontrano girando dalle due parti: quello che c'è in mezzo, davanti, è il lato dove non si deve sporgere.
         val left = turns.filter { it.first >= 0 }.minByOrNull { it.first }
@@ -1255,8 +1258,9 @@ class RoadShapes(lat: Double) {
             val free = max(0.52, max(min(0.75, 5 * mpd / r), 1 - half / r))
             // Se ci si gira attorno la linea del viaggio non deve coprirne un pezzo: meglio un'isola più piccola ma intera.
             val share = if (ours) min(free, (away(middle, route) - (RoadWidths.route.at(zoom) * 0.5 + RoadWidths.edge(zoom) * 0.17) * mpd) / r) else free
-            circles.add(Circle(middle.x, middle.y, r, half))
-            rings.add(Shape(round.map(::toLL), l.size, wide = k))
+            circles.add(Circle(middle.x, middle.y, r, half, l.size))
+            // La linea si chiude ripassando il suo primo tratto: se no sul ciglio di fuori, tra i due capi, resta una crepa scura.
+            rings.add(Shape((round + round[1]).map(::toLL), l.size, wide = k))
             // Dove non ci sta nemmeno un puntino, niente isola: metà coperta dal percorso sembrerebbe un difetto.
             if (!ours || share * r > ISLAND_MIN_DP * mpd) islands.add(Shape(round.map { toLL(mix(middle, it, share)) }, l.size, green = toLL(middle).let { p -> greens.any { p in it } }))
         }
@@ -1409,7 +1413,9 @@ class RoadShapes(lat: Double) {
                         // Se la strada gira subito, il raccordo non la tocca più e resterebbe da solo, a punta.
                         val foot = place(P(x, e - 0.6))
                         if (segs.none { away(foot, it.a, it.b) < it.half } && away(foot, path) >= l.half) continue
-                        out.add(Shape((shape + shape[0]).map { toLL(place(it)) }, l.size, ramp = l.ramp))
+                        // Prende il colore della più piccola delle due: quello di una strada grande sull'anello di una via sarebbe una scheggia chiara.
+                        val size = min(l.size, c.size)
+                        out.add(Shape((shape + shape[0]).map { toLL(place(it)) }, size, ramp = l.ramp && size == l.size))
                     }
                 }
             }

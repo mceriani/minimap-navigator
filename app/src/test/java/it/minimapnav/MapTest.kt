@@ -200,6 +200,12 @@ class MapTest {
         for (p in s.islands[0].points) assertTrue(meters(p, at(0.0, 0.0)) in 1.0..12.0)
         // Nessun puntino riempie il centro: è l'unica cosa che dice "rotonda".
         assertTrue(s.gaps.none { c -> c.points.all { meters(it, at(0.0, 0.0)) < 8 } })
+        // L'anello si chiude ripassando il suo primo tratto: se i due capi si toccassero e basta, sul ciglio di fuori resterebbe una crepa.
+        val line = s.rings.single().points
+        assertEquals(line.take(2), line.takeLast(2))
+        // Una strada più grande che ci entra non lascia sull'anello schegge del suo colore.
+        val big = shapes(listOf(street(*(ring.dropLast(1) + ring[0]).toTypedArray(), half = true), street(at(0.0, 12.0), at(0.0, 150.0), size = RoadWidths.MAIN)), 15.5)
+        assertTrue(big.joints.none { j -> j.size == RoadWidths.MAIN && j.points.any { meters(it, at(0.0, 0.0)) < 14 } })
     }
 
     @Test
@@ -225,6 +231,9 @@ class MapTest {
         val bend = shapes(listOf(street(at(0.0, -100.0), at(0.0, 0.0)), street(at(0.0, 0.0), at(70.0, 70.0))), z).joints
         val outside = half(RoadWidths.STREET).let { at(-it * Math.cos(PI / 8), it * Math.sin(PI / 8)) }
         assertTrue(bend.any { j -> j.points.any { meters(it, outside) < 0.8 } })
+        // Anche se continua, un poco storta, in una stradina: il pezzo che si stringe comincia già dentro questa.
+        val narrower = shapes(listOf(street(at(0.0, -100.0), at(0.0, 0.0)), street(at(0.0, 0.0), at(2.5, 6.0), at(60.0, 20.0), size = RoadWidths.SERVICE)), z).joints
+        assertTrue(narrower.any { j -> j.points.minOf(::north) < -1.0 && j.points.maxOf(::north) > 1.0 })
     }
 
     @Test

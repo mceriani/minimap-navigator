@@ -490,6 +490,20 @@ class MapTest {
         assertTrue(made(beside, twin).mouths.filter { it.road.size == RoadWidths.MAIN }.sumOf { DemoRoute.length(it.points) } > 150)
     }
 
+    /** Lo stesso per una via appena più in là, con in mezzo uno spazio così stretto che si riempie: se no le due strade sembrerebbero una sola. */
+    @Test
+    fun theEdgeStaysWholeWhereTheGapBesideTheTripIsFilled() {
+        val z = 16.5
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val ours = street(at(-150.0, 0.0), at(150.0, 0.0), size = RoadWidths.MAIN)
+        val apart = (RoadWidths.main.at(z) / 2 + RoadWidths.street.at(z) / 2 + RoadWidths.edge(z) * 1.2) * mpd
+        fun edges(length: Double) = RoadShapes(45.5).build(listOf(ours, street(at(-length / 2, apart), at(length / 2, apart))), emptyList(), at(0.0, 0.0), z, 250.0, 250.0,
+            ours.points, listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN))).borders.filter { it.with == RoadShapes.RIDDEN }.sumOf { DemoRoute.length(it.points) }
+        assertTrue(edges(160.0) in 150.0..190.0)
+        // Se si sfiorano per poco, in mezzo resterebbe un segno da solo.
+        assertEquals(0.0, edges(40.0), 0.0)
+    }
+
     /** Uno spazio che si stringe tra due strade si chiude in modo graduale: resta terreno finché ci sta, e il pezzo riempito è uno solo. */
     @Test
     fun aNarrowingGapIsFilledFromItsTip() {

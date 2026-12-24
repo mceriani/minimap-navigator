@@ -320,8 +320,9 @@ class RoadShapes(lat: Double) {
             val (pts, at) = steps(l.points, 2.0)
             val away = DoubleArray(pts.size) { Double.MAX_VALUE }
             for (i in pts.indices) {
-                val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
-                for ((a, b) in cells.at(pts[i])) if (toward(a, b).let { abs(it.x * d.x + it.y * d.y) } > SAME_ROAD) away[i] = min(away[i], away(pts[i], a, b))
+                // In uno spigolo vale la direzione di prima o quella di dopo: quella in mezzo non è di nessuna delle due.
+                val ways = listOfNotNull(if (i > 0) toward(pts[i - 1], pts[i]) else null, if (i < pts.size - 1) toward(pts[i], pts[i + 1]) else null)
+                for ((a, b) in cells.at(pts[i])) if (toward(a, b).let { t -> ways.any { abs(it.x * t.x + it.y * t.y) > SAME_ROAD } }) away[i] = min(away[i], away(pts[i], a, b))
             }
             val on = BooleanArray(pts.size) { away[it] < TOUCH_M }
             if (on.none { it }) return@flatMap listOf(l)
@@ -380,9 +381,9 @@ class RoadShapes(lat: Double) {
             listOfNotNull(if (l.goesOn.first) null else End(l, p[0], p.firstOrNull { dist(it, p[0]) > 0.3 } ?: p[0]),
                 if (l.goesOn.second) null else End(l, p.last(), p.lastOrNull { dist(it, p.last()) > 0.3 } ?: p.last()))
         }.filter { e ->
-            // All'ingresso di una galleria la strada non finisce: va avanti sotto.
+            // All'ingresso di una galleria la strada non finisce: va avanti sotto. Nemmeno poco prima, se no il tondo spunterebbe di là.
             abs(e.p.x - c.x) < reach && abs(e.p.y - c.y) < reach && e.from !== e.p &&
-                tunnels.none { t -> t.size == e.line.size && (dist(t.points[0], e.p) < TOUCH_M || dist(t.points.last(), e.p) < TOUCH_M) }
+                tunnels.none { t -> t.size == e.line.size && min(dist(t.points[0], e.p), dist(t.points.last(), e.p)) < max(TOUCH_M, e.line.half) }
         }
         val cells = Cells<Pair<Line, Int>>()
         val around = ends.map { it.p }.let { all -> if (all.isEmpty()) return emptyList() else listOf(all.minOf { it.x }, all.maxOf { it.x }, all.minOf { it.y }, all.maxOf { it.y }) }
@@ -1060,10 +1061,13 @@ class RoadShapes(lat: Double) {
                 fun ring(l: List<DoubleArray>) = l.map { toLL(P(it[0], it[1])) }
                 // Accanto a una rampa è della rampa, che sta sotto alle altre: così non ne copre un pezzo.
                 val ramps = kinds shr RAMP_KIND and 7
-                val ramp = !lanes && ramps != 0
-                val kind = if (ramp) RAMP_KIND + Integer.numberOfTrailingZeros(ramps) else Integer.numberOfTrailingZeros(kinds)
                 val among = if (lanes && g.length < AMONG_M) among(g.outline) else null
-                val size = among ?: if (lanes) RoadWidths.SERVICE else kind - if (ramp) RAMP_KIND else 2
+                val ramp = ramps != 0 && (!lanes || among != null)
+                val size = when {
+                    ramp -> Integer.numberOfTrailingZeros(ramps)
+                    lanes -> among ?: RoadWidths.SERVICE
+                    else -> Integer.numberOfTrailingZeros(kinds) - 2
+                }
                 val quiet = lanes && among == null && kinds and 1 != 0
                 // Tra due carreggiate, o accanto a una rampa, si è sulla stessa strada: si riempie tutto. Se no il bordo si apre solo allo sbocco.
                 val with = g.outline.map { P(it[0], it[1]) }.let { if (ramp || size > RoadWidths.STREET) openings.at(it) else openings.around(it, quiet) }

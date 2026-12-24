@@ -280,6 +280,22 @@ class MapTest {
         assertTrue(s.roads.filter { it.size == RoadWidths.STREET }.flatMap { it.points }.all { meters(it, at(0.0, 0.0)) < 25 })
     }
 
+    /** Dove la strada del viaggio gira ad angolo, quella dei dati non deve spuntare fuori dalla curva, più scura con "Percorso in risalto". */
+    @Test
+    fun nothingIsLeftAtTheCornersOfTheTrip() {
+        val road = street(at(-150.0, 0.0), at(0.0, 0.0), at(0.0, 150.0))
+        val s = RoadShapes(45.5).build(listOf(road), emptyList(), at(0.0, 0.0), 17.1, 250.0, 250.0, road.points, listOf(RoadShapes.Ridden(road.points, RoadWidths.STREET)))
+        assertTrue(s.roads.flatMap { it.points }.none { meters(it, at(0.0, 0.0)) < 100 })
+    }
+
+    /** Poco prima di una galleria i pezzetti di strada non hanno la punta tonda: spunterebbe dall'altra parte dell'ingresso. */
+    @Test
+    fun noRoundTipAtTheMouthOfATunnel() {
+        val open = listOf(street(at(0.0, -100.0), at(0.0, -2.0), size = RoadWidths.MAIN, half = true), street(at(0.0, -2.0), at(1.0, 0.0), size = RoadWidths.MAIN, half = true))
+        val tunnel = DrawnRoad(listOf(at(1.0, 0.0), at(40.0, 90.0)), RoadWidths.MAIN, half = true, ramp = false, tunnel = true, private = false)
+        assertTrue(shapes(open + tunnel).joints.flatMap { it.points }.none { it.lat > at(0.0, 4.0).lat })
+    }
+
     @Test
     fun aBendOnALaneKeepsItsRoundCorner() {
         // Una stradina percorsa che gira di 35 gradi: nessun pezzo di strada in più sporge fuori dalla curva.

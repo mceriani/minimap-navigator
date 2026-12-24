@@ -287,13 +287,15 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         val a = left - more - 1; val b = right + more + 1; val c = low - more - 1; val d = high + more + 1
         val w = b - a + 1; val h = d - c + 1
         val level = FloatArray(w * h) { -0.1f }
+        val reached = if (open) reached(left, right, low, high, more) else emptySet()
         for (y in low..high) for (x in left..right) if (grid.state[y * n + x] == KEPT)
             for (v in max(0, y - more)..min(n - 1, y + more)) for (u in max(0, x - more)..min(n - 1, x + more)) {
                 val k = v * n + u
                 if (level[(v - c) * w + u - a] != -0.1f) continue
                 val full = min(over(k) + slack, away[k] - slack + lap).toFloat()
-                // Sul terreno che non è suo si ferma al ciglio della strada: con la distanza vera, se no il ciglio verrebbe a dentini.
-                level[(v - c) * w + u - a] = if (grid.state[k] == KEPT || open && (away[k] <= 0 || over(k) <= 0)) full else min(full, -drawn[k])
+                // Sul terreno che non è suo, come quello dall'altra parte di una stradina, si ferma al ciglio della strada: con la distanza
+                // vera, se no il ciglio verrebbe a dentini.
+                level[(v - c) * w + u - a] = if (grid.state[k] == KEPT || k in reached) full else min(full, -drawn[k])
             }
         // Da un lato all'altro di ogni quadretto, con il pieno a sinistra. Un lato è due volte il suo punto, più uno se è verticale.
         val next = HashMap<Int, Int>()
@@ -329,6 +331,21 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         for (o in outer) put(o, if (outer.size == 1) holes else holes.filter { inside(it[0], o) })
     }
 
+    /** Le celle fuori dalle strade che si raggiungono dallo spazio appena trovato in [steps] passi, senza attraversarne una. */
+    private fun reached(left: Int, right: Int, low: Int, high: Int, steps: Int): Set<Int> {
+        val out = HashSet<Int>()
+        var edge = ArrayList<Int>()
+        for (y in low..high) for (x in left..right) if (grid.state[y * n + x] == KEPT) edge.add(y * n + x)
+        repeat(steps) {
+            val next = ArrayList<Int>()
+            for (k in edge) for (v in max(0, k / n - 1)..min(n - 1, k / n + 1)) for (u in max(0, k % n - 1)..min(n - 1, k % n + 1)) {
+                val j = v * n + u
+                if (grid.state[j] != KEPT && drawn[j] > 0 && out.add(j)) next.add(j)
+            }
+            edge = next
+        }
+        return out
+    }
 
     /** Senza i punti in linea con quelli accanto, chiuso. */
     private fun thinned(ring: List<DoubleArray>): List<DoubleArray> {

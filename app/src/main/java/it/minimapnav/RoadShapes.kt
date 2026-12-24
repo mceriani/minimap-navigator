@@ -533,7 +533,7 @@ class RoadShapes(lat: Double) {
                 val end = road.points.last()
                 if (road.half < r.half && road.length < (r.half - road.half) * SHORT_END) {
                     // Finisce subito: stringersi in pochi metri farebbe una punta. Resta larga fino in fondo.
-                    ribbon(out, road.points, r.size, over = true, with = RIDDEN) { r.half }
+                    ribbon(out, startingAt(p, road.points, 0.0, road.length), r.size, over = true, with = RIDDEN) { r.half }
                     if (near.count { o -> o.points.any { dist(it, end) < TOUCH_M } } < 2) out.add(round(end))
                 } else {
                     // Se lì accanto c'è una strada che di solito la copre, resta sopra finché le due non si separano: se no si vedrebbe un gradino.
@@ -543,7 +543,7 @@ class RoadShapes(lat: Double) {
                     val longer = if (!covered(end)) road else along(roads.flatMap { o -> o.points.zipWithNext { a, b -> Seg(a, b, o.size, o.half) } }, p, dir, OVER_MAX_M, r.size) ?: road
                     val (pts, at) = steps(longer.points, 2.0)
                     val until = pts.indices.firstOrNull { at[it] >= road.length && !covered(pts[it]) } ?: (pts.size - 1)
-                    if (road.half < r.half || until > 0 && at[until] > road.length) ribbon(out, pts.subList(0, until + 1), r.size, over = true, with = RIDDEN) { m -> r.half + (road.half - r.half) * ease(m / road.length) }
+                    if (road.half < r.half || until > 0 && at[until] > road.length) ribbon(out, startingAt(p, pts.subList(0, until + 1), 0.0, road.length), r.size, over = true, with = RIDDEN) { m -> r.half + (road.half - r.half) * ease(m / road.length) }
                 }
             } else if (near.none { o -> o.size >= RoadWidths.STREET && away(p, o.points) < r.half && o.points.none { dist(it, p) < TOUCH_M } })
                 out.add(round(p))
@@ -1345,7 +1345,7 @@ class RoadShapes(lat: Double) {
                     if (away(road.points.last(), route) < TOUCH_M * 2) continue
                     val from = 16 + riddenHalf * 0.6
                     val len = max(6.0, road.length - from)
-                    ribbon(out, road.points, size, 1.5) { s -> riddenHalf + (road.half - riddenHalf) * ease((s - from) / len) }
+                    ribbon(out, startingAt(q, road.points, from, from + len), size, 1.5) { s -> riddenHalf + (road.half - riddenHalf) * ease((s - from) / len) }
                 }
             }
             before = here
@@ -1397,6 +1397,17 @@ class RoadShapes(lat: Double) {
             val q = P(b.x + w.x * e, b.y + w.y * e)
             ribbon(out, (0..8).map { k -> mix(mix(p, b, k / 8.0), mix(b, q, k / 8.0), k / 8.0) }, l.size, 1.5, ramp = l.ramp) { l.half }
         }
+    }
+
+    /**
+     * [path] che comincia proprio da [p]: la linea del viaggio non sta mai esattamente su quella della mappa, e anche mezzo metro farebbe un
+     * gradino. Fino a [keep] metri resta spostata così, poi torna piano al suo posto entro [back].
+     */
+    private fun startingAt(p: P, path: List<P>, keep: Double, back: Double): List<P> {
+        val (pts, at) = steps(path, 1.5)
+        val x = p.x - path[0].x
+        val y = p.y - path[0].y
+        return pts.mapIndexed { i, q -> (1 - ease((at[i] - keep) / max(1.0, back - keep))).let { k -> P(q.x + x * k, q.y + y * k) } }
     }
 
     private fun ease(t: Double) = t.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }

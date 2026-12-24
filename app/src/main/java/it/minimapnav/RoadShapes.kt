@@ -1174,8 +1174,8 @@ class RoadShapes(lat: Double) {
                 if (lanes && kinds and 3 == 0) continue
                 // Tra un ponte e la strada che ci passa sotto non c'è nessun angolo.
                 if (g.open && low != 0 && low != g.kinds && g.length < edge * GAP_EDGES * 6) continue
-                // Nemmeno tra una strada e la rampa che le passa sotto, dove la rampa entra in galleria.
-                if (kinds shr RAMP_KIND != 0 && g.outline.count { o -> P(o[0], o[1]).let { p -> below.at(p).any { (l, a, b) -> away(p, a, b) < l.still } } } > g.outline.size * UNDER_SHARE) continue
+                // Nemmeno tra una strada e la rampa che le passa sotto, dove la rampa entra in galleria. Uno spazio chiuso tutto attorno si riempie lo stesso.
+                if (g.open && kinds shr RAMP_KIND != 0 && g.outline.count { o -> P(o[0], o[1]).let { p -> below.at(p).any { (l, a, b) -> away(p, a, b) < l.still } } } > g.outline.size * UNDER_SHARE) continue
                 fun ring(l: List<DoubleArray>) = l.map { toLL(P(it[0], it[1])) }
                 // Accanto a una rampa è della rampa, che sta sotto alle altre: così non ne copre un pezzo.
                 val ramps = kinds shr RAMP_KIND and 7

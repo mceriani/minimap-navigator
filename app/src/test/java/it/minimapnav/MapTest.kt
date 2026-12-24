@@ -228,6 +228,23 @@ class MapTest {
     }
 
     @Test
+    fun aBiggerRoadStopsAtTheEdgeOfTheRoundabout() {
+        val r = 38.0
+        fun on(turn: Double) = at(r * Math.cos(turn), r * Math.sin(turn))
+        // Nei dati una rotonda grande è fatta di tanti pezzi, uno per ogni strada che ci arriva.
+        val ring = (0 until 8).map { k -> street(*(0..3).map { on(2 * PI * (k + it / 3.0) / 8) }.toTypedArray(), size = RoadWidths.MAIN, half = true) }
+        val end = on(-PI / 2)
+        // Ci arriva di sbieco: un suo angolo entrerebbe nell'anello più di mezza strada.
+        val road = street(at(-100.0, -128.0), end, size = RoadWidths.FAST, half = true)
+        val over = shapes(ring + road).passing
+        assertEquals(listOf(RoadWidths.MAIN), over.map { it.size })
+        assertTrue(over[0].points.all { abs(meters(it, at(0.0, 0.0)) - r) < 2 })
+        assertTrue(over[0].points.any { meters(it, end) < 0.5 })
+        // Se lì sopra passa un ponte l'anello resta sotto.
+        assertTrue(shapes(ring + road + DrawnRoad(listOf(at(-100.0, -r), at(100.0, -r)), RoadWidths.FAST, false, ramp = false, tunnel = false, private = false, bridge = true)).passing.isEmpty())
+    }
+
+    @Test
     fun theEdgeBetweenARoadAndTheLaneBesideItStaysWhole() {
         // Una stradina corre accanto alla via e ci si collega due volte: lo spazio stretto in mezzo non si riempie, se no il bordo sembra tagliato.
         val z = 17.0

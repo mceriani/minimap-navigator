@@ -909,8 +909,6 @@ class RoadShapes(lat: Double) {
             for ((b, at) in lined) if (at.size * 2 > if (o.size == RoadWidths.SERVICE) BESIDE_M else LEAVE_MAX_M) {
                 val w = near[b]
                 if (w?.away?.any { it < TOUCH_M * 2 } != true) for ((_, k) in at.values) b.mark(k)
-                // Una stradina che sbocca e poi le resta accanto: dove non sta più sul bordo.
-                else if (o.size == RoadWidths.SERVICE) for ((i, v) in at) if (w.away[i] == Double.MAX_VALUE) b.mark(v.second)
             }
             for ((b, w) in near) {
                 val touch = if (b.line.ridden) TOUCH_M * 2 else TOUCH_M
@@ -968,6 +966,12 @@ class RoadShapes(lat: Double) {
                     val from = i
                     while (i < pts.size && w.away[i] < Double.MAX_VALUE) i++
                     stretch(from, i)
+                }
+                // Una stradina che sbocca e poi le resta accanto: solo dove non sta più sul bordo, e un po' dopo lo sbocco, che resta aperto.
+                val beyond = lined[b]
+                if (o.size == RoadWidths.SERVICE && beyond != null && beyond.size * 2 > BESIDE_M && w.away.any { it < TOUCH_M * 2 }) {
+                    val free = pts.indices.filter { w.away[it] < Double.MAX_VALUE && !b.again[w.at[it]] }.map { w.at[it] }.toSet()
+                    for ((j, v) in beyond) if (w.away[j] == Double.MAX_VALUE && free.none { abs(it - v.second) <= MOUTH_STEPS }) b.mark(v.second)
                 }
             }
         }
@@ -1804,6 +1808,7 @@ class RoadShapes(lat: Double) {
         private const val BESIDE_M = 30.0
         /** Ogni quanto si decide se ripassare il bordo. */
         private const val BORDER_STEP_M = 6.0
+        private const val MOUTH_STEPS = 2
         /** Il bordo ripassato si calcola ogni tanti metri, e negli spigoli ogni tanti radianti. */
         private const val RIM_STEP_M = 1.0
         private const val RIM_TURN = 0.2

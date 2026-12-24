@@ -684,9 +684,11 @@ class MapTest {
             val apart = (RoadWidths.ridden.at(RoadShapes.STILL_ZOOM) + RoadWidths.service.at(RoadShapes.STILL_ZOOM)) / 2 * still + more
             val lane = street(*(listOfNotNull(at(-80.0, 0.0).takeIf { joins }) + listOf(at(-60.0, apart), at(60.0, apart))).toTypedArray(), size = RoadWidths.SERVICE)
             for (z in listOf(16.4, 16.7, 16.8, 16.9, 17.2)) {
-                val edge = RoadShapes(45.5).build(listOf(ours, lane), emptyList(), at(0.0, 0.0), z, 250.0, 250.0, ours.points, listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN)))
-                    .borders.filter { it.with == RoadShapes.RIDDEN && it.foot[0].lat > at(0.0, 0.0).lat }.sumOf { DemoRoute.length(it.foot) }
-                assertTrue("$more $joins $z: $edge", edge > 90)
+                val feet = RoadShapes(45.5).build(listOf(ours, lane), emptyList(), at(0.0, 0.0), z, 250.0, 250.0, ours.points, listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN)))
+                    .borders.filter { it.with == RoadShapes.RIDDEN && it.foot[0].lat > at(0.0, 0.0).lat }.map { it.foot }
+                assertTrue("$more $joins $z", feet.sumOf { DemoRoute.length(it) } > 90)
+                // Dove sbocca resta aperto tutto.
+                if (joins) assertTrue("$more $z: ${meters(feet.flatten().minBy { it.lon }, at(0.0, 0.0))}", feet.flatten().none { it.lon < at(-58.0, 0.0).lon })
             }
         }
     }

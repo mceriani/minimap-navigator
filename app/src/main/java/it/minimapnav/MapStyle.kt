@@ -83,6 +83,8 @@ object MapStyle {
     fun farRoads(layers: Collection<String>): List<String> = layers.filter { it + NEAR in layers }
     /** Da più lontano le ombre sono lunghe un punto o due: non si vedono, e in centro a Milano sono migliaia. */
     const val HOUSES_MIN_ZOOM = 15.0
+    /** Oltre l'ingrandimento più grande: un livello che arriva fin qui si vede sempre. */
+    const val MAX_ZOOM = 24.0
     /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
     const val PASSAGE_SOURCE = "passaggi"
     const val FUEL_SOURCE = "benzinai"
@@ -314,7 +316,7 @@ object MapStyle {
         }
         // Ponti: ridisegnati sopra le altre strade, prima tutti i bordi (vedi RoadShapes.rails).
         if (bridges) put("sponde", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
-            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) }.toTypedArray())), obj("line-join" to "round"))
+            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) }.toTypedArray())), obj("line-join" to "round"), ex("!", ex("has", "sopra")))
         if (bridges) for (g in groups) {
             val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
             put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")
@@ -329,6 +331,8 @@ object MapStyle {
         put("imbocco", "fill", JOINT_SOURCE, obj("fill-color" to ex("case", ex("!=", get("tipo"), RoadWidths.SERVICE), bySize { it.color }, quietLane, hex(quiet), hex(s.service))),
             filter = ex("all", ex("==", get("con"), RoadShapes.RIDDEN), ex("has", "sopra")), minzoom = 14.0)
         put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden)
+        if (bridges) put("sponde-viaggio", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
+            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) / 2 }.toTypedArray())), obj("line-join" to "round"), ex("has", "sopra"))
         // Il centro delle rotonde piccole, che le strade larghe coprirebbero. Sopra il bagliore del percorso, che ne taglierebbe un pezzo. Con
         // "Percorso in risalto" sta sotto il velo come il resto della mappa, e sopra la strada percorsa torna già scurito.
         fun islands(dim: Boolean = false) {

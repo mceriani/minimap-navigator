@@ -135,6 +135,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var heading = 0.0
     private var speed = 0f
     private var zoom = 0.0
+    /** Dove sta andando [zoom]. */
+    private var toZoom = 0.0
     private var lastFrameNanos = 0L
     private var lastStreetCheck = 0L
 
@@ -569,14 +571,15 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     /** Rifà rotonde, raccordi e strada percorsa quando servono: un calcolo alla volta, fuori dal thread che disegna. */
     private fun updatePicture() {
-        if (!hasFix || pictureBusy || zoom == 0.0 || mapView.width == 0) return
-        if (map?.style == null) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - pictureAt < PICTURE_EVERY_MS) return
+        if (!hasFix || zoom == 0.0 || mapView.width == 0) return
+        val style = map?.style ?: return
         val here = LL(lat, lon)
         val mpd = Geo.metersPerDp(zoom, lat)
         val radius = hud.viewRadiusPx(mapView.width.toFloat(), mapView.height.toFloat()) / resources.displayMetrics.density * mpd
-        val view = RoadPicture.View(here, heading, zoom, radius, hud.round)
+        val view = RoadPicture.View(here, heading, zoom, radius, hud.round, toZoom)
+        ownRoads(style, pushedStyle === style && pushed?.let { it.made.fills(view, it.tiles) } == true)
+        val now = SystemClock.elapsedRealtime()
+        if (pictureBusy || now - pictureAt < PICTURE_EVERY_MS) return
         val tiles = nearTiles.get(Geo.tilesAround(view.middle, view.reachM))
         val trip = ride?.current()
         val minor = MapStyle.Option.MINOR_ROADS in options
@@ -599,7 +602,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             val t0 = System.nanoTime()
             // Senza questo disegno la mappa funziona lo stesso: un errore qui non deve chiudere l'app.
             val features = try {
-                PictureFeatures(before, heights, trip?.line, RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
+                PictureFeatures(before, heights, trip?.line, tiles.keys, RoadPicture.of(view, tiles.values, trip?.line, done, trip?.tripM ?: 0.0, minor, picked,
                     tiles.values.flatMap { it.fuels }.distinct(), lights, buildings, before?.made))
             } catch (e: Exception) {
                 Log.e(TAG, "disegno strade saltato", e)
@@ -619,7 +622,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     /** Il disegno già nella forma che vuole la mappa: si prepara insieme al calcolo, perché anche questo prende tempo. */
-    private class PictureFeatures(before: PictureFeatures?, private val heights: Boolean, val line: TripLine?, val made: RoadPicture) {
+    private class PictureFeatures(before: PictureFeatures?, private val heights: Boolean, val line: TripLine?, val tiles: Set<TileId>, val made: RoadPicture) {
         private fun line(p: List<LL>) = LineString.fromLngLats(p.map { Point.fromLngLat(it.lon, it.lat) })
         private fun ring(p: List<LL>) = Polygon.fromLngLats(listOf((p + p[0]).map { Point.fromLngLat(it.lon, it.lat) }))
         private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(Polygon.fromLngLats((listOf(s.points) + s.holes).map { r -> (r + r[0]).map { Point.fromLngLat(it.lon, it.lat) } }))
@@ -648,7 +651,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                     if (j.with >= 0) addNumberProperty("con", j.with)
                 }
             }),
-            MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
+            MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) } +
+                made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } }),
             MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
                 (0..MapStyle.RIMS).map { i ->
                     Feature.fromGeometry(ring(b.outline(MapStyle.rimWide(i)))).apply {
@@ -676,23 +680,27 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** L'ultimo disegno mandato alla mappa, e a quale stile. */
     private var pushed: PictureFeatures? = null
     private var pushedStyle: Style? = null
-    /** Lo stile dove si vedono già i palazzi scostati dalle strade. */
-    private var nearHouses: Style? = null
-    private var nearLanes: Style? = null
-    private var nearRoads: Style? = null
+    /** Lo stile dove, da vicino, si vedono solo strade e palazzi disegnati dall'app. */
+    private var ownStyle: Style? = null
 
     private fun pushPicture(style: Style, p: PictureFeatures) {
         val had = if (pushedStyle === style) pushed?.sources?.toMap().orEmpty() else emptyMap()
         for ((id, data) in p.sources) if (had[id] !== data) style.getSourceAs<GeoJsonSource>(id)?.setGeoJson(data)
         pushedStyle = style
         pushed = p
-        // I palazzi dei dati restano finché non ci sono quelli dell'app, che la mappa mette a schermo un attimo dopo averli ricevuti.
-        fun leave(far: Array<String>) {
-            mapView.postDelayed({ if (map?.style === style) for (id in far) style.getLayer(id)?.maxZoom = MapStyle.HOUSES_MIN_ZOOM.toFloat() }, HOUSES_READY_MS)
-        }
-        if (p.made.houses.shapes.isNotEmpty() && nearHouses !== style) { nearHouses = style; leave(MapStyle.FAR_HOUSES) }
-        if (p.made.nearLanes.isNotEmpty() && nearLanes !== style) { nearLanes = style; leave(MapStyle.FAR_LANES) }
-        if (p.made.shapes.roads.isNotEmpty() && nearRoads !== style) { nearRoads = style; leave(MapStyle.farRoads(style.layers.map { it.id }).toTypedArray()) }
+    }
+
+    /**
+     * Da vicino strade e palazzi li disegna l'app, e quelli dei dati si nascondono ([own]). Restano finché non ci sono i suoi, che la mappa mette a
+     * schermo un attimo dopo averli ricevuti, e tornano subito se il disegno dell'app non arriva a coprire quello che si vede.
+     */
+    private fun ownRoads(style: Style, own: Boolean) {
+        if ((ownStyle === style) == own) return
+        ownStyle = if (own) style else null
+        val far = MapStyle.farRoads(style.layers.map { it.id }) + MapStyle.FAR_LANES + MapStyle.FAR_HOUSES
+        fun upTo(zoom: Double) { for (id in far) style.getLayer(id)?.maxZoom = zoom.toFloat() }
+        if (own) mapView.postDelayed({ if (map?.style === style && ownStyle === style) upTo(MapStyle.HOUSES_MIN_ZOOM) }, HOUSES_READY_MS)
+        else upTo(MapStyle.MAX_ZOOM)
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */
@@ -1183,6 +1191,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         var wantZoom = Geo.zoomFor(radius, (hud.viewRadiusPx(w, h) / dp).toDouble(), lat)
         // Mai sotto lo zoom dei riquadri più precisi: a 130 all'ora la mappa rotonda ci arriverebbe per un soffio, e perderebbe strade.
         if (forced <= 0) wantZoom = maxOf(wantZoom, Geo.FINEST_ZOOM)
+        toZoom = wantZoom
         zoom = if (zoom == 0.0) wantZoom else zoom + (wantZoom - zoom) * (1 - exp(-dt * 1.5))
         // Con il margine in alto il punto seguito (l'auto) finisce in [car], non al centro dello schermo.
         val top = (2 * car.y - h).coerceAtLeast(0f).toDouble()

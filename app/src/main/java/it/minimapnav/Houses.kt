@@ -92,7 +92,7 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
             fun xy(p: LL) = P(p.lon * kx, p.lat * KY)
             fun near(p: LL, more: Double) = Geo.distance(p.lat, p.lon, middle.lat, middle.lon) < reachM + more
             val ground = known ?: ground(tiles, roads, line, minor, middle.lat, ::xy)
-            val close = ((view.zoom - FAR_ZOOM) / (NEAR_ZOOM - FAR_ZOOM)).coerceIn(0.0, 1.0)
+            val close = ((view.drawnAt - FAR_ZOOM) / (NEAR_ZOOM - FAR_ZOOM)).coerceIn(0.0, 1.0)
             val shapes = ground.houses.filter { near(it.rings[0][0], 80.0) }.map { b ->
                 val fit = (if (b in ground.cut) null else ground.fits.getOrPut(b) { fit(b.rings[0].map(::xy), ground.walls) }) ?: return@map b
                 val part = 1 + (fit.least - 1) * close

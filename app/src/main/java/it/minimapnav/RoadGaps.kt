@@ -1,5 +1,6 @@
 package it.minimapnav
 
+import java.util.BitSet
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -21,20 +22,32 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     private val n = ceil(2 * reach / cell).toInt()
     private val grid = Grid.of(n * n).also { it.columns(n) }
     private val away = grid.away
+    /** Come [away], ma dalle strade larghe come sono disegnate. */
+    private val drawn = grid.drawn
     private val kind = grid.kind
+    private val beside = grid.beside
     /** Le strade contano un po' più strette del vero, e il cerchio un po' più grande: se no uno spazio più sottile di una cella non si vedrebbe. */
     private val slack = cell / 2
     private val room = most + slack + cell * 2
 
-    /** Una strada dritta da a verso b, larga [half] per lato. Un'estremità [flatA] o [flatB] è tagliata dritta, se no è tonda. */
-    fun road(ax: Double, ay: Double, bx: Double, by: Double, half: Double, type: Int, flatA: Boolean = false, flatB: Boolean = false) =
-        strip(ax, ay, bx, by, half - slack, flatA, flatB) { k, d -> near(k, d, type) }
+    /** Il più grande dei "less" di [road]. */
+    private var under = 0.0
 
-    private inline fun strip(ax: Double, ay: Double, bx: Double, by: Double, half: Double, flatA: Boolean, flatB: Boolean, put: (Int, Float) -> Unit) {
+    /**
+     * Una strada dritta da a verso b, larga [half] per lato. Un'estremità [flatA] o [flatB] è tagliata dritta, se no è tonda. [less]: di quanto è
+     * disegnata più stretta. Che spazi restano si decide con [half], ma dove due strade così si toccano, disegnate no: anche lì va riempito.
+     */
+    fun road(ax: Double, ay: Double, bx: Double, by: Double, half: Double, type: Int, flatA: Boolean = false, flatB: Boolean = false, less: Double = 0.0) {
+        under = max(under, less)
+        strip(ax, ay, bx, by, half - slack, flatA, flatB) { k, d -> near(k, d, type, less.toFloat()) }
+    }
+
+    private inline fun strip(ax: Double, ay: Double, bx: Double, by: Double, side: Double, flatA: Boolean, flatB: Boolean, put: (Int, Float) -> Unit) {
         val px = ax / cell - x0; val py = ay / cell - y0
         val dx = bx / cell - x0 - px; val dy = by / cell - y0 - py
-        val far = (half + room) / cell
+        val far = (side + room) / cell
         val len2 = (dx * dx + dy * dy).let { if (it == 0.0) 1.0 else it }
+        val len = sqrt(len2) * cell
         for (j in max(0.0, floor(min(py, py + dy) - far)).toInt()..min(n - 1.0, max(py, py + dy) + far).toInt()) {
             // Solo la striscia attorno alla strada su questa riga, non tutto il rettangolo che la contiene.
             val (from, to) = span(px, dx, py, dy, j + 0.5, far) ?: continue
@@ -43,41 +56,47 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                 if (flatA && t < 0 || flatB && t > 1) continue
                 val s = t.coerceIn(0.0, 1.0)
                 val ex = i + 0.5 - px - dx * s; val ey = j + 0.5 - py - dy * s
-                put(j * n + i, (sqrt(ex * ex + ey * ey) * cell - half).toFloat())
+                var d = sqrt(ex * ex + ey * ey) * cell - side
+                // Dentro la strada, vicino a dove finisce tagliata dritta, il bordo più vicino è quello.
+                if (flatA) d = max(d, -t * len)
+                if (flatB) d = max(d, (t - 1) * len)
+                put(j * n + i, d.toFloat())
             }
         }
     }
 
-    /** Un pezzo di strada di forma qualsiasi, con il contorno chiuso. Con [type] negativo resta il tipo della strada a cui sta attaccato. */
-    fun area(outline: List<DoubleArray>, type: Int) {
-        val ring = thinned(outline, AREA_THIN_M, Double.MAX_VALUE)
-        val xs = DoubleArray(ring.size) { ring[it][0] }
-        val ys = DoubleArray(ring.size) { ring[it][1] }
+    /** Un pezzo di strada in più, di forma qualsiasi, con il contorno chiuso [ring]: ha il tipo della strada a cui sta attaccato. */
+    fun area(ring: List<DoubleArray>) {
         // Prima quanto dista ogni cella dal contorno, poi il segno: dentro è negativo.
         val own = grid.own
         val seen = grid.stack
         var count = 0
-        for (k in 1 until xs.size) strip(xs[k - 1], ys[k - 1], xs[k], ys[k], 0.0, false, false) { c, d ->
-            if (own[c] == Float.MAX_VALUE) seen[count++] = c
-            if (d < own[c]) own[c] = d
-        }
-        for (j in max(0.0, floor(ys.min() / cell - y0)).toInt()..min(n - 1.0, ys.max() / cell - y0).toInt()) {
+        fun put(k: Int, d: Float) { if (own[k] == Float.MAX_VALUE) seen[count++] = k; if (d < own[k]) own[k] = d }
+        ring.zipWithNext { a, b -> strip(a[0], a[1], b[0], b[1], 0.0, false, false, ::put) }
+        for (j in max(0.0, floor(ring.minOf { it[1] } / cell - y0)).toInt()..min(n - 1.0, ring.maxOf { it[1] } / cell - y0).toInt()) {
             val y = (j + 0.5 + y0) * cell
-            val cuts = ArrayList<Double>()
-            for (k in 1 until xs.size) if (ys[k - 1] > y != ys[k] > y) cuts.add((xs[k - 1] + (xs[k] - xs[k - 1]) * (y - ys[k - 1]) / (ys[k] - ys[k - 1])) / cell - x0)
-            cuts.sort()
-            for (c in 0 until cuts.size - 1 step 2) for (i in max(0.0, ceil(cuts[c] - 0.5)).toInt()..min(n - 1.0, floor(cuts[c + 1] - 0.5)).toInt()) (j * n + i).let { k ->
-                if (own[k] == Float.MAX_VALUE) seen[count++] = k
-                own[k] = -min(own[k], (cell * 4).toFloat())
+            val cuts = ring.zipWithNext().filter { (a, b) -> a[1] > y != b[1] > y }.map { (a, b) -> (a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])) / cell - x0 }.sorted()
+            for (c in 0 until cuts.size - 1 step 2) for (i in max(0.0, ceil(cuts[c] - 0.5)).toInt()..min(n - 1.0, floor(cuts[c + 1] - 0.5)).toInt()) {
+                val k = j * n + i
+                put(k, -min(own[k], (cell * 4).toFloat()))
             }
         }
-        for (i in 0 until count) { near(seen[i], own[seen[i]] + slack.toFloat(), type); own[seen[i]] = Float.MAX_VALUE }
+        for (i in 0 until count) { near(seen[i], own[seen[i]] + slack.toFloat(), -1, 0f); own[seen[i]] = Float.MAX_VALUE }
     }
 
     /** Come quello di kotlin.math, che però è molto più lento e serve per numeri enormi. */
     private fun hypot(x: Double, y: Double) = sqrt(x * x + y * y)
 
-    private fun near(k: Int, d: Float, type: Int) { if (d < away[k]) { away[k] = d; if (type >= 0) kind[k] = type.toByte() } }
+    private fun near(k: Int, d: Float, type: Int, less: Float) {
+        if (d + less < drawn[k]) drawn[k] = d + less
+        if (d >= away[k]) return
+        if (away[k] == Float.MAX_VALUE) beside.set(k)
+        away[k] = d
+        if (type >= 0) kind[k] = type.toByte()
+    }
+
+    /** Le celle vicine a una strada, in ordine. Le altre sono terreno aperto, e sono la maggior parte: non si guardano mai. */
+    private inline fun each(put: (Int) -> Unit) { var k = beside.nextSetBit(0); while (k >= 0) { put(k); k = beside.nextSetBit(k + 1) } }
 
     /** Da quale a quale cella della riga [y] il tratto è a meno di [reach]: un po' abbondante, ma molto meno di tutta la riga. */
     private fun span(ax: Double, dx: Double, ay: Double, dy: Double, y: Double, reach: Double): Pair<Int, Int>? {
@@ -95,68 +114,91 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     }
 
     /** Quanto dista la cella [k] dal terreno che resta sicuramente, cioè dove il cerchio ci sta con il centro. */
-    private fun distances(radius: Double, speck: Double) {
+    private fun distances(radius: Double, needed: (Double) -> Double) {
         val seed = grid.seed
         val core = (radius + slack).toFloat()
-        val deep = (-cell * 4).toFloat()
-        for (k in 0 until n * n) seed[k] = if (away[k] >= core) k else NONE
-        forgetSpecks(speck)
+        val deep = (-cell * 2 - under).toFloat()
+        each { k -> seed[k] = if (away[k] >= core) k else NONE }
+        forgetNarrow(needed)
         // Quanto dista la cella dal suo seme migliore, tenuto da parte: si confronta otto volte per cella.
         val far = grid.over
-        for (k in 0 until n * n) far[k] = if (seed[k] == k) 0f else Float.MAX_VALUE
+        each { k -> far[k] = if (seed[k] == k) 0f else Float.MAX_VALUE }
         val xs = grid.xs
         val side = cell.toFloat()
         fun look(k: Int, x: Int, y: Int, j: Int) {
-            val s = seed[j]
+            // Una cella di terreno aperto è il seme di se stessa.
+            val s = if (away[j] == Float.MAX_VALUE) j else seed[j]
             if (s == NONE) return
             val dx = (x - xs[s]).toFloat(); val dy = (y - (s - xs[s]) / n).toFloat()
             val d = sqrt(dx * dx + dy * dy) * side - min(away[s] - core, side)
             if (d < far[k]) { far[k] = d; seed[k] = s }
         }
         for (y in 0 until n) {
-            for (x in 0 until n) {
-                val k = y * n + x
-                if (seed[k] == k || away[k] < deep) continue
-                if (x > 0) look(k, x, y, k - 1)
-                if (y > 0) { look(k, x, y, k - n); if (x > 0) look(k, x, y, k - n - 1); if (x < n - 1) look(k, x, y, k - n + 1) }
+            val from = y * n
+            var k = beside.nextSetBit(from)
+            while (k in from until from + n) {
+                if (seed[k] != k && away[k] >= deep) {
+                    val x = k - from
+                    if (x > 0) look(k, x, y, k - 1)
+                    if (y > 0) { look(k, x, y, k - n); if (x > 0) look(k, x, y, k - n - 1); if (x < n - 1) look(k, x, y, k - n + 1) }
+                }
+                k = beside.nextSetBit(k + 1)
             }
-            for (x in n - 2 downTo 0) (y * n + x).let { k -> if (seed[k] != k && away[k] >= deep) look(k, x, y, k + 1) }
+            k = beside.previousSetBit(from + n - 2)
+            while (k >= from) { if (seed[k] != k && away[k] >= deep) look(k, k - from, y, k + 1); k = beside.previousSetBit(k - 1) }
         }
         for (y in n - 1 downTo 0) {
-            for (x in n - 1 downTo 0) {
-                val k = y * n + x
-                if (seed[k] == k || away[k] < deep) continue
-                if (x < n - 1) look(k, x, y, k + 1)
-                if (y < n - 1) { look(k, x, y, k + n); if (x > 0) look(k, x, y, k + n - 1); if (x < n - 1) look(k, x, y, k + n + 1) }
+            val from = y * n
+            var k = beside.previousSetBit(from + n - 1)
+            while (k >= from) {
+                if (seed[k] != k && away[k] >= deep) {
+                    val x = k - from
+                    if (x < n - 1) look(k, x, y, k + 1)
+                    if (y < n - 1) { look(k, x, y, k + n); if (x > 0) look(k, x, y, k + n - 1); if (x < n - 1) look(k, x, y, k + n + 1) }
+                }
+                k = beside.previousSetBit(k - 1)
             }
-            for (x in 1 until n) (y * n + x).let { k -> if (seed[k] != k && away[k] >= deep) look(k, x, y, k - 1) }
+            k = beside.nextSetBit(from + 1)
+            while (k in from until from + n) { if (seed[k] != k && away[k] >= deep) look(k, k - from, y, k - 1); k = beside.nextSetBit(k + 1) }
         }
         val over = grid.over
-        for (k in 0 until n * n) over[k] = if (seed[k] == NONE) core else far[k] - core
+        each { k -> over[k] = if (seed[k] == NONE) core * 4 else far[k] - core }
     }
 
-    /** Un'isola dove del terreno si vedrebbe solo un puntino in mezzo al bordo si riempie anche lei. */
-    private fun forgetSpecks(speck: Double) {
+    /** Di quanto la cella [k] è oltre il terreno che resta. Se la strada accanto è disegnata più stretta, quel terreno arriva più in là. */
+    private fun over(k: Int) = if (away[k] == Float.MAX_VALUE) grid.over[k] else grid.over[k] - (drawn[k] - away[k])
+
+    /** Se la cella [k] non è da riempire. Lungo il ciglio di una strada la distanza è incerta di mezza cella. */
+    private fun stays(k: Int) = over(k) <= if (away[k] > 0) 0f else (cell / 2).toFloat()
+
+    /**
+     * Uno spazio resta terreno tutto intero se da qualche parte è abbastanza largo, se no si riempie tutto: decidere punto per punto lascerebbe
+     * qua e là pezzetti scuri. [needed] dice che raggio ci deve stare nel punto più largo, da quanti metri è lungo: più è lungo, meno ne serve.
+     */
+    private fun forgetNarrow(needed: (Double) -> Double) {
         val seed = grid.seed
         val stack = grid.stack
         val state = grid.state
-        val most = speck / cell
         // Da un giro all'altro restano i segni di quello prima.
         state.fill(NEW, 0, n * n)
-        for (start in 0 until n * n) {
-            if (seed[start] == NONE || state[start] != NEW) continue
+        each { start ->
+            if (seed[start] == NONE || state[start] != NEW) return@each
             var size = 1
             stack[0] = start
             state[start] = KEPT
             var left = n; var right = 0; var low = n; var high = 0
+            var widest = 0f
             var next = 0
-            // Appena si vede che è grande ci si ferma: il resto del terreno lo riconosce perché tocca una cella già segnata.
-            var big = false
-            while (next < size && !big) {
+            // Appena si vede che resta ci si ferma: il resto del terreno lo riconosce perché tocca una cella già segnata.
+            var stays = false
+            while (next < size && !stays) {
                 val k = stack[next++]
-                val x = k % n; val y = k / n
+                val x = xs(k); val y = k / n
                 left = min(left, x); right = max(right, x); low = min(low, y); high = max(high, y)
-                if (right - left >= most || high - low >= most) big = true
+                widest = max(widest, away[k])
+                // Se arriva al bordo della griglia non si sa quanto va avanti.
+                val length = if (left == 0 || low == 0 || right == n - 1 || high == n - 1) Double.MAX_VALUE else max(right - left, high - low) * cell
+                if (widest >= needed(length) + slack) stays = true
                 for (side in 0..3) {
                     val j = when (side) {
                         0 -> if (x > 0) k - 1 else continue
@@ -164,47 +206,51 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                         2 -> if (y > 0) k - n else continue
                         else -> if (y < n - 1) k + n else continue
                     }
+                    // Lontano da ogni strada: è terreno aperto.
+                    if (away[j] == Float.MAX_VALUE) { stays = true; continue }
                     if (seed[j] == NONE || state[j] == KEPT) continue
-                    if (state[j] == LEFT) { big = true; continue }
+                    if (state[j] == LEFT) { stays = true; continue }
                     state[j] = KEPT
                     stack[size++] = j
                 }
             }
-            for (i in 0 until size) if (big) state[stack[i]] = LEFT else seed[stack[i]] = NONE
+            for (i in 0 until size) if (stays) state[stack[i]] = LEFT else seed[stack[i]] = NONE
         }
         state.fill(NEW, 0, n * n)
     }
 
-    /** Gli spazi dove non ci sta un cerchio di raggio [radius]. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai.
-     * Con [apart] uno spazio lungo, che divide due strade affiancate, si riempie solo se è ancora più stretto. */
-    fun gaps(radius: Double, apart: Boolean, spare: (Double, Double) -> Boolean): List<Gap> =
-        if (!apart) filled(radius, max(radius * SPECK, SPECK_M), radius * CORNER, Double.MAX_VALUE, spare)
-        else filled(radius, max(radius * SPECK, SPECK_M), radius * CORNER, LONG_M, spare) + filled(radius * NARROW, ALONE_M, radius * CORNER, Double.MAX_VALUE, spare)
+    private fun xs(k: Int) = grid.xs[k]
 
-    /** Gli spazi più corti di [most] metri, e più lunghi di [least] se danno sul terreno. Dove il cerchio ci sta per meno di [speck] metri non conta. */
-    private fun filled(radius: Double, speck: Double, least: Double, most: Double, spare: (Double, Double) -> Boolean): List<Gap> {
-        distances(radius, speck)
+    /**
+     * Gli spazi dove non ci sta un cerchio di raggio [radius], e quelli che per intero sono troppo stretti: [needed] dice quanto deve essere largo il
+     * punto più largo di uno spazio lungo così. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai.
+     */
+    fun gaps(radius: Double, needed: (Double) -> Double, spare: (Double, Double) -> Boolean): List<Gap> {
+        distances(radius, needed)
+        val least = max(radius * CORNER, cell * LEAST_CELLS)
         val over = grid.over
         val state = grid.state
         state.fill(NEW, 0, n * n)
         val stack = grid.stack
-        val lap = cell
+        val lap = cell + under
         val out = ArrayList<Gap>()
-        for (start in 0 until n * n) {
-            if (state[start] != NEW || away[start] <= 0 || over[start] <= 0) continue
+        each { start ->
+            if (state[start] != NEW || drawn[start] <= 0 || stays(start)) return@each
             var size = 1
             stack[0] = start
             state[start] = KEPT
-            val beside = IntArray(32)
+            val around = IntArray(32)
             var open = false
             var left = n; var right = 0; var low = n; var high = 0
             var sx = 0.0; var sy = 0.0
+            var deepest = 0f
             var next = 0
             while (next < size) {
                 val k = stack[next++]
                 val x = k % n; val y = k / n
                 sx += x; sy += y
-                beside[kind[k].toInt()]++
+                deepest = max(deepest, over(k))
+                around[kind[k].toInt()]++
                 left = min(left, x); right = max(right, x); low = min(low, y); high = max(high, y)
                 for (side in 0..3) {
                     val j = when (side) {
@@ -214,36 +260,40 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                         else -> if (y < n - 1) k + n else continue
                     }
                     // Conta anche la strada dall'altra parte, se lo spazio è così stretto che ogni cella è più vicina a una sola delle due.
-                    if (away[j] <= 0) { beside[kind[j].toInt()]++; continue }
+                    if (drawn[j] <= 0) { around[kind[j].toInt()]++; continue }
                     if (state[j] != NEW) continue
-                    if (over[j] <= 0) { open = true; continue }
+                    if (stays(j)) { open = true; continue }
                     state[j] = KEPT
                     stack[size++] = j
                 }
             }
             // Lo spigolo tra due strade che si incrociano resta uno spigolo: si riempiono solo quelli stretti, a punta.
             val length = hypot((right - left + 1).toDouble(), (high - low + 1).toDouble()) * cell
-            val keep = if (open) length > least
+            val keep = if (open) length > least && deepest > cell * DEEP
                 else !spare((sx / size + x0 + 0.5) * cell, (sy / size + y0 + 0.5) * cell)
-            if (!keep || length >= most) { for (i in 0 until size) state[stack[i]] = LEFT; continue }
+            if (!keep) { for (i in 0 until size) state[stack[i]] = LEFT; return@each }
             var kinds = 0
-            for (t in beside.indices) if (beside[t] > beside.sum() * BARELY) kinds = kinds or (1 shl t)
-            outlines(left, right, low, high, lap) { a, b -> out.add(Gap(a, b, kinds, length, open)) }
+            for (t in around.indices) if (around[t] > around.sum() * BARELY) kinds = kinds or (1 shl t)
+            outlines(left, right, low, high, lap, open) { a, b -> out.add(Gap(a, b, kinds, length, open)) }
             for (i in 0 until size) state[stack[i]] = DONE
         }
         return out
     }
 
-    /** Il contorno dello spazio appena trovato, che va un po' sotto le strade attorno. */
-    private fun outlines(left: Int, right: Int, low: Int, high: Int, lap: Double, put: (List<DoubleArray>, List<List<DoubleArray>>) -> Unit) {
+    /** Il contorno dello spazio appena trovato, che va un po' sotto le strade attorno. Sul terreno che resta esce solo se è [open], dove finisce. */
+    private fun outlines(left: Int, right: Int, low: Int, high: Int, lap: Double, open: Boolean, put: (List<DoubleArray>, List<List<DoubleArray>>) -> Unit) {
         // Può uscire dalla griglia: se no il contorno di uno spazio che arriva fino in fondo resterebbe aperto.
-        val a = left - 3; val b = right + 3; val c = low - 3; val d = high + 3
+        val more = ceil(lap / cell).toInt() + 1
+        val a = left - more - 1; val b = right + more + 1; val c = low - more - 1; val d = high + more + 1
         val w = b - a + 1; val h = d - c + 1
         val level = FloatArray(w * h) { -0.1f }
         for (y in low..high) for (x in left..right) if (grid.state[y * n + x] == KEPT)
-            for (v in max(0, y - 2)..min(n - 1, y + 2)) for (u in max(0, x - 2)..min(n - 1, x + 2)) {
+            for (v in max(0, y - more)..min(n - 1, y + more)) for (u in max(0, x - more)..min(n - 1, x + more)) {
                 val k = v * n + u
-                if (level[(v - c) * w + u - a] == -0.1f && (away[k] <= 0 || grid.state[k] == KEPT || over(k) <= 0)) level[(v - c) * w + u - a] = min(over(k) + slack, away[k] - slack + lap).toFloat()
+                if (level[(v - c) * w + u - a] != -0.1f) continue
+                val full = min(over(k) + slack, away[k] - slack + lap).toFloat()
+                // Sul terreno che non è suo si ferma al ciglio della strada: con la distanza vera, se no il ciglio verrebbe a dentini.
+                level[(v - c) * w + u - a] = if (grid.state[k] == KEPT || open && (away[k] <= 0 || over(k) <= 0)) full else min(full, -drawn[k])
             }
         // Da un lato all'altro di ogni quadretto, con il pieno a sinistra. Un lato è due volte il suo punto, più uno se è verticale.
         val next = HashMap<Int, Int>()
@@ -279,15 +329,14 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         for (o in outer) put(o, if (outer.size == 1) holes else holes.filter { inside(it[0], o) })
     }
 
-    private fun over(k: Int) = grid.over[k]
 
     /** Senza i punti in linea con quelli accanto, chiuso. */
-    private fun thinned(ring: List<DoubleArray>, most: Double = THIN_M, longest: Double = MAX_SIDE_M): List<DoubleArray> {
+    private fun thinned(ring: List<DoubleArray>): List<DoubleArray> {
         val out = arrayListOf(ring[0])
         for (i in 1 until ring.size - 1) {
             val a = out.last(); val p = ring[i]; val b = ring[i + 1]
             val len = hypot(b[0] - a[0], b[1] - a[1])
-            if (len > longest || len == 0.0 || kotlin.math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / len > most) out.add(p)
+            if (len > MAX_SIDE_M || len == 0.0 || kotlin.math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / len > THIN_M) out.add(p)
         }
         if (ring.size > 1) out.add(ring.last())
         out.add(ring[0])
@@ -308,6 +357,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     /** I vettori della griglia: grandi, quindi si riusano da un calcolo all'altro. */
     private class Grid(size: Int) {
         val away = FloatArray(size)
+        val drawn = FloatArray(size)
         val over = FloatArray(size)
         /** Le distanze da una forma sola, mentre la si mette. */
         val own = FloatArray(size) { Float.MAX_VALUE }
@@ -317,16 +367,20 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         /** In che colonna sta ogni cella, per non fare la divisione ogni volta. */
         val xs = IntArray(size)
         private var width = 0
-        fun columns(n: Int) { if (width != n) { width = n; for (k in xs.indices) xs[k] = k % n } }
+        fun columns(n: Int) { if (width != n) { width = n; for (y in 0 until n) for (x in 0 until n) xs[y * n + x] = x } }
         val stack = IntArray(size)
+        val beside = BitSet(size)
 
         companion object {
             private val last = ThreadLocal<Grid>()
             fun of(size: Int): Grid {
                 val g = last.get()?.takeIf { it.away.size >= size } ?: Grid(size).also { last.set(it) }
                 g.away.fill(Float.MAX_VALUE, 0, size)
+                g.drawn.fill(Float.MAX_VALUE, 0, size)
                 g.kind.fill(0, 0, size)
                 g.state.fill(NEW, 0, size)
+                g.over.fill(-1f, 0, size)
+                g.beside.clear()
                 return g
             }
         }
@@ -341,18 +395,12 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         const val LEFT: Byte = 3
         /** Quanto è lungo, in raggi, il pezzetto che il cerchio lascia fuori in un angolo retto: 1,4. */
         const val CORNER = 1.7
-        /** Quanto deve essere grande, in raggi, il posto dove il cerchio può stare. */
-        const val SPECK = 1.8
-        const val SPECK_M = 4.0
-        /** Uno spazio lungo così divide due strade: a riempirlo diventerebbero una lastra sola. */
-        const val LONG_M = 30.0
-        const val NARROW = 0.7
-        /** Tra due strade affiancate uno spazio più corto di così sarebbe un puntino. */
-        const val ALONE_M = 16.0
+        /** Lungo il ciglio delle strade la griglia fa dentini e strisce sottili meno di una cella: non sono spazi. */
+        const val LEAST_CELLS = 12.0
+        const val DEEP = 0.5
         /** Sotto questa parte del suo contorno, una strada tocca appena lo spazio. */
         const val BARELY = 0.1
         const val THIN_M = 0.04
-        const val AREA_THIN_M = 0.06
         const val MAX_SIDE_M = 12.0
     }
 }

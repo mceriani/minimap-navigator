@@ -601,6 +601,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             } catch (e: Exception) {
                 Log.e(TAG, "disegno strade saltato", e)
                 null
+            } catch (e: OutOfMemoryError) {
+                Log.e(TAG, "disegno strade saltato: memoria finita", e)
+                RoadGaps.forget()
+                null
             }
             val ns = System.nanoTime() - t0
             runOnUiThread {

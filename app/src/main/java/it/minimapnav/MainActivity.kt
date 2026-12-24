@@ -622,7 +622,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private class PictureFeatures(before: PictureFeatures?, private val heights: Boolean, val line: TripLine?, val made: RoadPicture) {
         private fun line(p: List<LL>) = LineString.fromLngLats(p.map { Point.fromLngLat(it.lon, it.lat) })
         private fun ring(p: List<LL>) = Polygon.fromLngLats(listOf((p + p[0]).map { Point.fromLngLat(it.lon, it.lat) }))
-        private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(ring(s.points))
+        private fun area(s: RoadShapes.Shape) = Feature.fromGeometry(Polygon.fromLngLats((listOf(s.points) + s.holes).map { r -> (r + r[0]).map { Point.fromLngLat(it.lon, it.lat) } }))
         private fun points(p: List<LL>) = FeatureCollection.fromFeatures(p.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
 
         private val same = before?.takeIf { it.made.houses === made.houses }
@@ -634,17 +634,38 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
         /** Per ogni sorgente dello stile, cosa metterci. */
         val sources = listOf(
-            MapStyle.RIDDEN_SOURCE to FeatureCollection.fromFeatures(made.shapes.rings.map { r ->
-                Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide) }
+            MapStyle.RIDDEN_SOURCE to FeatureCollection.fromFeatures((made.shapes.rings + made.shapes.passing).map { r ->
+                Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide); if (r.over) addBooleanProperty("sopra", true) }
             } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } } +
                 made.elbows.map { e -> Feature.fromGeometry(line(e.points)).apply { addNumberProperty("tipo", e.size) } }),
             MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green) } }),
-            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures(made.shapes.joints.map { j -> area(j).apply { addNumberProperty("tipo", j.size); if (j.bare) addBooleanProperty("senza-bordo", true); if (j.over) addBooleanProperty("sopra", true) } }),
-            MapStyle.CRUMB_SOURCE to FeatureCollection.fromFeatures(made.shapes.crumbs.map { c ->
-                area(c).apply { addNumberProperty("tipo", c.size); addNumberProperty("tinta", c.tint) }
+            MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures((made.shapes.joints + made.shapes.gaps + made.narrowed).map { j ->
+                area(j).apply {
+                    addNumberProperty("tipo", j.size)
+                    if (j.bare) addBooleanProperty("senza-bordo", true)
+                    if (j.over) addBooleanProperty("sopra", true)
+                    if (j.ramp) addNumberProperty("ramp", 1)
+                    if (j.quiet) addBooleanProperty("spenta", true)
+                    if (j.with >= 0) addNumberProperty("con", j.with)
+                }
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
-            MapStyle.DIVIDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.dividers.map { d -> Feature.fromGeometry(line(d.points)).apply { addNumberProperty("tipo", d.size) } }),
+            MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
+                (0..MapStyle.RIMS).map { i ->
+                    Feature.fromGeometry(line(b.points)).apply {
+                        addNumberProperty("con", b.with); addNumberProperty("tipo", b.size); addNumberProperty("giro", i)
+                        if (b.ramp) addNumberProperty("ramp", 1)
+                        if (b.half) addNumberProperty("oneway", 1)
+                    }
+                }
+            } + made.shapes.mouths.map { m ->
+                Feature.fromGeometry(line(m.points)).apply {
+                    addNumberProperty("con", m.with); addNumberProperty("tipo", m.road.size)
+                    if (m.road.ramp) addNumberProperty("ramp", 1)
+                    if (m.road.half) addNumberProperty("oneway", 1)
+                    if (m.road.quiet) addBooleanProperty("spenta", true)
+                }
+            }),
             MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
             MapStyle.SHADOW_SOURCE to shadows,
             MapStyle.HOUSE_SOURCE to houses,
@@ -1216,7 +1237,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (now - lastCountLog < 5000 || !st.isFullyLoaded) return
         lastCountLog = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
-        val ids = listOf("sensi-unici", "via-ponte", "cartelli", "scritte-vie", "poi-fuel", "poi-parking", "palazzi", "strada", "isole", "raccordi", "briciole")
+        val ids = listOf("sensi-unici", "via-ponte", "cartelli", "scritte-vie", "poi-fuel", "poi-parking", "palazzi", "strada", "isole", "raccordi-via", "spazi-servizio")
         val parts = ids.filter { st.getLayer(it) != null }.map { id ->
             val n = try { m.queryRenderedFeatures(box, id).size } catch (e: Exception) { -1 }
             "$id=$n"

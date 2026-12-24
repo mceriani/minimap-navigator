@@ -40,7 +40,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
     }
 
     /** Una stradina a passi di [STEP_M] metri, e per ogni passo se è corsia di parcheggio. [shape]: i suoi punti nei dati. */
-    private class Lane(val road: DrawnRoad, val shape: List<P>) {
+    private class Lane(val road: DrawnRoad, shape: List<P>) {
         private val bend = ArrayList<Boolean>()
         val points: List<P> = ArrayList<P>().also { out ->
             out.add(shape.first())
@@ -83,24 +83,22 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
         /** Lunghezza massima dei passaggi tra la strada e la corsia. */
         private const val LINK_M = 32.0
         private const val TOUCH_M = 2.0
-        /** Quanto possono distare i due pezzi della stessa strada sul bordo tra due riquadri. */
-        private const val SEAM_M = 0.8
 
         fun of(tiles: Set<RoadTile>, before: Lanes?): Lanes {
             if (before != null && before.tiles == tiles) return before
-            val all = tiles.flatMap { it.drawn }
-            val origin = all.firstOrNull()?.points?.first() ?: return Lanes(tiles, all)
+            val whole = WholeRoads.of(tiles)
+            val origin = whole.firstOrNull()?.points?.first() ?: return Lanes(tiles, whole)
             val kx = KY * cos(Math.toRadians(origin.lat))
             fun xy(p: LL) = P((p.lon - origin.lon) * kx, (p.lat - origin.lat) * KY)
-            val streets = Near()
-            for (r in all) if (r.size >= RoadWidths.STREET && !r.tunnel && !r.bridge) streets.add(r.points.map(::xy))
             val names = Near()
             for (t in tiles) for (n in t.names) names.add(n.points.map(::xy))
-            fun unknown(r: DrawnRoad) = r.size == RoadWidths.SERVICE && !r.quiet && !r.tunnel && !r.bridge
-            val lanes = whole(tiles.flatMap { t ->
-                val s = t.square?.let { listOf(xy(LL(it.south, it.west)), xy(LL(it.north, it.east))) }
-                t.drawn.filter(::unknown).flatMap { r -> r.points.map(::xy).let { l -> if (s == null) listOf(Piece(r, l, false, false)) else inside(r, l, s[0], s[1]) } }
-            })
+            fun named(p: P) = names.at(p).any { it.distance(p) < TOUCH_M }
+            // Una via chiusa agli altri ma con il suo nome è una via dove si abita, non un parcheggio: resta larga come le altre stradine.
+            val all = whole.map { r -> if (r.closed && r.points.map(::xy).let { l -> l.zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) } }.any(::named)) r.along(r.points, false) else r }
+            val streets = Near()
+            for (r in all) if (r.size >= RoadWidths.STREET && !r.tunnel && !r.bridge) streets.add(r.points.map(::xy))
+            fun unknown(r: DrawnRoad) = r.size == RoadWidths.SERVICE && !r.quiet && !r.closed && !r.tunnel && !r.bridge
+            val lanes = all.filter(::unknown).map { Lane(it, it.points.map(::xy)) }
 
             // Dove una stradina tocca o attraversa una strada (il punto in comune può mancare: chi fa i riquadri toglie quelli in linea retta).
             val doors = Near()
@@ -111,7 +109,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             for (l in lanes) {
                 if (l.points.size < 2) continue
                 val middle = l.points[l.points.size / 2]
-                if (names.at(middle).any { it.distance(middle) < TOUCH_M }) continue
+                if (named(middle)) continue
                 for (run in l.runs((GAP_M / STEP_M).toInt()) { i -> beside(l.points, i, streets) }) {
                     if ((run.last - run.first) * STEP_M < SHORTEST_M) continue
                     if (run.none { i -> doors.at(l.points[i]).any { it.distance(l.points[i]) < BESIDE_M } }) continue
@@ -137,56 +135,6 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
                 }
             }
             return Lanes(tiles, all.filterNot(::unknown) + lanes.flatMap { l -> split(l) { p -> LL(origin.lat + p.y / KY, origin.lon + p.x / kx) } })
-        }
-
-        /** Un pezzo di strada dentro il suo riquadro, e se il bordo lo taglia all'inizio e alla fine. */
-        private class Piece(val road: DrawnRoad, val points: List<P>, val cutStart: Boolean, val cutEnd: Boolean)
-
-        /** La parte della strada tra gli angoli [low] e [high] del riquadro. */
-        private fun inside(road: DrawnRoad, l: List<P>, low: P, high: P): List<Piece> {
-            val out = ArrayList<Piece>()
-            var now = ArrayList<P>()
-            var cut = false
-            fun close(end: Boolean) { if (now.size > 1) out.add(Piece(road, now, cut, end)); now = ArrayList() }
-            for ((a, b) in l.zipWithNext()) {
-                var t0 = 0.0
-                var t1 = 1.0
-                for ((d, room) in listOf(a.x - b.x to a.x - low.x, b.x - a.x to high.x - a.x, a.y - b.y to a.y - low.y, b.y - a.y to high.y - a.y)) {
-                    if (d == 0.0) { if (room < 0) t1 = -1.0 } else if (d < 0) t0 = max(t0, room / d) else t1 = min(t1, room / d)
-                }
-                if (t0 >= t1) { close(true); continue }
-                fun at(t: Double) = P(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-                if (now.isEmpty()) { cut = t0 > 0 || a !== l.first(); now.add(at(t0)) }
-                now.add(at(t1))
-                if (t1 < 1) close(true)
-            }
-            close(false)
-            return out
-        }
-
-        /** Le stradine intere: i pezzi tagliati dal bordo dei riquadri, riattaccati. */
-        private fun whole(pieces: List<Piece>): List<Lane> {
-            val open = pieces.filter { it.cutStart || it.cutEnd }.toMutableList()
-            val out = pieces.filterNot { it.cutStart || it.cutEnd }.map { Lane(it.road, it.points) }.toMutableList()
-            fun near(a: P, b: P) = hypot(a.x - b.x, a.y - b.y) < SEAM_M
-            while (open.isNotEmpty()) {
-                val first = open.removeAt(open.size - 1)
-                var l = first.points
-                // Prima si va avanti dalla fine, poi dall'inizio.
-                for ((turn, cut) in listOf(first.cutEnd, first.cutStart).withIndex()) {
-                    if (turn == 1) l = l.asReversed()
-                    var more = cut
-                    while (more) {
-                        val next = open.firstOrNull { it.road.ramp == first.road.ramp && (it.cutStart && near(it.points.first(), l.last()) || it.cutEnd && near(it.points.last(), l.last())) } ?: break
-                        open.remove(next)
-                        val ahead = next.cutStart && near(next.points.first(), l.last())
-                        l = l + (if (ahead) next.points else next.points.asReversed()).drop(1)
-                        more = if (ahead) next.cutEnd else next.cutStart
-                    }
-                }
-                out.add(Lane(first.road, l.asReversed()))
-            }
-            return out
         }
 
         /**
@@ -222,7 +170,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             var from = 0
             for (i in 1..l.points.size) if (i == l.points.size || l.quiet[i] != l.quiet[from]) {
                 val to = min(i, l.points.size - 1)
-                if (to > from) out.add(l.road.quieted(l.part(from, to).map(back), l.quiet[from]))
+                if (to > from) out.add(l.road.along(l.part(from, to).map(back), l.quiet[from]))
                 from = i
             }
             return out

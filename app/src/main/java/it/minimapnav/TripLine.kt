@@ -58,8 +58,12 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         return out
     }
 
-    /** La strada percorsa da [from] a [to] metri, divisa per grandezza. */
-    fun road(from: Double, to: Double): List<Part> = cut(spans, from, to)
+    /** La strada percorsa da [from] a [to] metri, divisa per grandezza. La più piccola va un po' sotto la più grande: tra le due non resta un filo. */
+    fun road(from: Double, to: Double): List<Part> = spans.mapIndexedNotNull { i, s ->
+        fun lap(next: Span?) = if (next != null && next.size > s.size) LAP_M else 0.0
+        val p = between(max(from, s.from - lap(spans.getOrNull(i - 1))), min(to, s.to + lap(spans.getOrNull(i + 1))))
+        if (p.size < 2) null else Part(p, s.size)
+    }
 
     /**
      * Gli angoli della strada percorsa da [from] a [to] metri, non arrotondati: la linea lì passa più all'interno, e di fuori spunterebbe
@@ -188,7 +192,9 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
                 if (l == 0.0 || abs((ex * u + ey * v) / l / len) < 0.88) continue
                 val t = (((x - s.ax) * ex + (y - s.ay) * ey) / l / l).coerceIn(0.0, 1.0)
                 val d = hypot(x - s.ax - ex * t, y - s.ay - ey * t)
-                if (d < best) { best = d; size = s.size }
+                // Chi è già sull'asfalto di una strada più grande è su quella, anche se accanto ne corre una più piccola.
+                val far = if (s.size > RoadWidths.STREET && d < ON_M) d - ON_M * s.size else d
+                if (d < UNDER_M && far < best) { best = far; size = s.size }
             }
             return size
         }
@@ -202,10 +208,13 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         const val SIZE_STEP_M = 2.0
         const val ELBOW_M = 0.2
         const val SHORT_M = 30.0
+        const val LAP_M = 1.5
         /** Su quanti passi prima e dopo passa la tinta del bagliore. */
         const val GLOW_EASE = 5
         /** Quanto può essere lontana la strada sotto la linea. */
         const val UNDER_M = 16.0
+        /** Entro quanti metri dal suo centro si è di sicuro sull'asfalto di una strada grande. */
+        const val ON_M = 5.0
         const val CELL_M = 64.0
     }
 }

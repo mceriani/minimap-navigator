@@ -10,8 +10,14 @@ import kotlin.math.sinh
 class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp: Boolean, val tunnel: Boolean, val private: Boolean,
                 val bridge: Boolean = false,
                 /** Corsia di parcheggio o via privata: si vede, ma più sottile e spenta delle strade dove si passa. */
-                val quiet: Boolean = false) {
-    fun quieted(points: List<LL>, quiet: Boolean) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet)
+                val quiet: Boolean = false,
+                /** A che piano sta: i ponti sopra lo zero, e uno sopra l'altro. */
+                val layer: Int = 0,
+                /** Una via dove può entrare solo chi ci abita. */
+                val closed: Boolean = false) {
+    fun along(points: List<LL>, quiet: Boolean = this.quiet) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
+    /** Uguale per due pezzi che possono essere la stessa strada. */
+    val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
 }
 
 /** Un prato o un bosco: i suoi contorni, buchi compresi. */
@@ -74,6 +80,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
         val east = (x + 1) * 360.0 / Geo.TILES - 180
         val north = edge(y)
         val south = edge(y + 1)
+        operator fun contains(p: LL) = p.lon > west && p.lon < east && p.lat > south && p.lat < north
         private fun edge(y: Int) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * y / Geo.TILES))))
     }
 
@@ -110,7 +117,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                         for (l in lines()) if (l.size >= 2) {
                             if (cls in MapStyle.DEMO_ROADS) roads.add(Road(l, oneway, cls))
                             drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", !closed && MapStyle.isPrivate(tags), tags["brunnel"] == "bridge",
-                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags)))
+                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0, closed = tags["access"] == "no" && size == RoadWidths.SERVICE && tags["service"] !in MapStyle.PARKING_LANES))
                         }
                     }
                     "transportation_name" -> layer.each(LINE) { tags, lines ->

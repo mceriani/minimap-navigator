@@ -43,8 +43,7 @@ object MapStyle {
     val PARKING_LANES = listOf("driveway", "parking_aisle")
     fun isPrivate(tags: Map<String, Any>) = tags["service"] in PARKING_LANES || tags["access"] == "no"
 
-    /** Le vie chiuse a chi non ci abita: non sono strade che si possono fare. */
-    private val CLOSED_STREET get() = ex("all", inClass(listOf("minor")), ex("==", get("access"), "no"))
+    /** Le vie dove non può entrare chiunque: private, o chiuse alle auto. */
     fun isClosedStreet(cls: String, tags: Map<String, Any>) = cls == "minor" && tags["access"] == "no"
     private val QUIET get() = ex("any", ex("in", get("service"), ex("literal", JSONArray(PARKING_LANES))), ex("==", get("access"), "no"))
 
@@ -228,7 +227,7 @@ object MapStyle {
                 sourceLayer = "transportation")
         }
         // Stradine e accessi privati. Dove passano a lungo sotto una casa o una strada sono sbiaditi come le gallerie, ma senza bordo.
-        val service = ex("any", if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads(), CLOSED_STREET)
+        val service = if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads()
         val quiet = quiet(s)
         if (bridges) put("gallerie-servizio", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.service, 0.35f)), "line-width" to width(RoadWidths.SERVICE)),
             ROUND, ex("all", service, IN_TUNNEL), 14.0, "transportation")
@@ -263,7 +262,7 @@ object MapStyle {
         // di tinta piena, dal buio al colore della strada: una sfumatura trasparente lascerebbe macchie nelle curve strette.
         /** Le estremità sono dritte: una punta tonda sporgerebbe oltre le strade più strette. Dove serve tonda la aggiunge [RoadShapes]. */
         fun roads(g: Group, suffix: String, paint: JSONObject, vararg only: JSONArray) = both(g.id + suffix, paint, obj("line-cap" to "butt", "line-join" to "round"),
-            ex("all", inClass(g.classes), *(if (g.size == RoadWidths.STREET) arrayOf(ex("!", CLOSED_STREET)) else emptyArray()), *(if (bridges) arrayOf(ex("!", IN_TUNNEL)) else emptyArray()), *only))
+            ex("all", inClass(g.classes), *(if (bridges) arrayOf(ex("!", IN_TUNNEL)) else emptyArray()), *only))
         fun bySize(color: (Group) -> Int) = ex("match", get("tipo"), RoadWidths.FAST, hex(color(groups[2])), RoadWidths.MAIN, hex(color(groups[1])), hex(color(groups[0])))
         /** Come [bySize] per la linea del percorso, dove "tipo" ha i decimali: tra una strada e l'altra la tinta passa piano. */
         fun bySizeEased(color: (Group) -> Int) = ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(color(groups[0])),

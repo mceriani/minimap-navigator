@@ -13,9 +13,9 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
                 val quiet: Boolean = false,
                 /** A che piano sta: i ponti sopra lo zero, e uno sopra l'altro. */
                 val layer: Int = 0,
-                /** Una via dove può entrare solo chi ci abita. */
+                /** Una via dove non può entrare chiunque: privata, o chiusa alle auto. */
                 val closed: Boolean = false) {
-    fun along(points: List<LL>, quiet: Boolean = this.quiet) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
+    fun along(points: List<LL>, quiet: Boolean = this.quiet, size: Int = this.size) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
     /** La stessa strada, fuori dalla galleria. */
     fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed)
     /** Uguale per due pezzi che possono essere la stessa strada. */
@@ -111,15 +111,15 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                 when (layer.name) {
                     "transportation" -> layer.each(LINE) { tags, lines ->
                         val cls = tags["class"] as? String ?: return@each
-                        // Una via privata si disegna come una corsia di parcheggio, ma c'è sempre: chi ci abita la cerca.
+                        // Una via chiusa c'è sempre: chi ci abita la cerca. Quanto è larga lo decide [Lanes], che sa se ha un nome.
                         val closed = MapStyle.isClosedStreet(cls, tags)
-                        val size = if (closed) RoadWidths.SERVICE else MapStyle.sizeOf(cls) ?: return@each
+                        val size = MapStyle.sizeOf(cls) ?: return@each
                         val oneway = (tags["oneway"] as? Number)?.toInt() ?: 0
                         val ramp = (tags["ramp"] as? Number)?.toInt() == 1
                         for (l in lines()) if (l.size >= 2) {
                             if (cls in MapStyle.DEMO_ROADS) roads.add(Road(l, oneway, cls))
                             drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", !closed && MapStyle.isPrivate(tags), tags["brunnel"] == "bridge",
-                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0, closed = tags["access"] == "no" && size == RoadWidths.SERVICE && tags["service"] !in MapStyle.PARKING_LANES))
+                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0, closed = closed || tags["access"] == "no" && size == RoadWidths.SERVICE && tags["service"] !in MapStyle.PARKING_LANES))
                         }
                     }
                     "transportation_name" -> layer.each(LINE) { tags, lines ->

@@ -1002,7 +1002,25 @@ class MapTest {
         assertEquals(1, balls(main(false, at(0.0, -100.0), at(0.0, 0.0)), under.let { DrawnRoad(listOf(at(50.0, 0.0), at(50.0, 90.0)), it.size, false, false, false, false) }).size)
     }
 
-    /** Una via chiusa agli altri ma con il suo nome resta larga come una stradina; senza nome è sottile come i parcheggi. */
+    /** Chiusa non vuol dire stretta: una via chiusa resta della sua grandezza se ha un nome, e solo senza nome diventa una stradina spenta. */
+    @Test
+    fun aClosedStreetWithANameKeepsTheWidthOfItsClass() {
+        val line = listOf(at(0.0, 0.0), at(0.0, 60.0))
+        val street = DrawnRoad(line, RoadWidths.STREET, half = false, ramp = false, tunnel = false, private = false, quiet = true, closed = true)
+        fun drawn(names: List<NamedLine>, before: Lanes? = null) =
+            Lanes.of(setOf(RoadTile(emptyList(), names, emptyList(), listOf(street))), before) { true }
+        val named = drawn(listOf(NamedLine("Via di prova", line)))
+        assertEquals(RoadWidths.STREET, named.roads.single().size)
+        assertFalse(named.roads.single().quiet)
+        // Al disegno dopo la scelta resta, anche se il nome non arriva.
+        assertEquals(RoadWidths.STREET, drawn(emptyList(), named).roads.single().size)
+        val nameless = drawn(emptyList())
+        assertEquals(RoadWidths.SERVICE, nameless.roads.single().size)
+        assertTrue(nameless.roads.single().quiet)
+        assertTrue(MapStyle.isClosedStreet("minor", mapOf("access" to "no")))
+    }
+
+    /** Una stradina di servizio chiusa agli altri ma con il suo nome resta larga come una stradina; senza nome è sottile come i parcheggi. */
     @Test
     fun aPrivateStreetWithANameIsNotAParkingLane() {
         val line = listOf(at(0.0, 0.0), at(0.0, 60.0))

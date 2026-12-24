@@ -107,12 +107,14 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             for (r in before?.chosen.orEmpty()) if (r.points.any(seen)) old.add(r.points.map(::xy), r.quiet)
             /** La scelta di prima dove passa [p]: null se non si vedeva. */
             fun was(p: P) = if (before != null && seen(back(p))) old.at(p).minByOrNull { it.distance(p) }?.takeIf { it.distance(p) < SAME_M }?.let { it.of as Boolean } else null
-            // Una via chiusa agli altri ma con il suo nome è una via dove si abita, non un parcheggio: resta larga come le altre stradine.
+            // Chiusa non vuol dire stretta: con il suo nome una via resta larga come le altre della sua classe. Senza nome è un accesso privato,
+            // sottile come le corsie dei parcheggi.
             val all = withoutStumps(whole, ::xy, ::back).map { r ->
-                if (!r.closed || r.size != RoadWidths.SERVICE) return@map r
+                if (!r.closed) return@map r
                 val halves = r.points.map(::xy).zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) }
                 val votes = halves.mapNotNull(::was)
-                r.along(r.points, if (votes.isEmpty()) r.quiet && halves.none(::named) else votes.count { it } * 2 > votes.size)
+                val quiet = if (votes.isEmpty()) r.quiet && halves.none(::named) else votes.count { it } * 2 > votes.size
+                r.along(r.points, quiet, if (quiet) RoadWidths.SERVICE else r.size)
             }
             val streets = Near()
             for (r in all) if (r.size >= RoadWidths.STREET && !r.tunnel && !r.bridge) streets.add(r.points.map(::xy))

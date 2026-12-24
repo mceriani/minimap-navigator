@@ -149,7 +149,7 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
 
     /** Le strade per zona, per trovare quella che passa sotto un tratto della linea. */
     private inner class Index(roads: List<DrawnRoad>) {
-        private inner class Seg(val ax: Double, val ay: Double, val bx: Double, val by: Double, val size: Int, val flat: Boolean)
+        private inner class Seg(val ax: Double, val ay: Double, val bx: Double, val by: Double, val size: Int, val flat: Boolean, val ramp: Boolean)
         private val cells = HashMap<Pair<Int, Int>, ArrayList<Seg>>()
         private fun cell(v: Double) = floor(v / CELL_M).toInt()
 
@@ -157,7 +157,7 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
             // Solo quelle che passano nei quadretti della linea.
             for (p in line) cells.getOrPut(cell(p.lon * kx) to cell(p.lat * KY)) { ArrayList() }
             for (r in roads) for ((a, b) in r.points.zipWithNext()) {
-                val s = Seg(a.lon * kx, a.lat * KY, b.lon * kx, b.lat * KY, max(0, r.size), !r.tunnel && !r.bridge && !r.ramp)
+                val s = Seg(a.lon * kx, a.lat * KY, b.lon * kx, b.lat * KY, max(0, r.size), !r.tunnel && !r.bridge && !r.ramp, r.ramp)
                 for (x in cell(min(s.ax, s.bx) - UNDER_M)..cell(max(s.ax, s.bx) + UNDER_M))
                     for (y in cell(min(s.ay, s.by) - UNDER_M)..cell(max(s.ay, s.by) + UNDER_M)) cells[x to y]?.add(s)
             }
@@ -182,7 +182,8 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
                 val t = (((x - s.ax) * ex + (y - s.ay) * ey) / l / l).coerceIn(0.0, 1.0)
                 val d = hypot(x - s.ax - ex * t, y - s.ay - ey * t)
                 // Chi è già sull'asfalto di una strada più grande è su quella, anche se accanto ne corre una più piccola.
-                val far = if (s.size > RoadWidths.STREET && d < ON_M) d - ON_M * s.size else d
+                // Una rampa no: sta sotto alla strada in cui entra, che resta del suo colore.
+                val far = if (s.size > RoadWidths.STREET && !s.ramp && d < ON_M) d - ON_M * s.size else d
                 if (d < UNDER_M && far < best) { best = far; size = s.size }
                 if (s.flat && d < BESIDE_M) (if (u * (s.ay + ey * t - y) - v * (s.ax + ex * t - x) > 0) 0 else 1).let { side -> beside[side] = max(beside[side], s.size) }
             }

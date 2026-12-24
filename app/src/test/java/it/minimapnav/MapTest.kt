@@ -137,7 +137,7 @@ class MapTest {
     /** Punti in metri attorno a un incrocio di prova: x verso est, y verso nord. */
     private fun at(x: Double, y: Double) = LL(45.5 + y / 111_320, 9.1 + x / (111_320 * Math.cos(Math.toRadians(45.5))))
     private fun meters(a: LL, b: LL) = Geo.distance(a.lat, a.lon, b.lat, b.lon)
-    private fun street(vararg p: LL, size: Int = RoadWidths.STREET, half: Boolean = false) = DrawnRoad(p.toList(), size, half, ramp = false, tunnel = false, private = false)
+    private fun street(vararg p: LL, size: Int = RoadWidths.STREET, half: Boolean = false, ramp: Boolean = false) = DrawnRoad(p.toList(), size, half, ramp, tunnel = false, private = false)
 
     @Test
     fun theDrawnLineIsRoundButStaysOnTheRoad() {
@@ -177,6 +177,13 @@ class MapTest {
         val twins = listOf(street(at(0.0, -200.0), at(0.0, 0.0))) + listOf(-7.0, 7.0).map { street(at(it, -200.0), at(it, 0.0), size = RoadWidths.MAIN) }
         assertEquals(listOf(1.0), TripLine(route.take(2), twins).road(0.0, 200.0).map { it.size })
         assertEquals(listOf(0.0), TripLine(route.take(2), twins.take(2)).road(0.0, 200.0).map { it.size })
+        // Una rampa che entra corre per un po' sotto la linea: la strada resta del suo colore.
+        val main = street(at(-3.0, -200.0), at(-3.0, 200.0), size = RoadWidths.MAIN)
+        val ramp = street(at(150.0, -80.0), at(40.0, -60.0), at(0.0, 0.0), at(0.0, 25.0), at(-3.0, 40.0), size = RoadWidths.FAST, ramp = true)
+        val straight = listOf(at(0.0, -200.0), at(0.0, 200.0))
+        assertEquals(listOf(1.0), TripLine(straight, listOf(main, ramp)).road(0.0, 400.0).map { it.size })
+        // Chi la rampa la prende davvero la vede del colore della rampa.
+        assertEquals(2.0, TripLine(ramp.points, listOf(main, ramp)).road(0.0, 100.0)[0].size, 0.0)
         // Senza strade si disegna come una via.
         assertEquals(listOf(0.0), TripLine(route, emptyList()).road(0.0, 400.0).map { it.size })
     }

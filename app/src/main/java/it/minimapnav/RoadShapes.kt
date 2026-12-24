@@ -506,7 +506,10 @@ class RoadShapes(lat: Double) {
                     while (z < i - 1 && !goesOn(z + 1, i - 1)) z++
                     if (a > from || z < i - 1) b.beside = true
                     // La strada su cui si viaggia sta sotto quella del viaggio, che può essere più stretta: il bordo si apre solo dove se ne va.
-                    fun below(k: Int) = b.line.ridden && w.along[k] && w.away[k] < if (o.size == b.line.size) UNDER_M else TOUCH_M
+                    val under = BooleanArray(pts.size) { b.line.ridden && it in a..z && w.along[it] && w.away[it] < TOUCH_M }
+                    // Se si scosta appena e poi torna è sempre lei: la linea del percorso, nelle curve, è più tonda.
+                    if (o.size == b.line.size) (a..z).filter { under[it] }.zipWithNext { p, q -> for (j in p + 1 until q) under[j] = w.along[j] && w.away[j] < UNDER_M }
+                    fun below(k: Int) = under[k]
                     var k = a
                     while (k <= z) {
                         if (below(k)) { k++; continue }
@@ -1151,7 +1154,7 @@ class RoadShapes(lat: Double) {
         private const val CELL_M = 0.5
         /** Due strade con un punto così vicino sono unite; se no una passa sopra l'altra. */
         private const val TOUCH_M = 1.5
-        /** La strada su cui si viaggia: la linea del percorso, più tonda nelle curve, può starle un po' di fianco. */
+        /** Quanto può starle di fianco, nelle curve, la linea del percorso alla strada su cui si viaggia. */
         private const val UNDER_M = 4.0
         /** Un pezzo del bordo di un ponte più corto di così, in dp, è un avanzo. */
         private const val SCRAP_DP = 16.0

@@ -822,6 +822,57 @@ class MapTest {
         assertTrue(rails(wide + 25).count { Math.abs(it) < 12.5 } >= 2)
     }
 
+    private fun bridge(vararg p: LL, ramp: Boolean = false, half: Boolean = true) =
+        DrawnRoad(p.toList(), RoadWidths.MAIN, half, ramp, tunnel = false, private = false, bridge = true, layer = 1)
+
+    /** Due ponti affiancati a pochi metri, sopra una strada del loro stesso colore: in mezzo resterebbero solo due trattini scuri. */
+    @Test
+    fun twoCloseBridgesOverARoadOfTheirColourHaveNoDashesBetween() {
+        val z = 17.07
+        val wide = RoadWidths.of(RoadWidths.MAIN).at(z) * RoadWidths.half(z) * Geo.metersPerDp(z, 45.5)
+        fun rails(apart: Double, size: Int) = shapes(listOf(-apart / 2, apart / 2).map { bridge(at(-90.0, it), at(90.0, it)) } + street(at(0.0, -100.0), at(0.0, 100.0), size = size), z)
+            .rails.map { r -> (r[r.size / 2].lat - 45.5) * 111_320 }
+        val same = rails(wide + 5, RoadWidths.MAIN)
+        assertEquals("$same", 2, same.size)
+        assertTrue("$same", same.all { Math.abs(it) > wide })
+        // Se sono lontani in mezzo si vede la strada di sotto, e il bordo ci vuole.
+        assertEquals(4, rails(wide + 12, RoadWidths.MAIN).size)
+    }
+
+    /** Il bordo del ponte attraversa tutta la strada di sotto, anche se lì sotto due strade si uniscono o una corre quasi come il ponte. */
+    @Test
+    fun theEdgeOfABridgeIsWholeOverAJunction() {
+        val z = 17.07
+        val roads = listOf(bridge(at(-90.0, 0.0), at(60.0, 0.0)), street(at(-6.0, -90.0), at(-6.0, -10.0), at(-6.0, 90.0), half = true), street(at(6.0, 90.0), at(6.0, -15.0), at(6.0, -90.0), half = true),
+            street(at(-6.0, -10.0), at(6.0, -6.0), half = true, ramp = true))
+        val south = shapes(roads, z).rails.filter { it[0].lat < 45.5 }
+        assertEquals(1, south.size)
+        assertTrue(DemoRoute.length(south[0]) > 18)
+    }
+
+    /** Un punto della strada di sotto che nei dati cade proprio sotto il ponte non è un incrocio: il ponte le passa sopra lo stesso. */
+    @Test
+    fun aPointRightUnderABridgeIsNotAJunction() {
+        val over = bridge(at(0.0, -90.0), at(0.0, 90.0), ramp = true)
+        val made = shapes(listOf(over, street(at(-90.0, 0.0), at(0.3, 0.0), at(90.0, 0.0))))
+        assertEquals(1, made.bridges.size)
+        assertEquals(2, made.rails.size)
+        // Se invece la strada finisce lì, ci si unisce.
+        assertEquals(0, shapes(listOf(over, street(at(0.3, 0.0), at(90.0, 0.0)))).bridges.size)
+    }
+
+    /** Dove il viaggio sale su un ponte e una strada si unisce proprio lì, il bordo non entra nell'incrocio. */
+    @Test
+    fun theEdgeOfTheTripStaysOutOfAJunctionAtTheEndOfItsBridge() {
+        val way = listOf(at(-6.0, -90.0), at(0.0, 0.0), at(1.0, 11.0), at(8.0, 19.0), at(16.0, 26.0), at(30.0, 33.0))
+        val up = DrawnRoad(listOf(at(30.0, 33.0), at(100.0, 19.0)), RoadWidths.STREET, half = false, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+        val roads = listOf(street(at(-6.0, -90.0), at(0.0, 0.0), at(4.0, 28.0), at(12.0, 90.0)), street(*way.drop(1).toTypedArray(), half = true, ramp = true), up,
+            street(at(30.0, 33.0), at(20.0, 41.0), at(13.0, 50.0), at(10.0, 75.0), half = true, ramp = true))
+        val trip = way + up.points.drop(1)
+        val feet = RoadShapes(45.5).build(roads, emptyList(), at(0.0, 0.0), 16.9, 250.0, 250.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.STREET))).borders.filter { it.with == RoadShapes.RIDDEN }.flatMap { it.foot }
+        assertTrue("$feet", feet.none { it.lon < at(20.0, 0.0).lon })
+    }
+
     /** Il viaggio passa sopra una strada larga: il bordo del suo ponte va da un ciglio all'altro di quella, anche se la prende di sbieco. */
     @Test
     fun theEdgeOfTheRiddenBridgeCrossesTheWholeRoadBelow() {

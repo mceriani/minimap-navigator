@@ -9,8 +9,6 @@ import kotlin.math.min
  * distributori e parcheggi spostati di fianco alle strade larghe. Si calcola fuori dal thread che disegna, e basta finché [covers] dice sì.
  */
 class RoadPicture private constructor(private val from: View, val shapes: RoadShapes.Shapes, val ridden: List<RoadShapes.Ridden>,
-                                      /** Gli angoli della strada percorsa, da disegnare insieme a lei (vedi [TripLine.elbows]). */
-                                      val elbows: List<TripLine.Part>,
                                       private val lanes: Lanes,
                                       /** Le stradine da disegnare qui attorno, che lo stile da solo non sa dividere (vedi [Lanes]). */
                                       val nearLanes: List<DrawnRoad>,
@@ -65,7 +63,7 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
             val ridden = line?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
             val shapes = RoadShapes(view.car.lat).build(roads, tiles.flatMap { it.greens }, view.middle, view.zoom, view.reachM, view.gapsM,
-                line?.between(start, stop).orEmpty(), ridden) { minor || !it.private }
+                line?.between(start, stop).orEmpty(), ridden, line?.sharp(start, stop).orEmpty()) { minor || !it.private }
             fun seen(l: List<LL>) = l.filter { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 }
             // Il posto di un'icona vale per tutto il mezzo livello di zoom: calcolato su quello esatto, si sposterebbe di continuo.
             fun aside(l: List<LL>, was: Places?): Places {
@@ -77,7 +75,7 @@ class RoadPicture private constructor(private val from: View, val shapes: RoadSh
                 r.size == RoadWidths.SERVICE && !r.tunnel && (minor || !r.private) && r.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M }
             }
             val (nearLanes, narrowed) = RoadShapes(view.car.lat).lanes(near, roads, view.zoom)
-            return RoadPicture(view, shapes, ridden, line?.elbows(start, stop).orEmpty(), lanes, nearLanes, narrowed,
+            return RoadPicture(view, shapes, ridden, lanes, nearLanes, narrowed,
                 if (buildings && view.zoom > MapStyle.HOUSES_MIN_ZOOM - ZOOM_STEP) Houses.of(view, tiles.toSet(), roads, line, minor, before?.houses) else Houses.NONE,
                 aside(fuels, before?.fuelPlaces), aside(parkings.map { it.at }, before?.parkingPlaces))
         }

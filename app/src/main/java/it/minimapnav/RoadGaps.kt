@@ -95,12 +95,12 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     }
 
     /** Quanto dista la cella [k] dal terreno che resta sicuramente, cioè dove il cerchio ci sta con il centro. */
-    private fun distances(radius: Double) {
+    private fun distances(radius: Double, speck: Double) {
         val seed = grid.seed
         val core = (radius + slack).toFloat()
         val deep = (-cell * 4).toFloat()
         for (k in 0 until n * n) seed[k] = if (away[k] >= core) k else NONE
-        forgetSpecks(radius)
+        forgetSpecks(speck)
         // Quanto dista la cella dal suo seme migliore, tenuto da parte: si confronta otto volte per cella.
         val far = grid.over
         for (k in 0 until n * n) far[k] = if (seed[k] == k) 0f else Float.MAX_VALUE
@@ -136,11 +136,13 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     }
 
     /** Un'isola dove del terreno si vedrebbe solo un puntino in mezzo al bordo si riempie anche lei. */
-    private fun forgetSpecks(radius: Double) {
+    private fun forgetSpecks(speck: Double) {
         val seed = grid.seed
         val stack = grid.stack
         val state = grid.state
-        val most = radius * SPECK / cell
+        val most = speck / cell
+        // Da un giro all'altro restano i segni di quello prima.
+        state.fill(NEW, 0, n * n)
         for (start in 0 until n * n) {
             if (seed[start] == NONE || state[start] != NEW) continue
             var size = 1
@@ -173,9 +175,15 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         state.fill(NEW, 0, n * n)
     }
 
-    /** Gli spazi dove non ci sta un cerchio di raggio [radius]. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai. */
-    fun gaps(radius: Double, spare: (Double, Double) -> Boolean): List<Gap> {
-        distances(radius)
+    /** Gli spazi dove non ci sta un cerchio di raggio [radius]. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai.
+     * Con [apart] uno spazio lungo, che divide due strade affiancate, si riempie solo se è ancora più stretto. */
+    fun gaps(radius: Double, apart: Boolean, spare: (Double, Double) -> Boolean): List<Gap> =
+        if (!apart) filled(radius, max(radius * SPECK, SPECK_M), radius * CORNER, Double.MAX_VALUE, spare)
+        else filled(radius, max(radius * SPECK, SPECK_M), radius * CORNER, LONG_M, spare) + filled(radius * NARROW, ALONE_M, radius * CORNER, Double.MAX_VALUE, spare)
+
+    /** Gli spazi più corti di [most] metri, e più lunghi di [least] se danno sul terreno. Dove il cerchio ci sta per meno di [speck] metri non conta. */
+    private fun filled(radius: Double, speck: Double, least: Double, most: Double, spare: (Double, Double) -> Boolean): List<Gap> {
+        distances(radius, speck)
         val over = grid.over
         val state = grid.state
         state.fill(NEW, 0, n * n)
@@ -215,9 +223,9 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
             }
             // Lo spigolo tra due strade che si incrociano resta uno spigolo: si riempiono solo quelli stretti, a punta.
             val length = hypot((right - left + 1).toDouble(), (high - low + 1).toDouble()) * cell
-            val keep = if (open) length > radius * CORNER
+            val keep = if (open) length > least
                 else !spare((sx / size + x0 + 0.5) * cell, (sy / size + y0 + 0.5) * cell)
-            if (!keep) { for (i in 0 until size) state[stack[i]] = LEFT; continue }
+            if (!keep || length >= most) { for (i in 0 until size) state[stack[i]] = LEFT; continue }
             var kinds = 0
             for (t in beside.indices) if (beside[t] > beside.sum() * BARELY) kinds = kinds or (1 shl t)
             outlines(left, right, low, high, lap) { a, b -> out.add(Gap(a, b, kinds, length, open)) }
@@ -334,7 +342,13 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         /** Quanto è lungo, in raggi, il pezzetto che il cerchio lascia fuori in un angolo retto: 1,4. */
         const val CORNER = 1.7
         /** Quanto deve essere grande, in raggi, il posto dove il cerchio può stare. */
-        const val SPECK = 0.8
+        const val SPECK = 1.8
+        const val SPECK_M = 4.0
+        /** Uno spazio lungo così divide due strade: a riempirlo diventerebbero una lastra sola. */
+        const val LONG_M = 30.0
+        const val NARROW = 0.7
+        /** Tra due strade affiancate uno spazio più corto di così sarebbe un puntino. */
+        const val ALONE_M = 16.0
         /** Sotto questa parte del suo contorno, una strada tocca appena lo spazio. */
         const val BARELY = 0.1
         const val THIN_M = 0.04

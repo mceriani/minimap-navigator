@@ -83,6 +83,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
         /** Lunghezza massima dei passaggi tra la strada e la corsia. */
         private const val LINK_M = 32.0
         private const val TOUCH_M = 2.0
+        private const val STUMP_M = 7.0
 
         fun of(tiles: Set<RoadTile>, before: Lanes?): Lanes {
             if (before != null && before.tiles == tiles) return before
@@ -94,7 +95,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             for (t in tiles) for (n in t.names) names.add(n.points.map(::xy))
             fun named(p: P) = names.at(p).any { it.distance(p) < TOUCH_M }
             // Una via chiusa agli altri ma con il suo nome è una via dove si abita, non un parcheggio: resta larga come le altre stradine.
-            val all = whole.map { r -> if (r.closed && r.points.map(::xy).let { l -> l.zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) } }.any(::named)) r.along(r.points, false) else r }
+            val all = withoutStumps(whole, ::xy) { p -> LL(origin.lat + p.y / KY, origin.lon + p.x / kx) }.map { r -> if (r.closed && r.points.map(::xy).let { l -> l.zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) } }.any(::named)) r.along(r.points, false) else r }
             val streets = Near()
             for (r in all) if (r.size >= RoadWidths.STREET && !r.tunnel && !r.bridge) streets.add(r.points.map(::xy))
             fun unknown(r: DrawnRoad) = r.size == RoadWidths.SERVICE && !r.quiet && !r.closed && !r.tunnel && !r.bridge
@@ -135,6 +136,38 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
                 }
             }
             return Lanes(tiles, all.filterNot(::unknown) + lanes.flatMap { l -> split(l) { p -> LL(origin.lat + p.y / KY, origin.lon + p.x / kx) } })
+        }
+
+        /** Le stradine senza i monconi di pochi metri che a volte, nei dati, avanzano oltre l'ultimo incrocio: disegnati sembrano gobbe. */
+        private fun withoutStumps(roads: List<DrawnRoad>, xy: (LL) -> P, back: (P) -> LL): List<DrawnRoad> {
+            val every = Near()
+            val lines = roads.map { r -> r.points.map(xy).also { if (!r.tunnel) every.add(it, r) } }
+            return roads.zip(lines) { r, line ->
+                if (r.size != RoadWidths.SERVICE || r.tunnel || r.bridge) return@zip r
+                fun met(p: P) = every.at(p).filter { it.of !== r }.minOfOrNull { it.distance(p) } ?: Double.MAX_VALUE
+                fun clean(l: List<P>): List<P> {
+                    if (met(l[0]) < TOUCH_M) return l
+                    var best = TOUCH_M
+                    var cut: List<P>? = null
+                    var gone = 0.0
+                    for (i in 1 until l.size) {
+                        val a = l[i - 1]; val b = l[i]
+                        val length = hypot(b.x - a.x, b.y - a.y)
+                        var m = 0.0
+                        while (m < length && gone + m <= STUMP_M) {
+                            val p = P(a.x + (b.x - a.x) * m / length, a.y + (b.y - a.y) * m / length)
+                            val d = met(p)
+                            if (d < best) { best = d; cut = listOf(p) + l.subList(i, l.size) }
+                            m += 0.25
+                        }
+                        gone += length
+                        if (gone > STUMP_M) break
+                    }
+                    return if (gone > STUMP_M && cut != null) cut else l
+                }
+                val left = clean(clean(line).reversed()).reversed()
+                if (left.size == line.size && left.first() === line.first() && left.last() === line.last()) r else r.along(left.map(back))
+            }
         }
 
         /**

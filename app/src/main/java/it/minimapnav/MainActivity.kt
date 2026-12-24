@@ -636,8 +636,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val sources = listOf(
             MapStyle.RIDDEN_SOURCE to FeatureCollection.fromFeatures((made.shapes.rings + made.shapes.passing).map { r ->
                 Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide); if (r.over) addBooleanProperty("sopra", true) }
-            } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } } +
-                made.elbows.map { e -> Feature.fromGeometry(line(e.points)).apply { addNumberProperty("tipo", e.size) } }),
+            } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } }),
             MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green) } }),
             MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures((made.shapes.joints + made.shapes.gaps + made.narrowed).map { j ->
                 area(j).apply {
@@ -652,18 +651,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) }),
             MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
                 (0..MapStyle.RIMS).map { i ->
-                    Feature.fromGeometry(line(b.points)).apply {
+                    Feature.fromGeometry(ring(b.outline(MapStyle.rimWide(i)))).apply {
                         addNumberProperty("con", b.with); addNumberProperty("tipo", b.size); addNumberProperty("giro", i)
-                        if (b.ramp) addNumberProperty("ramp", 1)
-                        if (b.half) addNumberProperty("oneway", 1)
                     }
-                }
-            } + made.shapes.mouths.map { m ->
-                Feature.fromGeometry(line(m.points)).apply {
-                    addNumberProperty("con", m.with); addNumberProperty("tipo", m.road.size)
-                    if (m.road.ramp) addNumberProperty("ramp", 1)
-                    if (m.road.half) addNumberProperty("oneway", 1)
-                    if (m.road.quiet) addBooleanProperty("spenta", true)
                 }
             }),
             MapStyle.PASSAGE_SOURCE to FeatureCollection.fromFeatures(made.shapes.passages.map { Feature.fromGeometry(line(it)) }),
@@ -672,6 +662,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             MapStyle.LANE_SOURCE to FeatureCollection.fromFeatures(made.nearLanes.map { r -> Feature.fromGeometry(line(r.points)).apply {
                 if (r.quiet) addBooleanProperty("spenta", true)
                 if (r.ramp) addNumberProperty("ramp", 1)
+            } }),
+            MapStyle.ROAD_SOURCE to FeatureCollection.fromFeatures((made.shapes.roads.map { it to false } + made.shapes.bridges.map { it to true }).map { (r, over) -> Feature.fromGeometry(line(r.points)).apply {
+                addStringProperty("class", MapStyle.roadClass(r.size))
+                if (r.ramp) addNumberProperty("ramp", 1)
+                if (r.half) addNumberProperty("oneway", 1)
+                if (r.tunnel) addStringProperty("brunnel", "tunnel") else if (over) addStringProperty("brunnel", "bridge")
             } }),
             MapStyle.FUEL_SOURCE to points(made.fuels),
             MapStyle.PARKING_SOURCE to points(made.parkings))
@@ -683,6 +679,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Lo stile dove si vedono già i palazzi scostati dalle strade. */
     private var nearHouses: Style? = null
     private var nearLanes: Style? = null
+    private var nearRoads: Style? = null
 
     private fun pushPicture(style: Style, p: PictureFeatures) {
         val had = if (pushedStyle === style) pushed?.sources?.toMap().orEmpty() else emptyMap()
@@ -695,6 +692,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
         if (p.made.houses.shapes.isNotEmpty() && nearHouses !== style) { nearHouses = style; leave(MapStyle.FAR_HOUSES) }
         if (p.made.nearLanes.isNotEmpty() && nearLanes !== style) { nearLanes = style; leave(MapStyle.FAR_LANES) }
+        if (p.made.shapes.roads.isNotEmpty() && nearRoads !== style) { nearRoads = style; leave(MapStyle.farRoads(style.layers.map { it.id }).toTypedArray()) }
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */
@@ -1257,7 +1255,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         lastRoadCheck = now
         val box = RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat())
         val n = try {
-            m.queryRenderedFeatures(box, *MapStyle.ROAD_LAYERS).size
+            m.queryRenderedFeatures(box, *MapStyle.ROAD_LAYERS, *MapStyle.NEAR_ROAD_LAYERS).size
         } catch (e: Exception) {
             0
         }
@@ -1805,14 +1803,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     /** Velocità massima credibile (m/s) sulla strada sotto l'auto: 50 km/h in città, di più su superstrade e autostrade. */
-    private fun speedLimitAt(m: MapLibreMap, p: LL, dir: Double): Double {
-        val q = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
-        val r = 20 * resources.displayMetrics.density
-        val lines = ArrayList<NamedLine>()
-        for (f in m.queryRenderedFeatures(RectF(q.x - r, q.y - r, q.x + r, q.y + r), *MapStyle.ROAD_LAYERS)) {
-            val cls = if (f.hasProperty("class")) f.getStringProperty("class") else ""
-            for (l in linesOf(f)) lines.add(NamedLine(cls, l))
-        }
+    private fun speedLimitAt(p: LL, dir: Double): Double {
+        val lines = nearTiles.get(Geo.tilesAround(p, 50.0)).values.flatMap { t -> t.roads.map { NamedLine(it.cls, it.points) } }
         return DemoRoute.speedLimitKmh(Guidance.streetAlong(lines, p, dir)) / 3.6
     }
 
@@ -1864,7 +1856,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             }
             if (time - lastLimit > 1.0) {
                 lastLimit = time
-                map?.let { limit = speedLimitAt(it, DemoRoute.at(path, done).first, heading) }
+                limit = speedLimitAt(DemoRoute.at(path, done).first, heading)
             }
             // Velocità voluta: sale e scende da sola sotto il limite, e nelle curve strette rallenta.
             val cruise = limit * (0.8 + 0.2 * kotlin.math.sin(time / 6.0 - Math.PI / 2))

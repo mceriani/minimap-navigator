@@ -76,6 +76,11 @@ object MapStyle {
     /** Lo stesso per le stradine: da vicino le disegna l'app, che riconosce le corsie di parcheggio (vedi [Lanes]). */
     val FAR_LANES = arrayOf("servizio-bordo", "servizio")
     const val LANE_SOURCE = "stradine"
+    /** Lo stesso per le strade vere: da vicino l'app toglie il tratto che si percorre, che ha la sua strada (vedi [RoadShapes.Shapes.roads]). */
+    const val ROAD_SOURCE = "strade"
+    private const val NEAR = "-vicino"
+    /** I livelli di queste strade nei dati, tra tutti quelli di uno stile. */
+    fun farRoads(layers: Collection<String>): List<String> = layers.filter { it + NEAR in layers }
     /** Da più lontano le ombre sono lunghe un punto o due: non si vedono, e in centro a Milano sono migliaia. */
     const val HOUSES_MIN_ZOOM = 15.0
     /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
@@ -83,6 +88,9 @@ object MapStyle {
     const val FUEL_SOURCE = "benzinai"
     /** Tutti i pezzi di strada di una stessa grandezza, per sapere se le strade ci sono e di che tipo è quella sotto l'auto. */
     val ROAD_LAYERS = arrayOf("veloce", "principale", "via")
+    val NEAR_ROAD_LAYERS = ROAD_LAYERS.map { it + NEAR }.toTypedArray()
+    /** Che cosa scrive l'app nelle strade che disegna lei: la classe la riconoscono gli stessi filtri dei dati. */
+    fun roadClass(size: Int): String = when (size) { RoadWidths.FAST -> HIGHWAYS[0]; RoadWidths.MAIN -> MAINS[0]; else -> "minor" }
     private const val FONTS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
     /** Livelli di dettaglio della mappa, scelti dall'utente con il tasto "Dettaglio". */
@@ -244,12 +252,16 @@ object MapStyle {
             "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE }.toTypedArray())), obj("line-join" to "round"), narrowed, HOUSES_MIN_ZOOM)
         put("passaggi-bordo", "line", PASSAGE_SOURCE, serviceRim, ROUND, minzoom = 14.0)
 
+        /** Le strade dei dati e, da vicino, quelle dell'app: disegnate uguali e una sopra l'altra nello stesso ordine. */
+        fun both(id: String, paint: JSONObject, layout: JSONObject, filter: JSONArray) {
+            put(id, "line", SOURCE, paint, layout, filter, sourceLayer = "transportation")
+            put(id + NEAR, "line", ROAD_SOURCE, paint, layout, filter, HOUSES_MIN_ZOOM)
+        }
         // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano dentro il bordo ci sono dei gradini
         // di tinta piena, dal buio al colore della strada: una sfumatura trasparente lascerebbe macchie nelle curve strette.
         /** Le estremità sono dritte: una punta tonda sporgerebbe oltre le strade più strette. Dove serve tonda la aggiunge [RoadShapes]. */
-        fun roads(g: Group, suffix: String, paint: JSONObject, vararg only: JSONArray) = put(g.id + suffix, "line", SOURCE, paint, obj("line-cap" to "butt", "line-join" to "round"),
-            ex("all", inClass(g.classes), *(if (g.size == RoadWidths.STREET) arrayOf(ex("!", CLOSED_STREET)) else emptyArray()), *(if (bridges) arrayOf(ex("!", IN_TUNNEL)) else emptyArray()), *only),
-            sourceLayer = "transportation")
+        fun roads(g: Group, suffix: String, paint: JSONObject, vararg only: JSONArray) = both(g.id + suffix, paint, obj("line-cap" to "butt", "line-join" to "round"),
+            ex("all", inClass(g.classes), *(if (g.size == RoadWidths.STREET) arrayOf(ex("!", CLOSED_STREET)) else emptyArray()), *(if (bridges) arrayOf(ex("!", IN_TUNNEL)) else emptyArray()), *only))
         fun bySize(color: (Group) -> Int) = ex("match", get("tipo"), RoadWidths.FAST, hex(color(groups[2])), RoadWidths.MAIN, hex(color(groups[1])), hex(color(groups[0])))
         /** Come [bySize] per la linea del percorso, dove "tipo" ha i decimali: tra una strada e l'altra la tinta passa piano. */
         fun bySizeEased(color: (Group) -> Int) = ex("interpolate", ex("linear"), get("tipo"), RoadWidths.STREET, hex(color(groups[0])),
@@ -277,32 +289,17 @@ object MapStyle {
         put("stradine", "line", LANE_SOURCE, laneFill(quietLane), order(quietLane), minzoom = HOUSES_MIN_ZOOM)
         narrow("raccordi-servizio", true)
         put("passaggi", "line", PASSAGE_SOURCE, servicePaint, ROUND, minzoom = 14.0)
-        /** Le strade che sboccano in una più grande, dalle più basse: ognuna con i suoi angoli, e la più grande copre le altre come nel resto della mappa. */
-        val openings = ex("!", ex("has", "ramp")).let { flat ->
-            listOf("rampa" to ex("all", ex("has", "ramp"), ex("!=", get("tipo"), RoadWidths.SERVICE)), "servizio" to ex("==", get("tipo"), RoadWidths.SERVICE),
-                "via" to ex("all", flat, ex("==", get("tipo"), RoadWidths.STREET)), "grande" to ex("all", flat, ex(">", get("tipo"), RoadWidths.STREET)))
-        }
         /**
-         * Il bordo delle strade di grandezza [size] ripassato sopra le più piccole, e gli sbocchi che lo riaprono: subito sotto le strade di cui è il
-         * bordo, che ne coprono la parte di dentro (vedi RoadShapes.borders).
+         * Il bordo delle strade di grandezza [size] ripassato sopra le più piccole: subito sotto le strade di cui è il bordo, che ne coprono la parte
+         * di dentro (vedi RoadShapes.rims).
          */
         fun border(size: Int) {
             val rims = if (s.glow > 0) GLOW else EDGE
             val mine = ex("==", get("con"), size)
-            val anyRoad = ex("case", ex("!=", get("tipo"), RoadWidths.SERVICE), bySize { it.color }, quietLane, hex(quiet), hex(s.service))
             /** Il valore di ogni giro del bordo, da quello scuro all'ultimo del bagliore. */
             fun <T : Any> ofRim(value: (Rim) -> T): Any = if (rims.size == 1) value(rims[0]) else ex("match", get("giro"), *rims.drop(1).flatMapIndexed { i, r -> listOf(i + 1, value(r)) }.toTypedArray(), value(rims[0]))
-            fun wide(z: Double): Any = if (size == RoadShapes.RIDDEN) RoadWidths.ridden.at(z) else widthAt(size, z, 0.0)
-            put("orlo-$size", "line", BORDER_SOURCE, obj("line-color" to ofRim { r -> bySize { blend(s.roadOutline, it.color, r.tint * s.glow / GLOW_FULL) } },
-                "line-width" to byZoom(*RoadWidths.street.zooms.map { z -> z to ex("+", wide(z), ofRim { it.wide * RoadWidths.edge(z) }) }.toTypedArray())),
-                obj("line-cap" to "butt", "line-join" to "round", "line-sort-key" to get("giro")), ex("all", mine, ex("has", "giro"), ex("<", get("giro"), rims.size)), 14.0)
-            for ((name, these) in openings.drop(if (size == RoadWidths.STREET) 1 else 0).take(if (size == RoadWidths.STREET) 1 else size + 2)) {
-                put("sbocchi-$size-$name", "line", BORDER_SOURCE, obj("line-color" to anyRoad,
-                    "line-width" to byZoom(*RoadWidths.street.zooms.map { z ->
-                        z to ex("match", get("tipo"), *groups.flatMap { listOf(it.size, widthAt(it.size, z, 0.0)) }.toTypedArray(), laneWidth(quietLane, z, false))
-                    }.toTypedArray())), obj("line-cap" to "butt", "line-join" to "round", "line-sort-key" to get("tipo")), ex("all", mine, ex("!", ex("has", "giro")), these), 14.0)
-                put("angoli-$size-$name", "fill", JOINT_SOURCE, obj("fill-color" to anyRoad), filter = ex("all", mine, these), minzoom = 14.0)
-            }
+            put("orlo-$size", "fill", BORDER_SOURCE, obj("fill-color" to ofRim { r -> bySize { blend(s.roadOutline, it.color, r.tint * s.glow / GLOW_FULL) } }),
+                obj("fill-sort-key" to get("giro")), ex("all", mine, ex("<", get("giro"), rims.size)), 14.0)
         }
         // Le rampe sotto a tutte le strade: dove entrano in un'altra quella resta intera, con il suo bordo, e non ha sopra un pezzo di un altro colore.
         val ramp = ex("==", get("ramp"), 1)
@@ -322,8 +319,15 @@ object MapStyle {
             val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
             put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")
         }
+        // Da vicino solo i pezzi che attraversano un'altra strada (vedi RoadShapes.bridges), prima le rampe.
+        if (bridges) for (last in booleanArrayOf(false, true)) for (g in groups)
+            put(g.id + (if (last) "" else "-rampa") + "-ponte" + NEAR, "line", ROAD_SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), obj("line-cap" to "butt", "line-join" to "round"),
+                ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"), if (last) ex("!", ramp) else ramp), HOUSES_MIN_ZOOM)
         // La strada che si percorre ha il colore suo ma la larghezza di una principale, e sta sopra le altre.
         border(RoadShapes.RIDDEN)
+        // Dove il viaggio comincia e finisce la sua strada torna alla larghezza di prima: sopra le altre, come lei.
+        put("imbocco", "fill", JOINT_SOURCE, obj("fill-color" to ex("case", ex("!=", get("tipo"), RoadWidths.SERVICE), bySize { it.color }, quietLane, hex(quiet), hex(s.service))),
+            filter = ex("all", ex("==", get("con"), RoadShapes.RIDDEN), ex("has", "sopra")), minzoom = 14.0)
         put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden)
         // Il centro delle rotonde piccole, che le strade larghe coprirebbero. Sopra il bagliore del percorso, che ne taglierebbe un pezzo. Con
         // "Percorso in risalto" sta sotto il velo come il resto della mappa, e sopra la strada percorsa torna già scurito.
@@ -416,7 +420,7 @@ object MapStyle {
 
         val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
         for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
-            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE)) {
+            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE, ROAD_SOURCE)) {
             val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
             // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
             when (id) {
@@ -440,6 +444,8 @@ object MapStyle {
     private val GLOW = EDGE + listOf(Rim("-alone", 0.52, 0.18f), Rim("-alone-2", 0.38, 0.34f), Rim("-alone-3", 0.24, 0.5f), Rim("-alone-4", 0.11, 0.68f))
     /** Quanti giri ha il bagliore, oltre al bordo scuro. */
     val RIMS = GLOW.size - 1
+    /** Quanto è largo il giro [i] del bordo rispetto a tutto il bordo. */
+    fun rimWide(i: Int) = GLOW[i].wide
     /** Il bagliore per cui sono pensate le tinte di [GLOW]: quello di Neon. */
     private const val GLOW_FULL = 0.55f
     /** Il bagliore del percorso, dal largo allo stretto: larghezza rispetto alla linea, e quanto colore del percorso. */

@@ -65,22 +65,9 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         if (p.size < 2) null else Part(p, s.size)
     }
 
-    /**
-     * Gli angoli della strada percorsa da [from] a [to] metri, non arrotondati: la linea lì passa più all'interno, e di fuori spunterebbe
-     * lo spigolo della strada che c'è sotto.
-     */
-    fun elbows(from: Double, to: Double): List<Part> {
-        val out = ArrayList<Part>()
-        val last = min(ceil(to / step).toInt(), line.size - 1)
-        var i = max(0, floor(from / step).toInt())
-        while (i <= last) {
-            val a = i
-            while (i <= last && Geo.distance(sharp[i].lat, sharp[i].lon, line[i].lat, line[i].lon) > ELBOW_M) i++
-            if (i - a > 1) out.add(Part(sharp.subList(a, i), (spans.firstOrNull { (a + i) / 2 * step < it.to } ?: spans.last()).size))
-            i++
-        }
-        return out
-    }
+    /** La strada dei dati da [from] a [to] metri, con i suoi spigoli. */
+    fun sharp(from: Double, to: Double): List<LL> =
+        if (step == 0.0) sharp else sharp.subList(floor(from / step).toInt().coerceIn(0, sharp.size - 1), (ceil(to / step).toInt() + 1).coerceIn(1, sharp.size))
 
     /** Lo stesso per il bagliore attorno alla linea: dove cambia la strada la tinta passa in una ventina di metri. */
     fun glow(from: Double, to: Double): List<Part> = cut(glow, from, to)
@@ -162,7 +149,7 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
 
     /** Le strade per zona, per trovare quella che passa sotto un tratto della linea. */
     private inner class Index(roads: List<DrawnRoad>) {
-        private inner class Seg(val ax: Double, val ay: Double, val bx: Double, val by: Double, val size: Int)
+        private inner class Seg(val ax: Double, val ay: Double, val bx: Double, val by: Double, val size: Int, val flat: Boolean)
         private val cells = HashMap<Pair<Int, Int>, ArrayList<Seg>>()
         private fun cell(v: Double) = floor(v / CELL_M).toInt()
 
@@ -170,7 +157,7 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
             // Solo quelle che passano nei quadretti della linea.
             for (p in line) cells.getOrPut(cell(p.lon * kx) to cell(p.lat * KY)) { ArrayList() }
             for (r in roads) for ((a, b) in r.points.zipWithNext()) {
-                val s = Seg(a.lon * kx, a.lat * KY, b.lon * kx, b.lat * KY, max(0, r.size))
+                val s = Seg(a.lon * kx, a.lat * KY, b.lon * kx, b.lat * KY, max(0, r.size), !r.tunnel && !r.bridge && !r.ramp)
                 for (x in cell(min(s.ax, s.bx) - UNDER_M)..cell(max(s.ax, s.bx) + UNDER_M))
                     for (y in cell(min(s.ay, s.by) - UNDER_M)..cell(max(s.ay, s.by) + UNDER_M)) cells[x to y]?.add(s)
             }
@@ -185,6 +172,8 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
             val len = hypot(u, v)
             var best = UNDER_M
             var size = -1
+            // Le strade più grandi che corrono ai due lati, a sinistra e a destra.
+            val beside = intArrayOf(-1, -1)
             if (len > 0) for (s in cells[cell(x) to cell(y)].orEmpty()) {
                 val ex = s.bx - s.ax
                 val ey = s.by - s.ay
@@ -195,8 +184,10 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
                 // Chi è già sull'asfalto di una strada più grande è su quella, anche se accanto ne corre una più piccola.
                 val far = if (s.size > RoadWidths.STREET && d < ON_M) d - ON_M * s.size else d
                 if (d < UNDER_M && far < best) { best = far; size = s.size }
+                if (s.flat && d < BESIDE_M) (if (u * (s.ay + ey * t - y) - v * (s.ax + ex * t - x) > 0) 0 else 1).let { side -> beside[side] = max(beside[side], s.size) }
             }
-            return size
+            // In mezzo a due carreggiate, a pochi metri, si è sulla stessa strada: del suo colore sarebbe una striscia.
+            return if (size < 0) size else max(size, min(beside[0], beside[1]))
         }
     }
 
@@ -206,7 +197,6 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         val SOFT = DoubleArray(SOFT_REACH + 1) { d -> exp(-(d / 5.0) * (d / 5.0) / 2) }
         const val CORNER_M = 0.03
         const val SIZE_STEP_M = 2.0
-        const val ELBOW_M = 0.2
         const val SHORT_M = 30.0
         const val LAP_M = 1.5
         /** Su quanti passi prima e dopo passa la tinta del bagliore. */
@@ -215,6 +205,8 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
         const val UNDER_M = 16.0
         /** Entro quanti metri dal suo centro si è di sicuro sull'asfalto di una strada grande. */
         const val ON_M = 5.0
+        /** Quanto sono lontane, al massimo, due carreggiate che da vicino la coprono. */
+        const val BESIDE_M = 13.0
         const val CELL_M = 64.0
     }
 }

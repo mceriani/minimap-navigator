@@ -1154,9 +1154,16 @@ class RoadShapes(lat: Double) {
         val grid = RoadGaps(c.x, c.y, around, cell, room)
         // Quanto deve essere largo uno spazio lungo così perché resti: uno piccolo non resta mai, uno lungo divide due strade e gli basta meno.
         // Tra due carreggiate veloci e le loro rampe anche uno di cento metri sembra un trattino scuro in mezzo all'asfalto.
+        // Fino a mezzo isolato si riempie anche se è un po' più largo; oltre no, perché può esserci davvero qualcosa in mezzo, come un canale.
         fun needed(k: Double) = { length: Double, kinds: Int ->
             val fast = kinds and (FAST_KINDS or (FAST_KINDS shl BRIDGE_KIND)).inv() == 0
-            if (length < SPECK_M) Double.MAX_VALUE else k * room * if (length < SHORT_M) WIDE else if (length < if (fast) FAST_LONG_M else LONG_M) 1.0 else NARROW
+            when {
+                length < SPECK_M -> Double.MAX_VALUE
+                length < SHORT_M -> k * room * WIDE
+                fast && length < FAST_SHORT_M -> k * room * FAST_WIDE
+                length < if (fast) FAST_LONG_M else LONG_M -> k * room
+                else -> k * room * NARROW
+            }
         }
         val beside = Cells<Triple<Line, P, P>>()
         for (l in roads + ours) if (l.size >= RoadWidths.STREET && !l.ramp && !l.bridge) l.points.zipWithNext { a, b -> beside.add(a, b, l.still + edge, Triple(l, a, b)) }
@@ -1824,8 +1831,10 @@ class RoadShapes(lat: Double) {
         private const val SPECK_M = 8.0
         private const val SHORT_M = 16.0
         private const val LONG_M = 30.0
+        private const val FAST_SHORT_M = 65.0
         private const val FAST_LONG_M = 130.0
         private const val WIDE = 1.5
+        private const val FAST_WIDE = 1.35
         private const val NARROW = 0.7
         /** Raggio dell'isola più piccola. */
         private const val ISLAND_MIN_DP = 2.0

@@ -706,6 +706,29 @@ class MapTest {
         }
     }
 
+    /** Tra due carreggiate veloci uno spazio di mezzo isolato si riempie anche un po' più largo che tra due vie: lì sembra un trattino nell'asfalto. */
+    @Test
+    fun aSlitBetweenFastRoadsIsFilledEvenIfALittleWider() {
+        val still = Geo.metersPerDp(RoadShapes.STILL_ZOOM, 45.5)
+        /** Il più largo che si riempie, in metri di terreno, tra due strade parallele che si uniscono ai due capi. */
+        fun widest(size: Int, line: RoadWidths.Table, long: Double): Double {
+            val wide = line.at(RoadShapes.STILL_ZOOM) * still
+            return (4..90).map { it / 10.0 }.last { gap ->
+                val apart = wide + gap
+                val end = long / 2 + wide / 2
+                val s = shapes(listOf(street(at(-200.0, 0.0), at(200.0, 0.0), size = size),
+                    street(at(-end, 0.0), at(-end, apart), at(end, apart), at(end, 0.0), size = size)))
+                s.gaps.any { g -> g.points.maxOf { it.lon } > at(long / 3, 0.0).lon && g.points.minOf { it.lon } < at(-long / 3, 0.0).lon }
+            }
+        }
+        val fast = widest(RoadWidths.FAST, RoadWidths.fast, 45.0)
+        val street = widest(RoadWidths.STREET, RoadWidths.street, 45.0)
+        assertTrue("$fast, $street", fast > street * 1.6)
+        // Uno più lungo divide davvero due strade, e resta anche se è un po' più stretto.
+        val long = widest(RoadWidths.FAST, RoadWidths.fast, 100.0)
+        assertTrue("$long, $fast", long < fast * 0.85)
+    }
+
     /** Più da vicino due strade che si toccavano si staccano appena: il filo di terreno che si apre in mezzo si riempie tutto, da un ciglio all'altro. */
     @Test
     fun roadsThatOnlyJustComeApartHaveNoDarkThreadBetweenThem() {

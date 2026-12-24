@@ -9,7 +9,7 @@ Navigatore per auto con la grafica di una minimappa da videogioco, pensato per u
 Il telefono gestisce GPS, ricerca, calcolo del percorso, mappa e voce. Un display rotondo da 4 pollici, sul cruscotto, mostrerà la minimappa con
 le informazioni essenziali per la guida. L'app si può usare anche senza display, con la mappa a tutto schermo sul telefono.
 
-**Stato attuale:** versione 0.5, per solo telefono. Il collegamento con il display è la prossima fase di sviluppo.
+**Stato attuale:** versione 0.6, per solo telefono. Il collegamento con il display è la prossima fase di sviluppo.
 
 ## Schermate
 

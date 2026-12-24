@@ -305,14 +305,19 @@ object MapStyle {
         }
         // Le rampe sotto a tutte le strade: dove entrano in un'altra quella resta intera, con il suo bordo, e non ha sopra un pezzo di un altro colore.
         val ramp = ex("==", get("ramp"), 1)
-        for (g in groups) roads(g, "-rampa", obj("line-color" to hex(g.color), "line-width" to width(g.size)), ramp)
-        put("raccordi-rampa", "fill", JOINT_SOURCE, obj("fill-color" to bySize { it.color }), filter = ex("has", "ramp"))
+        val joined = ex("has", "ramp")
+        // Subito sopra le sue strade e sotto quelle più grandi: non ci deve lasciare sopra un pezzetto del suo colore, nemmeno il filo del contorno,
+        // che MapLibre disegna sopra a tutte le forme dello stesso livello.
+        fun joints(g: Group, suffix: String, only: JSONArray) = put("raccordi-${g.id}$suffix", "fill", JOINT_SOURCE, obj("fill-color" to hex(g.color)),
+            filter = ex("all", ex("==", get("tipo"), g.size), only))
+        for (g in groups) {
+            roads(g, "-rampa", obj("line-color" to hex(g.color), "line-width" to width(g.size)), ramp)
+            joints(g, "-rampa", joined)
+        }
         for (g in groups) {
             border(g.size)
             roads(g, "", obj("line-color" to hex(g.color), "line-width" to width(g.size)), ex("!", ramp))
-            // Subito sopra le sue strade e sotto quelle più grandi: non ci deve lasciare sopra un pezzetto del suo colore.
-            put("raccordi-${g.id}", "fill", JOINT_SOURCE, obj("fill-color" to hex(g.color)),
-                filter = ex("all", ex("==", get("tipo"), g.size), ex("!", ex("has", "ramp"))))
+            joints(g, "", ex("!", joined))
         }
         // Ponti: ridisegnati sopra le altre strade, prima tutti i bordi (vedi RoadShapes.rails).
         if (bridges) put("sponde", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),

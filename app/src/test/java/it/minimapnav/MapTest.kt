@@ -411,6 +411,51 @@ class MapTest {
         }
     }
 
+    /** Una rampa più larga della via del viaggio ci entra di fianco: dall'altra parte non ne sporge niente, sia che finisca lì sia che la via prosegua da lei. */
+    @Test
+    fun aWideRampDoesNotShowOnTheFarSideOfTheTrip() {
+        val z = 17.1
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        for (ends in listOf(listOf(at(0.0, 0.0)), listOf(at(0.0, 0.0), at(60.0, 0.0)))) {
+            val ramp = DrawnRoad(listOf(at(-150.0, -45.0), at(-60.0, -9.0), at(-25.0, -2.0)) + ends, RoadWidths.FAST, true, ramp = true, tunnel = false, private = false)
+            val s = RoadShapes(45.5).build(listOf(DrawnRoad(trip, RoadWidths.STREET, false, false, false, false), ramp), emptyList(), at(0.0, 0.0), z, 250.0, 250.0, trip,
+                listOf(RoadShapes.Ridden(trip, RoadWidths.STREET)))
+            fun north(p: LL) = (p.lat - 45.5) * 111_320
+            val room = RoadWidths.ridden.at(z) * mpd / 2 + 0.5
+            val wide = RoadWidths.drawn(ramp, z) * mpd / 2
+            assertTrue(wide > room)
+            assertTrue(s.roads.any { it.ramp })
+            for (r in s.roads) if (r.ramp) for (p in r.points) assertTrue("${ends.size}: ${north(p) + wide} > $room", north(p) + wide <= room)
+            for (j in s.joints) if (j.size == RoadWidths.FAST) for (p in j.points) assertTrue("${ends.size}: ${north(p)} > $room", north(p) <= room)
+        }
+    }
+
+    /** Dove una rampa entra in galleria proprio sotto la strada del viaggio, tra le due non si riempie niente: il bordo della strada resta intero. */
+    @Test
+    fun nothingIsFilledBetweenTheTripAndARampGoingUnderIt() {
+        val trip = listOf(at(0.0, -200.0), at(0.0, 200.0))
+        val road = DrawnRoad(trip, RoadWidths.FAST, true, false, false, false, bridge = true, layer = 1)
+        fun ramp(tunnel: Boolean, vararg p: LL) = DrawnRoad(p.toList(), RoadWidths.FAST, true, ramp = true, tunnel = tunnel, private = false, layer = if (tunnel) -1 else 0)
+        for (away in listOf(5.0, 7.0, 10.0)) for (slope in listOf(-1.0, 0.0, 0.4, 1.0)) {
+            fun on(x: Double) = at(x, x * slope)
+            val s = RoadShapes(45.5).build(listOf(road, ramp(false, on(150.0), on(away)), ramp(true, on(away), on(-9.0)), ramp(false, on(-9.0), on(-150.0))),
+                emptyList(), at(0.0, 0.0), 17.1, 250.0, 250.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.FAST)))
+            assertEquals("$away $slope", 0, s.gaps.count { g -> g.ramp && g.points.any { meters(it, at(0.0, 0.0)) < 25 } })
+        }
+    }
+
+    /** Una stradina che torna indietro di fianco non fa passare la strada: la rampa larga si stringe piano in quella stretta, senza la punta tonda. */
+    @Test
+    fun aServiceLaneTurningBackDoesNotRoundTheEndOfARoad() {
+        val wide = street(at(0.0, 120.0), at(0.0, 0.0), size = RoadWidths.FAST, half = true, ramp = true)
+        val on = street(at(0.0, 0.0), at(0.0, -120.0), size = RoadWidths.STREET, half = true, ramp = true)
+        fun tip(vararg more: DrawnRoad) = shapes(listOf(wide, on) + more).joints.filter { it.size == RoadWidths.FAST }.flatMap { it.points }.minOf { (it.lat - 45.5) * 111_320 }
+        val alone = tip()
+        assertTrue("$alone", alone < -3)
+        for (x in listOf(-40.0, -15.0, -5.0)) assertEquals("$x", alone, tip(street(at(0.0, 0.0), at(x, 40.0), size = RoadWidths.SERVICE)), 0.5)
+    }
+
     @Test
     fun parkingLanesBesideAStreetAreQuiet() {
         fun lane(vararg p: LL) = street(*p, size = RoadWidths.SERVICE)
@@ -584,6 +629,10 @@ class MapTest {
             assertTrue("$order", order.first() >= 0 && order == order.sorted())
             // Le rampe sotto a tutte le strade in cui entrano.
             assertTrue(ids.indexOf("veloce-rampa") in 0 until ids.indexOf("via"))
+            // I loro raccordi: un livello per grandezza, sopra la sua rampa e sotto la rampa più grande. Insieme si vedrebbe il contorno di quelli più piccoli.
+            val ramps = listOf("via-rampa", "raccordi-via-rampa", "principale-rampa", "raccordi-principale-rampa", "veloce-rampa", "raccordi-veloce-rampa", "via").map(ids::indexOf)
+            assertTrue("$ramps", ramps.first() >= 0 && ramps == ramps.sorted())
+            assertTrue(layers.filter { it.getString("id").startsWith("raccordi-") && it.getString("id").endsWith("-rampa") }.all { "\"tipo\"" in it.getJSONArray("filter").toString() })
         }
     }
 

@@ -958,8 +958,8 @@ class RoadShapes(lat: Double) {
                     val same = same(b, o)
                     if (w.away[a] > touch && !same) { if ((from until end).count { w.along[it] } * 2 > BESIDE_M) for (k in from until end) b.mark(w.at[k]); return }
                     // Un ponte del viaggio passa sopra: lì il suo bordo resta intero. Se prima o dopo gli corre anche accanto, quello è un tratto a parte.
-                    // Se comincia o finisce lì, invece, si unisce al viaggio dove il ponte comincia: è un incrocio.
-                    val ends = (a <= 1 || a >= pts.size - 2) && w.away[a] < touch
+                    // Una rampa che comincia o finisce lì, invece, si unisce al viaggio dove il ponte comincia: è un incrocio.
+                    val ends = same && (a <= 1 || a >= pts.size - 2) && w.away[a] < touch
                     if (b.line.ridden && !ends && level(o) < under(b.line, all, pts[a]) && !w.along[a]) {
                         while (a > from && !w.along[a - 1]) a--
                         while (z < end - 1 && !w.along[z + 1]) z++

@@ -477,7 +477,7 @@ class RoadShapes(lat: Double) {
             fun along(i: Int, s: P) = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)]).let { t -> abs(t.x * s.x + t.y * s.y) }
             // Serve solo fin sopra il bordo: più in là coprirebbe le altre strade. In fondo è dritto, e di sbieco un angolo arriva più vicino del centro.
             fun reach(b: Big, along: Double) = b.line.half + edge + o.half * min(1.0, along + 0.05)
-            /** Le strade grandi che le corrono di fianco così vicine che lo spazio in mezzo si riempie: anche lì il bordo si ripassa. */
+            /** Se questa è una strada vera: quelle più grandi che le corrono di fianco così vicine che lo spazio in mezzo si riempie. Anche lì il bordo si ripassa. */
             val lined = HashMap<Big, HashMap<Int, Pair<Double, Int>>>()
             for ((i, p) in pts.withIndex()) for ((b, k) in cells.at(p)) {
                 if (!b.line.ridden && b.line.size <= o.size) continue
@@ -485,7 +485,7 @@ class RoadShapes(lat: Double) {
                 val d = away(p, u, v)
                 val s = toward(u, v)
                 val along = along(i, s)
-                if (along > PARALLEL && !o.ramp && level(o) == b.level && !same(b, o) && d < b.line.half + o.half + edge * GAP_EDGES * 2 * (if (o.size == RoadWidths.SERVICE) RoadWidths.SERVICE_EDGE else 1.0)) lined.getOrPut(b) { HashMap() }.let { at -> if (d < (at[i]?.first ?: Double.MAX_VALUE)) at[i] = d to k }
+                if (along > PARALLEL && o.size >= RoadWidths.STREET && !o.ramp && level(o) == b.level && !same(b, o) && d < b.line.half + o.half + edge * GAP_EDGES * 2) lined.getOrPut(b) { HashMap() }.let { at -> if (d < (at[i]?.first ?: Double.MAX_VALUE)) at[i] = d to k }
                 if (d >= reach(b, along)) continue
                 val w = near.getOrPut(b) { Near(DoubleArray(pts.size) { Double.MAX_VALUE }, BooleanArray(pts.size), arrayOfNulls(pts.size), IntArray(pts.size)) }
                 if (d < w.away[i]) {
@@ -682,7 +682,11 @@ class RoadShapes(lat: Double) {
                 val ramps = kinds shr RAMP_KIND and 7
                 val ramp = !lanes && ramps != 0
                 val kind = if (ramp) RAMP_KIND + Integer.numberOfTrailingZeros(ramps) else Integer.numberOfTrailingZeros(kinds)
-                out.add(Shape(ring(g.outline), if (lanes) RoadWidths.SERVICE else kind - if (ramp) RAMP_KIND else 2, ramp = ramp, quiet = lanes && kinds and 1 != 0, with = g.outline.map { P(it[0], it[1]) }.let { openings.around(it, lanes && kinds and 1 != 0) }, holes = g.holes.map(::ring)))
+                val size = if (lanes) RoadWidths.SERVICE else kind - if (ramp) RAMP_KIND else 2
+                val quiet = lanes && kinds and 1 != 0
+                // Tra due carreggiate, o accanto a una rampa, si è sulla stessa strada: si riempie tutto. Se no il bordo si apre solo allo sbocco.
+                val with = g.outline.map { P(it[0], it[1]) }.let { if (ramp || size > RoadWidths.STREET) openings.at(it) else openings.around(it, quiet) }
+                out.add(Shape(ring(g.outline), size, ramp = ramp, quiet = quiet, with = with, holes = g.holes.map(::ring)))
             }
         }
         return out

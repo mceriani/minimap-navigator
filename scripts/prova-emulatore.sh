@@ -23,6 +23,8 @@ for t in $(seq 1 48); do
   adb shell am get-started-user-state 0 | grep -q RUNNING_UNLOCKED && [ "${carico:-99}" -lt 5 ] && break
   sleep 5
 done
+# Se la schermata iniziale si era bloccata prima, la sua finestra "non risponde" resta sopra l'app e si prende i tocchi: chiudendola se ne va.
+adb shell am force-stop com.google.android.apps.nexuslauncher || true
 echo "carico prima di cominciare: $carico"
 
 # L'emulatore può restare qualche minuto senza rete, o perderla mentre Android finisce di accendersi: senza strade ogni prova

@@ -224,9 +224,9 @@ class MapTest {
         val gap = (RoadWidths.street.at(z) + RoadWidths.of(RoadWidths.SERVICE).at(z) + RoadWidths.edge(z)) / 2 * mpd
         fun lane(vararg p: LL) = street(*p, size = RoadWidths.SERVICE)
         val roads = listOf(street(at(-150.0, 0.0), at(150.0, 0.0)), lane(at(-60.0, gap), at(60.0, gap)), lane(at(-12.0, 0.0), at(-12.0, gap)), lane(at(12.0, 0.0), at(12.0, gap)))
-        // Il bordo della via si ripassa tutto intero, e si apre solo ai due collegamenti.
+        // Il bordo della via si ripassa intero dove c'è la stradina, e si apre solo ai due collegamenti.
         val s = shapes(roads, z)
-        assertEquals(300.0, s.borders.single { it.with == RoadWidths.STREET }.let { DemoRoute.length(it.points) }, 1.0)
+        assertTrue(s.borders.single { it.with == RoadWidths.STREET }.let { DemoRoute.length(it.points) } in 120.0..150.0)
         assertEquals(2, s.mouths.size)
         for (m in s.mouths) assertTrue(m.points.all { p -> minOf(meters(p, at(-12.0, 0.0)), meters(p, at(12.0, 0.0))) < gap + 8 })
         // Quello che si riempie accanto alla corsia resta sotto il bordo.
@@ -469,26 +469,25 @@ class MapTest {
     @Test
     fun aRoadBesideTheTripKeepsAnEdgeBetweenThem() {
         val z = 16.5
-        val mpd = Geo.metersPerDp(z, 45.5)
         val ours = street(at(-150.0, 0.0), at(150.0, 0.0), size = RoadWidths.MAIN)
         fun made(vararg others: DrawnRoad) = RoadShapes(45.5).build(listOf(ours) + others, emptyList(), at(0.0, 0.0), z, 250.0, 250.0, ours.points,
             listOf(RoadShapes.Ridden(ours.points, RoadWidths.MAIN)))
         fun mouths(s: RoadShapes.Shapes) = s.mouths.filter { it.with == RoadShapes.RIDDEN && it.road.size == RoadWidths.STREET }
         val beside = street(at(-80.0, 10.0), at(80.0, 10.0))
-        // Il bordo della strada del viaggio si ripassa tutto intero, e niente lo apre.
+        // Il bordo della strada del viaggio si ripassa intero dove c'è l'altra, e niente lo apre.
         val whole = made(beside)
-        assertEquals(300.0, whole.borders.single { it.with == RoadShapes.RIDDEN }.let { DemoRoute.length(it.points) }, 1.0)
+        assertTrue(whole.borders.single { it.with == RoadShapes.RIDDEN }.let { DemoRoute.length(it.points) } in 160.0..190.0)
         assertTrue(mouths(whole).isEmpty())
         // Dove si collegano si apre, e solo lì.
         val linked = mouths(made(beside, street(at(0.0, 0.0), at(0.0, 10.0))))
         assertEquals(1, linked.size)
         for (p in linked.flatMap { it.points }) assertTrue(meters(p, at(0.0, 0.0)) < 25)
-        // Una strada che ci sbocca di traverso apre il bordo quanto è larga lei.
-        val across = mouths(made(street(at(0.0, 0.0), at(0.0, 80.0)))).single()
-        assertTrue(DemoRoute.length(across.points) in RoadWidths.ridden.at(z) * mpd / 2..RoadWidths.ridden.at(z) * mpd * 2)
-        // L'altra carreggiata è la stessa strada: in mezzo niente bordo.
-        val other = street(at(-80.0, 10.0), at(80.0, 10.0), size = RoadWidths.MAIN)
-        assertTrue(made(other).mouths.filter { it.road === other }.sumOf { DemoRoute.length(it.points) } > 150)
+        // Una strada di traverso, o l'altra carreggiata, che è la stessa strada: basta il bordo di tutte, che sta sotto e si apre da solo.
+        for (other in listOf(street(at(0.0, 0.0), at(0.0, 80.0)), street(at(-80.0, 10.0), at(80.0, 10.0), size = RoadWidths.MAIN)))
+            made(other).let { assertTrue(it.borders.isEmpty() && it.mouths.isEmpty()) }
+        // Con una via accanto da un lato e l'altra carreggiata dall'altro il bordo si ripassa, ma non in mezzo alle carreggiate.
+        val twin = street(at(-80.0, -10.0), at(80.0, -10.0), size = RoadWidths.MAIN)
+        assertTrue(made(beside, twin).mouths.filter { it.road.size == RoadWidths.MAIN }.sumOf { DemoRoute.length(it.points) } > 150)
     }
 
     /** Uno spazio che si stringe tra due strade si chiude in modo graduale: resta terreno finché ci sta, e il pezzo riempito è uno solo. */

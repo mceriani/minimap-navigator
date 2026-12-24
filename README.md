@@ -1,45 +1,94 @@
 # Minimap Navigator
 
-Navigatore per Android con la mappa disegnata come la minimappa rotonda dei videogiochi.
+![Stato: in sviluppo](https://img.shields.io/badge/stato-in%20sviluppo-orange) ![Android 11+](https://img.shields.io/badge/Android-11%2B-3ddc84) [![Licenza MIT](https://img.shields.io/badge/licenza-MIT-blue)](LICENSE)
 
-## Stato
+Navigatore per auto con la grafica di una minimappa da videogioco, pensato per uno schermo rotondo esterno collegato a un telefono Android.
 
-In sviluppo, versione 0.5. L'app:
+## Panoramica
 
-- mostra la minimappa con la posizione GPS vera e le strade vere di OpenStreetMap, a tutto schermo sul telefono oppure tonda
-  come sul monitor che si userà in auto;
-- cerca una destinazione e calcola il percorso, con o senza strade a pedaggio;
-- guida con svolte, uscite delle rotonde, semafori e voce, e ricalcola il percorso se si sbaglia strada;
-- con il tasto "strada chiusa" cerca un'altra strada che evita quel tratto;
-- simula un viaggio verso una destinazione, con la pausa, per provarla da fermi.
+Il telefono gestisce GPS, ricerca, calcolo del percorso, mappa e voce. Un display rotondo da 4 pollici, sul cruscotto, mostrerà la minimappa con
+le informazioni essenziali per la guida. L'app si può usare anche senza display, con la mappa a tutto schermo sul telefono.
 
-Mancano ancora traffico, corsie e autovelox. Tutto si cambia dal tasto menu: stile e dettaglio della mappa, vista intera o
-tonda, voce, opzioni della mappa.
+**Stato attuale:** versione 0.5, per solo telefono. Il collegamento con il display è la prossima fase di sviluppo.
 
-## Internet e dati personali
+## Schermate
 
-Mappa, ricerca e percorsi usano internet. La ricerca passa dal server pubblico di [Photon](https://photon.komoot.io), il calcolo
-del percorso da quello di [FOSSGIS](https://valhalla1.openstreetmap.de): ricevono il testo cercato, la partenza e la destinazione.
+*In preparazione: saranno aggiunte con la nuova grafica della mappa.*
 
-La voce funziona senza nessuna chiave, con frasi già registrate nell'app. Chi vuole sentire anche i nomi delle vie può mettere
-nell'app una propria chiave di Google Cloud Text-to-Speech: è facoltativa, resta cifrata sul telefono e non sta né nel codice né
-nell'app da scaricare. Con la chiave, Google riceve i nomi delle vie del percorso.
+## Funzioni
 
-## Licenza
+| Funzione | Stato |
+| --- | --- |
+| Ricerca di indirizzi e luoghi | Disponibile |
+| Percorso in auto, con o senza pedaggi | Disponibile |
+| Indicazioni con nome della via, uscita della rotonda e semaforo a cui girare | Disponibile |
+| Voce in italiano, con frasi registrate utilizzabili senza rete | Disponibile |
+| Ricalcolo automatico e posizione stimata in galleria | Disponibile |
+| Segnalazione di strada chiusa, con un percorso che non riporta allo stesso punto | Disponibile |
+| Livelli della mappa configurabili | Disponibile |
+| Stili grafici selezionabili | In definizione |
+| Vista inclinata | In sviluppo |
+| Collegamento Bluetooth con il display rotondo | Previsto |
+| Indicazione delle corsie | Previsto |
+| Traffico e percorsi alternativi, su conferma | Previsto |
+| Mappe e calcolo del percorso senza rete | Previsto |
+| Navigazione a piedi | Previsto |
 
-Il codice è distribuito con licenza [MIT](LICENSE). I dati delle mappe e le librerie hanno le loro licenze, elencate qui sotto.
+## Componenti
 
-## Dati
+| Componente | Soluzione |
+| --- | --- |
+| App | Kotlin, Android 11 o successivo |
+| Disegno della mappa | [MapLibre Native](https://maplibre.org) |
+| Dati della mappa | [OpenStreetMap](https://www.openstreetmap.org), tramite [OpenFreeMap](https://openfreemap.org) |
+| Calcolo del percorso | [Valhalla](https://github.com/valhalla/valhalla), server pubblico [FOSSGIS](https://valhalla1.openstreetmap.de) |
+| Ricerca | [Photon](https://photon.komoot.io) |
+| Voce | Google Cloud Text-to-Speech, frasi già incluse nell'app |
+| Display | Waveshare ESP32-P4-WIFI6-Touch-LCD-4C, 4 pollici, 720x720 |
 
-© OpenFreeMap, © OpenMapTiles, strade © [OpenStreetMap](https://www.openstreetmap.org/copyright) e collaboratori (licenza ODbL).
-Le strade arrivano dalle tile vettoriali gratuite di [OpenFreeMap](https://openfreemap.org) (schema OpenMapTiles), disegnate con [MapLibre](https://maplibre.org).
-Le licenze complete sono nella cartella [licenze](app/src/main/assets/licenze) e nell'app, alla voce "Licenze" del menu.
-I semafori d'Italia (`app/src/main/assets/semafori.bin`) sono un estratto di OpenStreetMap, sotto ODbL: lo rifà il lavoro
-"Semafori d'Italia" con [scripts/semafori.py](scripts/semafori.py), dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
-Anche le strade e il percorso usati nelle prove (`strade-milano.txt.gz`, `percorso-vero.json` e `rotonde-vere.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`) vengono da OpenStreetMap e
-restano sotto ODbL.
+## Compilazione
 
-## Voce
+Requisiti: JDK 17 e Android SDK 35.
 
-Le frasi in `app/src/main/assets/voce` sono create con Google Cloud Text-to-Speech, voci Chirp 3 HD Callirrhoe (`1`) e Despina (`2`). Il nome di ogni
-file viene dalle parole della frase (`VoicePhrases.file`): se una frase cambia va creata di nuovo, e una prova controlla che non ne manchi nessuna.
+```
+./gradlew testDebugUnitTest   # prove automatiche
+./gradlew assembleRelease     # APK firmato con la chiave di prova di Android
+```
+
+Non sono distribuiti APK già compilati.
+
+### Strumenti di sviluppo
+
+- **Vista tonda:** riproduce sul telefono l'area del display esterno.
+- **Viaggio simulato:** percorre un itinerario senza GPS, per provare indicazioni, voce e ricalcolo.
+- **Server alternativi:** le variabili d'ambiente `PROVA_PERCORSI` (Valhalla) e `PROVA_RICERCA` (Photon), impostate prima della compilazione, sostituiscono
+  i server pubblici. Vanno usate per le prove ripetute, perché i server pubblici richiedono un uso moderato.
+
+Le frasi in `app/src/main/assets/voce` usano le voci Chirp 3 HD Callirrhoe (`1`) e Despina (`2`). Il nome di ogni file deriva dal testo della frase
+(`VoicePhrases.file`): una frase modificata va generata di nuovo, e una prova automatica verifica che non ne manchino.
+
+## Dati personali
+
+Il progetto non ha un proprio server e non raccoglie dati. Per funzionare, l'app contatta questi servizi:
+
+| Servizio | Dati inviati |
+| --- | --- |
+| OpenFreeMap | Zona della mappa da visualizzare |
+| Photon | Testo cercato e posizione |
+| FOSSGIS | Partenza, destinazione e strade da evitare |
+| Google Cloud Text-to-Speech (facoltativo) | Nomi delle vie e delle uscite del percorso |
+
+L'ultimo servizio si attiva solo inserendo nell'app una propria chiave Google, per ascoltare anche i nomi delle vie. La chiave resta cifrata sul telefono.
+Le destinazioni recenti sono salvate solo sul telefono.
+
+## Licenze
+
+Il codice è distribuito con licenza [MIT](LICENSE). I testi completi delle licenze di terzi sono in [licenze](app/src/main/assets/licenze) e nell'app.
+
+- **Mappa:** © OpenFreeMap, © OpenMapTiles, dati © [OpenStreetMap](https://www.openstreetmap.org/copyright) e collaboratori, licenza ODbL.
+- **Semafori** (`app/src/main/assets/semafori.bin`): estratto di OpenStreetMap, licenza ODbL, generato con [scripts/semafori.py](scripts/semafori.py)
+  dai dati di [Geofabrik](https://download.geofabrik.de/europe/italy.html).
+- **Dati di prova** (`strade-milano.txt.gz`, `percorso-vero.json` e `rotonde-vere.json` in `app/src/test/resources`, `scripts/prova-navigazione.json.gz`):
+  derivati da OpenStreetMap, licenza ODbL.
+
+Progetto indipendente, non collegato a produttori di videogiochi.

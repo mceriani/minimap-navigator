@@ -816,15 +816,14 @@ class RoadShapes(lat: Double) {
                     val under = BooleanArray(pts.size) { b.line.ridden && it in a..z && w.along[it] && w.away[it] < TOUCH_M }
                     // Se si scosta appena e poi torna è sempre lei: la linea del percorso, nelle curve, è più tonda.
                     if (o.size == b.line.size) (a..z).filter { under[it] }.zipWithNext { p, q -> for (j in p + 1 until q) under[j] = w.along[j] && w.away[j] < UNDER_M }
-                    fun below(k: Int) = under[k]
                     val end = i
                     later.add {
                         if ((from until end).none { b.marked(w.at[it]) }) return@add
                         var k = a
                         while (k <= z) {
-                            if (below(k)) { k++; continue }
+                            if (under[k]) { k++; continue }
                             val first = k
-                            while (k <= z && !below(k)) k++
+                            while (k <= z && !under[k]) k++
                             val path = ArrayList((max(a, first - 2)..min(z, k + 1)).map { if (same) w.close[it] ?: pts[it] else pts[it] })
                             // In fondo è dritto: va avanti fin sotto l'altra strada, se no di sbieco ne resterebbe chiuso un angolo.
                             val more = min(b.line.half, o.half)
@@ -1596,7 +1595,7 @@ class RoadShapes(lat: Double) {
         /** Per quanto, dove il viaggio comincia, la sua strada resta sopra a quella che di solito la copre. */
         private const val OVER_MAX_M = 250.0
         private const val SLIVER = 0.7
-        private const val AMONG = 0.65
+        private const val AMONG = 0.8
         private const val AMONG_M = 25.0
         /** Una strada si stringe in almeno tanti metri per ogni metro di larghezza. */
         private const val SHORT_END = 6.0

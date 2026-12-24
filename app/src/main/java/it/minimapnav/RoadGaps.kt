@@ -114,7 +114,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     }
 
     /** Quanto dista la cella [k] dal terreno che resta sicuramente, cioè dove il cerchio ci sta con il centro. */
-    private fun distances(radius: Double, needed: (Double) -> Double) {
+    private fun distances(radius: Double, needed: (Double, Int) -> Double) {
         val seed = grid.seed
         val core = (radius + slack).toFloat()
         val deep = (-cell * 2 - under).toFloat()
@@ -173,9 +173,10 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
 
     /**
      * Uno spazio resta terreno tutto intero se da qualche parte è abbastanza largo, se no si riempie tutto: decidere punto per punto lascerebbe
-     * qua e là pezzetti scuri. [needed] dice che raggio ci deve stare nel punto più largo, da quanti metri è lungo: più è lungo, meno ne serve.
+     * qua e là pezzetti scuri. [needed] dice che raggio ci deve stare nel punto più largo, da quanti metri è lungo e da che strade ha attorno (come
+     * in [Gap.kinds]): più è lungo, meno ne serve, e più tipi di strada incontra, meno ne serve.
      */
-    private fun forgetNarrow(needed: (Double) -> Double) {
+    private fun forgetNarrow(needed: (Double, Int) -> Double) {
         val seed = grid.seed
         val stack = grid.stack
         val state = grid.state
@@ -188,6 +189,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
             state[start] = KEPT
             var left = n; var right = 0; var low = n; var high = 0
             var widest = 0f
+            var kinds = 0
             var next = 0
             // Appena si vede che resta ci si ferma: il resto del terreno lo riconosce perché tocca una cella già segnata.
             var stays = false
@@ -196,9 +198,10 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                 val x = xs(k); val y = k / n
                 left = min(left, x); right = max(right, x); low = min(low, y); high = max(high, y)
                 widest = max(widest, away[k])
+                kinds = kinds or (1 shl kind[k].toInt())
                 // Se arriva al bordo della griglia non si sa quanto va avanti.
                 val length = if (left == 0 || low == 0 || right == n - 1 || high == n - 1) Double.MAX_VALUE else max(right - left, high - low) * cell
-                if (widest >= needed(length) + slack) stays = true
+                if (widest >= needed(length, kinds) + slack) stays = true
                 for (side in 0..3) {
                     val j = when (side) {
                         0 -> if (x > 0) k - 1 else continue
@@ -225,7 +228,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
      * Gli spazi dove non ci sta un cerchio di raggio [radius], e quelli che per intero sono troppo stretti: [needed] dice quanto deve essere largo il
      * punto più largo di uno spazio lungo così. [spare] dice quali lasciare come sono, dal loro centro: quello di una rotonda non si riempie mai.
      */
-    fun gaps(radius: Double, needed: (Double) -> Double, spare: (Double, Double) -> Boolean): List<Gap> {
+    fun gaps(radius: Double, needed: (Double, Int) -> Double, spare: (Double, Double) -> Boolean): List<Gap> {
         distances(radius, needed)
         val least = max(radius * CORNER, cell * LEAST_CELLS)
         val over = grid.over

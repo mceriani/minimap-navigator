@@ -12,7 +12,9 @@ import kotlin.math.min
  * stradine come le altre, e accanto alla strada vera confondono. Una lo è nel tratto in cui corre dritta di fianco a una strada, a pochi metri,
  * senza un nome suo, e da quella strada ci si entra. Il resto della stradina resta com'è: può essere una vera strada di paese.
  */
-class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: List<DrawnRoad>) {
+class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: List<DrawnRoad>,
+                                /** Le stradine per cui si è dovuto scegliere, ognuna con la sua scelta. */
+                                private val chosen: List<DrawnRoad> = emptyList()) {
     private class P(val x: Double, val y: Double)
     private class Seg(val a: P, val b: P, val of: Any?) {
         val length = hypot(b.x - a.x, b.y - a.y)
@@ -84,8 +86,14 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
         private const val LINK_M = 32.0
         private const val TOUCH_M = 2.0
         private const val STUMP_M = 7.0
+        /** Quanto può distare un punto dalla stessa stradina letta la volta prima. */
+        private const val SAME_M = 0.5
 
-        fun of(tiles: Set<RoadTile>, before: Lanes?): Lanes {
+        /**
+         * [seen]: se un punto si vedeva già nel disegno di [before]. Lì vale la scelta di prima: con i riquadri che arrivano strada facendo si
+         * sceglierebbe magari meglio, ma una stradina che cambia larghezza e colore sotto gli occhi è peggio.
+         */
+        fun of(tiles: Set<RoadTile>, before: Lanes?, seen: (LL) -> Boolean = { false }): Lanes {
             if (before != null && before.tiles == tiles) return before
             val whole = WholeRoads.of(tiles)
             val origin = whole.firstOrNull()?.points?.first() ?: return Lanes(tiles, whole)
@@ -94,8 +102,18 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             val names = Near()
             for (t in tiles) for (n in t.names) names.add(n.points.map(::xy))
             fun named(p: P) = names.at(p).any { it.distance(p) < TOUCH_M }
+            fun back(p: P) = LL(origin.lat + p.y / KY, origin.lon + p.x / kx)
+            val old = Near()
+            for (r in before?.chosen.orEmpty()) if (r.points.any(seen)) old.add(r.points.map(::xy), r.quiet)
+            /** La scelta di prima dove passa [p]: null se non si vedeva. */
+            fun was(p: P) = if (before != null && seen(back(p))) old.at(p).minByOrNull { it.distance(p) }?.takeIf { it.distance(p) < SAME_M }?.let { it.of as Boolean } else null
             // Una via chiusa agli altri ma con il suo nome è una via dove si abita, non un parcheggio: resta larga come le altre stradine.
-            val all = withoutStumps(whole, ::xy) { p -> LL(origin.lat + p.y / KY, origin.lon + p.x / kx) }.map { r -> if (r.closed && r.points.map(::xy).let { l -> l.zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) } }.any(::named)) r.along(r.points, false) else r }
+            val all = withoutStumps(whole, ::xy, ::back).map { r ->
+                if (!r.closed || r.size != RoadWidths.SERVICE) return@map r
+                val halves = r.points.map(::xy).zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) }
+                val votes = halves.mapNotNull(::was)
+                r.along(r.points, if (votes.isEmpty()) r.quiet && halves.none(::named) else votes.count { it } * 2 > votes.size)
+            }
             val streets = Near()
             for (r in all) if (r.size >= RoadWidths.STREET && !r.tunnel && !r.bridge) streets.add(r.points.map(::xy))
             fun unknown(r: DrawnRoad) = r.size == RoadWidths.SERVICE && !r.quiet && !r.closed && !r.tunnel && !r.bridge
@@ -135,7 +153,24 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
                     found.add(piece)
                 }
             }
-            return Lanes(tiles, all.filterNot(::unknown) + lanes.flatMap { l -> split(l) { p -> LL(origin.lat + p.y / KY, origin.lon + p.x / kx) } })
+            if (before != null) for (l in lanes) keep(l, ::was) { p -> crossing(l, p, streets, every) }
+            val chosen = lanes.flatMap { l -> split(l, ::back) }
+            return Lanes(tiles, all.filterNot(::unknown) + chosen, chosen + all.filter { it.closed })
+        }
+
+        /** Da un incrocio all'altro, la scelta di prima ([was], null dove non si vedeva) al posto di quella di adesso. */
+        private fun keep(l: Lane, was: (P) -> Boolean?, crossing: (P) -> Boolean) {
+            val old = l.points.map(was)
+            if (l.points.indices.all { old[it] == null || old[it] == l.quiet[it] }) return
+            val stops = l.points.indices.filter { i -> i == 0 || i == l.points.size - 1 || crossing(l.points[i]) }
+            val pieces = stops.zipWithNext { a, b ->
+                // Gli estremi sono di tutti e due i tratti che si incontrano lì.
+                val inside = if (b - a > 1) a + 1 until b else a..b
+                val votes = inside.mapNotNull { old[it] }
+                (a..b) to if (votes.isEmpty()) inside.all { l.quiet[it] } else votes.count { it } * 2 > votes.size
+            }
+            l.quiet.fill(false)
+            for ((run, quiet) in pieces) if (quiet) l.quiet.fill(true, run.first, run.last + 1)
         }
 
         /** Le stradine senza i monconi di pochi metri che a volte, nei dati, avanzano oltre l'ultimo incrocio: disegnati sembrano gobbe. */

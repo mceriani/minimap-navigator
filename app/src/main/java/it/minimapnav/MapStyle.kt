@@ -321,7 +321,7 @@ object MapStyle {
         }
         // Ponti: ridisegnati sopra le altre strade, prima tutti i bordi (vedi RoadShapes.rails).
         if (bridges) put("sponde", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
-            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) }.toTypedArray())), obj("line-join" to "round"), ex("!", ex("has", "sopra")))
+            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadShapes.RAIL_WIDE }.toTypedArray())), obj("line-join" to "round"), ex("!", ex("has", "sopra")))
         if (bridges) for (g in groups) {
             val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
             put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")

@@ -86,7 +86,7 @@ class RoadPicture private constructor(private val from: View,
          */
         fun of(view: View, tiles: Collection<RoadTile>, line: TripLine?, done: Double, endM: Double, minor: Boolean,
                parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, buildings: Boolean = false, before: RoadPicture? = null): RoadPicture {
-            val lanes = Lanes.of(tiles.toSet(), before?.lanes)
+            val lanes = Lanes.of(tiles.toSet(), before?.lanes) { p -> before?.from?.sees(p) == true }
             val roads = lanes.roads
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
             val start = line?.let { behind(it, done, view, before) } ?: 0.0

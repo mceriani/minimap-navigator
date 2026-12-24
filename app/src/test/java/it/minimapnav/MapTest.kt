@@ -232,7 +232,7 @@ class MapTest {
         val outside = half(RoadWidths.STREET).let { at(-it * Math.cos(PI / 8), it * Math.sin(PI / 8)) }
         assertTrue(bend.any { j -> j.points.any { meters(it, outside) < 0.8 } })
         // Anche se continua, un poco storta, in una stradina: il pezzo che si stringe comincia già dentro questa.
-        val narrower = shapes(listOf(street(at(0.0, -100.0), at(0.0, 0.0)), street(at(0.0, 0.0), at(2.5, 6.0), at(60.0, 20.0), size = RoadWidths.SERVICE)), z).joints
+        val narrower = shapes(listOf(street(at(0.0, -100.0), at(0.0, 0.0)), street(at(0.0, 0.0), at(1.5, 6.0), at(60.0, 20.0), size = RoadWidths.SERVICE)), z).joints
         assertTrue(narrower.any { j -> j.points.minOf(::north) < -1.0 && j.points.maxOf(::north) > 1.0 })
     }
 

@@ -1338,6 +1338,25 @@ class MapTest {
         assertTrue(north(houses(listOf(near), listOf(road), line = trip).houses.shapes[0]).min() > north(moved).min() + 1)
     }
 
+    /** Due case tra due strade: allargate le strade, finirebbero una contro l'altra. Restano due, e non diventano un blocco solo. */
+    @Test
+    fun housesPushedTowardEachOtherStayApart() {
+        val roads = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-100.0, 40.0), at(100.0, 40.0)))
+        fun north(b: Building) = b.rings[0].map { (it.lat - at(0.0, 0.0).lat) * 111_320 }
+        val south = house(-5.0, 3.5, deep = 12.0)
+        val other = house(-5.0, 24.5, deep = 12.0)
+        for (z in listOf(16.0, 16.5, 17.0)) for (pair in listOf(listOf(south, other), listOf(other, south))) {
+            val shapes = houses(pair, roads, zoom = z).houses.shapes
+            val (a, b) = shapes.sortedBy { north(it).min() }
+            assertTrue("zoom $z: ${north(a)} ${north(b)}", north(b).min() - north(a).max() > 1.0)
+            assertTrue("strette, ma ancora case", shapes.all { north(it).max() - north(it).min() > 6 })
+            assertTrue("larghe come prima", shapes.all { s -> s.rings[0].let { r -> r.maxOf { it.lon } - r.minOf { it.lon } } * 111_320 * cos(Math.toRadians(45.5)) > 9.9 })
+        }
+        // Se erano già attaccate restano attaccate: sono una fila di case.
+        val row = houses(listOf(house(-5.0, 3.5), house(5.0, 3.5)), roads).houses.shapes
+        assertEquals(row[0].rings[0].maxOf { it.lon }, row[1].rings[0].minOf { it.lon }, 1e-6)
+    }
+
     @Test
     fun housesDoNotJumpWhileTheMapZooms() {
         val roads = listOf(street(at(-100.0, 0.0), at(100.0, 0.0)), street(at(-100.0, 33.0), at(100.0, 33.0)))

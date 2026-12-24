@@ -10,6 +10,7 @@ import kotlin.math.sqrt
 /**
  * I palazzi attorno a [middle], fino a [reachM] metri, come si disegnano. Sulla mappa le strade sono più larghe del vero e taglierebbero le
  * case che hanno di fianco: qui ogni casa si scosta quanto basta, intera, e solo se tra due strade non ci sta si rimpicciolisce un po'.
+ * Due file di case spinte l'una verso l'altra devono restare case, non un blocco: quelle che si toccherebbero diventano più strette.
  * Dove mettere una casa si decide una volta sola, per tutti gli ingrandimenti: scelto da capo a ogni passo dello zoom, da un passo all'altro
  * salterebbe dall'altra parte. Avvicinandosi le strade si stringono, e la casa torna piano verso il suo posto.
  * In centro sono migliaia: finché bastano resta lo stesso oggetto, così chi disegna sa che non li deve rimandare alla mappa.
@@ -30,12 +31,58 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
     /** Un pezzo di strada, con metà della larghezza che occupa disegnato, bordo compreso: a [FAR_ZOOM] e a [NEAR_ZOOM]. */
     private class Wall(val a: P, val b: P, val half: Double, val near: Double)
 
-    /** Dove va una casa a [FAR_ZOOM]: di quanto si sposta e quanto resta grande. A [NEAR_ZOOM] ne basta la parte [least]. */
-    private class Fit(val center: P, val move: P, val scale: Double, val least: Double)
+    /**
+     * Dove va una casa a [FAR_ZOOM]: di quanto si sposta e quanto resta grande, e nella direzione [axis] quanto resta larga, in parte
+     * [narrow]. A [NEAR_ZOOM] ne basta la parte [least].
+     */
+    private class Fit(val center: P, val move: P, val scale: Double, val least: Double, val axis: P = P(1.0, 0.0), val narrow: Double = 1.0) {
+        /** Dove finisce il punto [p], se della correzione se ne applica solo [part]. */
+        fun put(p: P, part: Double): P {
+            val x = p.x - center.x
+            val y = p.y - center.y
+            val k = 1 + (scale - 1) * part
+            val less = (x * axis.x + y * axis.y) * (narrow - 1) * part
+            return P(center.x + (x + axis.x * less) * k + move.x * part, center.y + (y + axis.y * less) * k + move.y * part)
+        }
+    }
+
+    /** Il contorno di una casa e il rettangolo che la contiene. */
+    private class Outline(val ring: List<P>) {
+        val x0 = ring.minOf { it.x }
+        val x1 = ring.maxOf { it.x }
+        val y0 = ring.minOf { it.y }
+        val y1 = ring.maxOf { it.y }
+        val dense by lazy(LazyThreadSafetyMode.NONE) { dense(ring) }
+
+        /** Lo stesso contorno dove lo mette [f]. */
+        fun at(f: Fit?) = if (f == null) this else Outline(ring.map { f.put(it, 1.0) })
+        fun moved(x: Double, y: Double) = Outline(ring.map { P(it.x + x, it.y + y) })
+        fun near(o: Outline, m: Double) = x0 - m < o.x1 && o.x0 - m < x1 && y0 - m < o.y1 && o.y0 - m < y1
+    }
+
+    /** Una casa accanto, [there] dove la lasciano le strade; [closer] di quanto le due si sono avvicinate, e quanti metri devono restare. */
+    private class Beside(val there: Outline, val closer: P, val wanted: Double)
 
     /** Le strade e le case di questi riquadri, e dove si è deciso di mettere ognuna. */
     private class Ground(val tiles: Set<RoadTile>, val line: TripLine?, val minor: Boolean, val walls: Walls, val houses: List<Building>, val cut: Set<Building>) {
+        /** Il posto scelto guardando solo le strade, e quello che tiene conto anche delle case accanto. */
+        val alone = HashMap<Building, Fit?>()
         val fits = HashMap<Building, Fit?>()
+        val outlines = HashMap<Building, Outline>()
+        private val cells = HashMap<Long, ArrayList<Building>>()
+
+        /** Le case che potrebbero trovarsi contro [o], dovunque si spostino tutte e due. */
+        fun around(o: Outline, outline: (Building) -> Outline): Set<Building> {
+            if (cells.isEmpty()) for (b in houses) each(outline(b), 0.0) { cells.getOrPut(it) { ArrayList(4) }.add(b) }
+            val out = LinkedHashSet<Building>()
+            each(o, 2 * MOVE_MAX_M + APART_M) { cells[it]?.let(out::addAll) }
+            return out
+        }
+
+        private fun each(o: Outline, more: Double, run: (Long) -> Unit) {
+            fun cell(v: Double) = floor(v / CELL_M).toInt()
+            for (i in cell(o.x0 - more)..cell(o.x1 + more)) for (j in cell(o.y0 - more)..cell(o.y1 + more)) run(i * 1_000_003L + j)
+        }
     }
 
     /** Le strade divise in zone, per trovare subito quelle vicine a un punto. */
@@ -77,6 +124,14 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
         /** Più piccola di così sembrerebbe un'altra casa: piuttosto la strada ne copre un filo. */
         private const val SMALLEST = 0.85
         private const val TRIES = 12
+        /** Tra due case staccate restano almeno questi metri, o quelli veri se sono meno. Sotto [TOUCHING_M] erano già attaccate. */
+        private const val APART_M = 2.5
+        private const val TOUCHING_M = 0.5
+        /** Per restare staccata una casa si può stringere fin qui, ma da una parte sola: resta una casa, mentre un blocco si nota. */
+        private const val NARROWEST = 0.5
+        private const val STEPS = 10
+        /** Se stringerla non basta, perché è tra altre case da due parti, fin qui anche più piccola. */
+        private const val SMALLEST_BESIDE = 0.7
         /** Quanto può restare sotto il bordo della strada senza che si noti. */
         private const val SPILL_M = 0.4
         /** Una strada che entra davvero nella casa di più di così ci passa sotto o ci finisce dentro: non la sposta. */
@@ -94,11 +149,10 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
             val ground = known ?: ground(tiles, roads, line, minor, middle.lat, ::xy)
             val close = ((view.drawnAt - FAR_ZOOM) / (NEAR_ZOOM - FAR_ZOOM)).coerceIn(0.0, 1.0)
             val shapes = ground.houses.filter { near(it.rings[0][0], 80.0) }.map { b ->
-                val fit = (if (b in ground.cut) null else ground.fits.getOrPut(b) { fit(b.rings[0].map(::xy), ground.walls) }) ?: return@map b
+                val fit = (if (b in ground.cut) null else ground.fits.getOrPut(b) { fit(b, ground, ::xy) }) ?: return@map b
                 val part = 1 + (fit.least - 1) * close
-                val k = 1 + (fit.scale - 1) * part
                 Building(b.rings.map { r ->
-                    r.map { q -> xy(q).let { LL((fit.center.y + (it.y - fit.center.y) * k + fit.move.y * part) / KY, (fit.center.x + (it.x - fit.center.x) * k + fit.move.x * part) / kx) } }
+                    r.map { q -> fit.put(xy(q), part).let { LL(it.y / KY, it.x / kx) } }
                 }, b.heightM)
             }
             return Houses(middle, reachM, view.zoom, ground, shapes)
@@ -147,6 +201,112 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
             return out
         }
         private const val LINE_STEP_M = 8.0
+
+        /**
+         * Il posto della casa [b]: quello che le lasciano le strade, e se così finisce contro una casa da cui era staccata, un po' più stretta.
+         * Ognuna delle due si toglie per metà, guardando dove starebbe l'altra da sola: così non conta quale si guarda prima.
+         */
+        private fun fit(b: Building, ground: Ground, xy: (LL) -> P): Fit? {
+            fun outline(o: Building) = ground.outlines.getOrPut(o) { Outline(o.rings[0].map(xy)) }
+            fun alone(o: Building) = if (o in ground.cut) null else ground.alone.getOrPut(o) { fit(outline(o).ring, ground.walls) }
+            val own = outline(b)
+            val first = alone(b)
+            val put = own.at(first)
+            var least = first?.least ?: 0.0
+            val beside = ArrayList<Beside>()
+            // Si stringe nella direzione in cui le due case si sono avvicinate di più.
+            var toward = P(0.0, 0.0)
+            var most = 0.0
+            for (o in ground.around(own, ::outline)) {
+                val other = alone(o)
+                if (o === b || first == null && other == null) continue
+                val there = outline(o).at(other)
+                if (!put.near(there, APART_M)) continue
+                val closer = P((first?.move?.x ?: 0.0) - (other?.move?.x ?: 0.0), (first?.move?.y ?: 0.0) - (other?.move?.y ?: 0.0))
+                val gap = gap(put, there, closer)
+                if (gap >= APART_M) continue
+                val wanted = min(APART_M, gap(own, outline(o), P(0.0, 0.0)))
+                if (wanted < TOUCHING_M || gap > wanted - 0.2) continue
+                beside.add(Beside(there, closer, if (o in ground.cut) wanted else (gap + wanted) / 2))
+                least = max(least, other?.least ?: 0.0)
+                if (wanted - gap > most) {
+                    most = wanted - gap
+                    toward = closer
+                }
+            }
+            if (beside.isEmpty()) return first
+            val c = P((own.x0 + own.x1) / 2, (own.y0 + own.y1) / 2)
+            val points = own.dense
+            val walls = if (first == null) emptyList() else ground.walls.around(own.x0 - MOVE_MAX_M, own.y0 - MOVE_MAX_M, own.x1 + MOVE_MAX_M, own.y1 + MOVE_MAX_M).filter { !enters(it, own.ring) }
+            val axis = wall(own.ring, toward)
+            var best = first
+            var missing = Double.MAX_VALUE
+            fun attempt(scale: Double, narrow: Double) {
+                val shape = Fit(c, P(0.0, 0.0), scale, least, axis, narrow)
+                val f = Fit(c, push(points.map { shape.put(it, 1.0) }, walls).first, scale, least, axis, narrow)
+                val o = own.at(f)
+                val short = beside.sumOf { max(0.0, it.wanted - gap(o, it.there, it.closer)) }
+                if (short < missing - 0.1) { missing = short; best = f }
+            }
+            val scale = first?.scale ?: 1.0
+            for (step in 0..STEPS) if (missing > 0) attempt(scale, 1 - (1 - NARROWEST) * step / STEPS)
+            // Stretta tra case da due parti, in un angolo: allora più piccola anche per il lungo.
+            val narrow = best?.narrow ?: 1.0
+            var k = scale - 0.05
+            while (missing > 0 && k > SMALLEST_BESIDE - 0.01) { attempt(k, narrow); k -= 0.05 }
+            return best
+        }
+
+        /** La direzione dei muri di [ring] più vicina a [toward]: stringendola così una casa ad angoli retti resta ad angoli retti. */
+        private fun wall(ring: List<P>, toward: P): P {
+            val i = ring.indices.maxByOrNull { val a = ring[it]; val b = ring[(it + 1) % ring.size]; hypot(b.x - a.x, b.y - a.y) } ?: return P(1.0, 0.0)
+            val a = ring[i]
+            val b = ring[(i + 1) % ring.size]
+            val l = hypot(b.x - a.x, b.y - a.y)
+            if (l < 0.01) return P(1.0, 0.0)
+            val x = (b.x - a.x) / l
+            val y = (b.y - a.y) / l
+            return if (abs(x * toward.x + y * toward.y) > abs(x * toward.y - y * toward.x)) P(x, y) else P(-y, x)
+        }
+
+        /** Quanti metri ci sono tra due case, al massimo [APART_M]; se si coprono, sotto zero: di quanto [a] deve tornare indietro lungo [closer]. */
+        private fun gap(a: Outline, b: Outline, closer: P): Double {
+            val gap = apart(a, b)
+            val l = hypot(closer.x, closer.y)
+            if (gap > 0 || l < 0.1) return gap
+            var under = 0.0
+            var free = l + 0.5
+            repeat(5) {
+                val t = (under + free) / 2
+                if (apart(a.moved(-closer.x / l * t, -closer.y / l * t), b) > 0) free = t else under = t
+            }
+            return -free
+        }
+
+        /** Quanti metri ci sono tra due case, al massimo [APART_M]; zero se si coprono. */
+        private fun apart(a: Outline, b: Outline): Double {
+            if (!a.near(b, APART_M)) return APART_M
+            // Due case uguali una sopra l'altra hanno i muri negli stessi punti: si vede dal centro.
+            val middle = P((a.x0 + a.x1) / 2, (a.y0 + a.y1) / 2)
+            if (inside(middle, a.ring) && inside(middle, b.ring)) return 0.0
+            var least = APART_M
+            for ((one, o) in listOf(a to b, b to a)) {
+                // Contano solo i muri dalla parte dell'altra casa: in centro un isolato ne ha centinaia.
+                val sides = o.ring.indices.filter { i ->
+                    val p = o.ring[i]
+                    val q = o.ring[(i + 1) % o.ring.size]
+                    min(p.x, q.x) < one.x1 + APART_M && max(p.x, q.x) > one.x0 - APART_M && min(p.y, q.y) < one.y1 + APART_M && max(p.y, q.y) > one.y0 - APART_M
+                }
+                for (p in one.dense) {
+                    if (p.x < o.x0 - APART_M || p.x > o.x1 + APART_M || p.y < o.y0 - APART_M || p.y > o.y1 + APART_M) continue
+                    var d = Double.MAX_VALUE
+                    for (i in sides) d = min(d, away(p, o.ring[i], o.ring[(i + 1) % o.ring.size]))
+                    if (d > 0.05 && inside(p, o.ring)) return 0.0
+                    least = min(least, d)
+                }
+            }
+            return least
+        }
 
         /** Come va spostata la casa di contorno [ring] perché nessuna strada la tagli; null se sta bene dov'è. */
         private fun fit(ring: List<P>, all: Walls): Fit? {
@@ -203,13 +363,17 @@ class Houses private constructor(private val middle: LL, private val reachM: Dou
             return best to least
         }
 
-        private fun nearest(p: P, w: Wall): P {
-            val x = w.b.x - w.a.x
-            val y = w.b.y - w.a.y
+        private fun nearest(p: P, w: Wall): P = nearest(p, w.a, w.b)
+
+        private fun nearest(p: P, a: P, b: P): P {
+            val x = b.x - a.x
+            val y = b.y - a.y
             val l = x * x + y * y
-            val t = if (l == 0.0) 0.0 else (((p.x - w.a.x) * x + (p.y - w.a.y) * y) / l).coerceIn(0.0, 1.0)
-            return P(w.a.x + x * t, w.a.y + y * t)
+            val t = if (l == 0.0) 0.0 else (((p.x - a.x) * x + (p.y - a.y) * y) / l).coerceIn(0.0, 1.0)
+            return P(a.x + x * t, a.y + y * t)
         }
+
+        private fun away(p: P, a: P, b: P): Double = nearest(p, a, b).let { hypot(p.x - it.x, p.y - it.y) }
 
         private fun depth(p: P, w: Wall, half: Double): Double = nearest(p, w).let { half - hypot(p.x - it.x, p.y - it.y) }
 

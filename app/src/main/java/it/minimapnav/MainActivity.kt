@@ -650,7 +650,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 }
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) } +
-                made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } }),
+                made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } } +
+                made.shapes.seams.map { Feature.fromGeometry(line(it.points)).apply { addNumberProperty("largo", it.wide) } }),
             MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
                 (0..MapStyle.RIMS).map { i ->
                     Feature.fromGeometry(ring(b.outline(MapStyle.rimWide(i)))).apply {

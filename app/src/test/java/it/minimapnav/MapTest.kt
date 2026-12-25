@@ -853,6 +853,82 @@ class MapTest {
         assertTrue(DemoRoute.length(south[0]) > 18)
     }
 
+    /** Le strade come le disegna l'app, scostate dove due carreggiate si unirebbero: per ognuna i punti in metri. */
+    private fun apart(roads: List<DrawnRoad>, zoom: Double = 16.0) =
+        RoadLines.of(roads, at(0.0, 0.0), 300.0, zoom).roads.map { r -> r.points.map { p -> (p.lon - 9.1) * 111_320 * Math.cos(Math.toRadians(45.5)) to (p.lat - 45.5) * 111_320 } }
+
+    /** A che altezza passa una strada, a [x] metri dal centro. */
+    private fun List<Pair<Double, Double>>.y(x: Double) = zipWithNext().first { (a, b) -> x in minOf(a.first, b.first)..maxOf(a.first, b.first) && a.first != b.first }.let { (a, b) -> a.second + (b.second - a.second) * (x - a.first) / (b.first - a.first) }
+
+    /** Quanto è larga una carreggiata di una strada principale. */
+    private fun lane(zoom: Double = 16.0) = RoadWidths.of(RoadWidths.MAIN).at(zoom) * RoadWidths.half(zoom) * Geo.metersPerDp(zoom, 45.5)
+
+    private fun carriageway(vararg p: LL) = street(*p, size = RoadWidths.MAIN, half = true)
+
+    /** Uno spartitraffico corto resta se finisce a due incroci, dove la strada può cambiare larghezza. A metà di una via senza incroci sarebbe una pancia. */
+    @Test
+    fun aShortMedianStaysBetweenTwoCrossings() {
+        val wide = lane()
+        val y = wide / 2 - 1.5
+        // Più vicine di così le due linee dei dati sono una strada sola.
+        val side = listOf(at(-250.0, 2.4), at(-40.0, 2.4), at(-25.0, y), at(25.0, y), at(40.0, 2.4), at(250.0, 2.4))
+        val block = listOf(carriageway(*side.map { LL(91.0 - it.lat, it.lon) }.toTypedArray()), carriageway(*side.reversed().toTypedArray()))
+        fun space(l: List<DrawnRoad>) = apart(l).let { it[1].y(0.0) - it[0].y(0.0) } - wide
+        val crossings = listOf(-40.0, 40.0).flatMap { listOf(street(at(it, -150.0), at(it, -2.4)), street(at(it, 2.4), at(it, 150.0))) }
+        assertTrue("${space(block)}", space(block) < 0)
+        assertTrue("${space(block + crossings)}", space(block + crossings) > 1)
+    }
+
+    /** Se una carreggiata è ferma contro la strada che ha accanto, si scosta di più l'altra. */
+    @Test
+    fun theFreeCarriagewayMovesForTheBlockedOne() {
+        val wide = lane()
+        val y = wide / 2 - 4.0
+        val one = carriageway(at(-280.0, -y), at(280.0, -y))
+        val two = carriageway(at(280.0, y), at(-280.0, y))
+        val beside = carriageway(at(-280.0, -y - wide), at(280.0, -y - wide))
+        val alone = apart(listOf(one, two))
+        val stuck = apart(listOf(one, two, beside))
+        assertTrue("${stuck[1].y(0.0)} ${alone[1].y(0.0)}", stuck[1].y(0.0) > alone[1].y(0.0) + 0.5)
+        assertTrue("${stuck.map { it.y(0.0) }}", stuck[1].y(0.0) - stuck[0].y(0.0) > wide + 2)
+    }
+
+    /** Una strada si scosta di fianco, mai lungo se stessa: gli incroci e le curve resterebbero indietro. */
+    @Test
+    fun aCarriagewayNeverSlidesAlongItself() {
+        val y = lane() / 2 - 2.5
+        val one = (-140..140 step 7).map { at(it.toDouble(), -y + abs(it) * 0.1) }
+        val two = (-140..140 step 7).map { at(-it.toDouble(), y + abs(it) * 0.1) }
+        // Il punto dove la strada piega resta dov'era, e così i due capi.
+        for (r in apart(listOf(carriageway(*one.toTypedArray()), carriageway(*two.toTypedArray())))) {
+            assertEquals(0.0, r.minByOrNull { it.second }!!.first, 1.0)
+            assertEquals(-140.0, r.minOf { it.first }, 1.0)
+            assertEquals(140.0, r.maxOf { it.first }, 1.0)
+        }
+    }
+
+    /** Tra due ponti divisi la riga in mezzo è larga quanto lo spazio che c'è, e resta anche sopra una strada che corre come loro. */
+    @Test
+    fun theLineBetweenTwoBridgesIsAsWideAsTheSpace() {
+        val z = 16.0
+        val y = (lane(z) + 1.5) / 2
+        val middle = listOf(listOf(at(-90.0, 0.0), at(90.0, 0.0)))
+        fun made(vararg more: DrawnRoad) = RoadShapes(45.5).build(listOf(bridge(at(-90.0, -y), at(90.0, -y)), bridge(at(90.0, y), at(-90.0, y))) + more, emptyList(), at(0.0, 0.0), z, 250.0, 250.0, emptyList(), emptyList(), between = middle)
+        for (under in listOf(street(at(-150.0, 0.0), at(150.0, 0.0), size = RoadWidths.MAIN), street(at(0.0, -100.0), at(0.0, 100.0)))) {
+            val seams = made(under).seams
+            assertTrue("$seams", seams.isNotEmpty())
+            for (s in seams) {
+                assertEquals(1.5, s.wide * Geo.metersPerDp(z, 45.5), 0.2)
+                for (p in s.points) assertEquals(45.5, p.lat, 0.2 / 111_320)
+            }
+        }
+        // Senza niente sotto non c'è bordo, neanche dove a terra continua l'altra carreggiata.
+        val ground = made(carriageway(at(180.0, y), at(90.0, y)), carriageway(at(-90.0, y), at(-180.0, y)))
+        assertEquals(0, ground.seams.size + ground.rails.size)
+        val half = RoadShapes(45.5).build(listOf(bridge(at(-90.0, -y), at(90.0, -y)), carriageway(at(180.0, y), at(-180.0, y))), emptyList(), at(0.0, 0.0), z, 250.0, 250.0, emptyList(), emptyList(), between = middle)
+        assertEquals(0, half.seams.size + half.rails.size)
+    }
+
     /** Nei dati ci sono strade lunghe pochi centimetri: sparirebbero in un punto solo, e accanto a un ponte il disegno si interrompeva. */
     @Test
     fun aRoadOfAFewCentimetersIsNotDrawn() {

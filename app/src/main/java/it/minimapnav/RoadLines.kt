@@ -152,6 +152,15 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val BESIDE_M = 8.0
         private const val PEEK_M = 0.5
         private const val HOPS = 3
+        /** Entro quanti passi oltre il capo di uno spartitraffico si guarda se c'è un incrocio. */
+        private const val AHEAD = 10
+        /** Coseno sotto cui una strada incrocia l'altra, e non le corre accanto. */
+        private const val CROSSED = 0.7
+        /** Quanto spazio deve mancare perché una carreggiata si scosti anche per l'altra. */
+        private const val MISSING_M = 0.3
+        /** Di quanto può cambiare per ogni metro di strada il limite dello spostamento, e fin dove si guarda, in passi. */
+        private const val EASE = 0.08
+        private const val EASE_STEPS = 12
         private const val SAME_WAY = 0.8
         private const val SQUEEZED_M = 1.5
         /** Quanti metri di strada servono per ogni metro di cui una carreggiata si scosta. */
@@ -459,7 +468,11 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         /** Scosta le carreggiate che corrono affiancate, finché tra una e l'altra non c'è [gap]. Restituisce le mezzerie tra quelle divise. */
         private fun divide(paths: List<Path>, trip: Double, all: Collection<Node>, gap: Double, island: Double, alleys: Collection<Path>, seen: Double): Pair<List<List<P>>, List<List<P>>> {
             class Seg(val path: Path, val order: Int, val i: Int, val a: Node, val b: Node) { val half = path.half(i, trip) }
-            class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int, val doubt: Boolean = false)
+            class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int, val doubt: Boolean = false) {
+                /** Di fianco, verso l'altra strada. */
+                val nx: Double; val ny: Double
+                init { val u = path.along(i); val k = if (side == 0) 1 else -1; nx = -u.y * k; ny = u.x * k }
+            }
             val cells = HashMap<Long, ArrayList<Seg>>()
             val reach = paths.maxOfOrNull { p -> p.nodes.indices.maxOf { p.half(it, trip) } }?.let { it * 2 + gap + WIDE_M } ?: return Pair(emptyList(), emptyList())
             // Il pezzetto di strada che passa da una carreggiata a quella opposta non è una terza carreggiata: le attraversa e basta.
@@ -523,6 +536,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
                         if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum), 1.0, false, i, side) }
                         if (!both) continue
+                        // A piani diversi non sono le due carreggiate di una strada: basta lo spazio che c'era.
+                        if (s.path.level != p.level && !continues(p, n, s.path)) continue
                         // Due sensi opposti sono sempre due carreggiate. Nello stesso verso può essere un ramo che si stacca: finché è quasi tutto dentro
                         // l'altra strada sono ancora una cosa sola.
                         val much = if (c < 0) (if (d > TWO_M || sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else smooth((d / sum - 0.75) / 0.15)
@@ -560,8 +575,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             for (q in pairs) if (q.facing && q.much > 0) q.n.most = max(q.n.most, (q.need - (if (q.doubt) DOUBT_M else TWO_M)) / 2)
             repeat(2) { for (q in all2) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most)) }
             fun other(q: Pair2): P { val s = q.seg; return P(s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t, s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t) }
-            fun solve() {
-                for (n in moving) { n.dx = 0.0; n.dy = 0.0; n.held = false }
+            /** [on]: va avanti da dove era arrivato. */
+            fun solve(on: Boolean = false) {
+                for (n in moving) { if (!on) { n.dx = 0.0; n.dy = 0.0 }; n.held = false }
                 for (q in pairs) if (q.much > 0.5) q.n.held = true
                 for (l in islands) { l.more.fill(0.0); for ((n, need) in l.around) if (dist(P(n.x, n.y), l.center) < need) n.held = true }
                 repeat(ROUNDS) {
@@ -570,12 +586,13 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         val s = q.seg
                         val ox = s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t - q.n.x - q.n.dx
                         val oy = s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t - q.n.y - q.n.dy
-                        val d = sqrt(ox * ox + oy * oy).coerceAtLeast(0.1)
+                        // Si scosta solo di fianco: spinta anche un poco in avanti o indietro, la strada scivolerebbe lungo se stessa, sempre di più a ogni giro.
+                        val d = (ox * q.nx + oy * q.ny).coerceAtLeast(0.1)
                         val miss = (q.need - d) * q.much
                         if (miss <= 0) continue
                         // Ognuna delle due fa metà della strada.
                         if (miss > PUSHED_M) q.n.pushed = true
-                        if (q.n !in still) { q.n.dx -= ox / d * miss / 2; q.n.dy -= oy / d * miss / 2 }
+                        if (q.n !in still) { q.n.dx -= q.nx * miss / 2; q.n.dy -= q.ny * miss / 2 }
                     }
                     // Chi si attacca tira indietro: quello che manca ancora si chiede in più al giro dopo.
                     for (l in islands) for ((k, side) in l.around.withIndex()) {
@@ -596,7 +613,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             var k = 0.0; var x = 0.0; var y = 0.0
                             for (m in n.near) if (!held || m.held) { x += m.dx; y += m.dy; k++ }
                             k = 1 / k
-                            val fade = if (n.held) 1.0 else BACK
+                            val fade = if (n.held || n.pushed) 1.0 else BACK
                             n.sx = (n.dx + x * k) / 2 * fade; n.sy = (n.dy + y * k) / 2 * fade
                         }
                         for (n in moving) if (n.near.isNotEmpty()) { n.dx = n.sx; n.dy = n.sy }
@@ -622,6 +639,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             }
             // Dove le due carreggiate sono così vicine che nemmeno scostandosi ci starebbero, restano com'erano: scostate a metà sarebbero una strada più
             // larga senza niente in mezzo. E uno spartitraffico lungo pochi passi non è vero.
+            /** Quanto spazio manca ancora. */
+            fun gapof(q: Pair2) = q.need - dist(P(q.n.x + q.n.dx, q.n.y + q.n.dy), other(q))
             fun together(start: Boolean): Boolean {
                 var some = false
                 for (l in pairs.groupBy { it.path to it.side }.values) {
@@ -700,14 +719,44 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     val shift = chain.sumOf { n -> open.getValue(n).maxOf { q -> val e = q.seg; q.need - sqrt((e.a.x + (e.b.x - e.a.x) * q.t - n.x).let { it * it } + (e.a.y + (e.b.y - e.a.y) * q.t - n.y).let { it * it }) } } / chain.size / 2
                     // Dove una delle due è a pezzi vale la lunghezza dell'altra.
                     val long = chain.partition { n -> open.getValue(n)[0].let { it.path.along(it.i) }.let { u -> open.getValue(first)[0].let { it.path.along(it.i) }.let { it.x * u.x + it.y * u.y > 0 } } }.let { (one, two) -> max(one.size, two.size) }
-                    if (long < SHORT_OPEN || long * STEP_M < shift * BELLY) for (n in chain) for (q in open.getValue(n)) { q.much = 0.0; some = true }
+                    // A un incrocio la strada può cambiare larghezza di colpo: la pancia si vede solo dalla parte dove continua senza incrociare niente.
+                    val u = open.getValue(first)[0].let { it.path.along(it.i) }
+                    fun along(n: Node) = n.x * u.x + n.y * u.y
+                    fun crossed(end: Node, sense: Int): Boolean {
+                        var n = end
+                        for (hop in 0..AHEAD) {
+                            if (on[n].orEmpty().any { (p, i) -> p !in links && abs(p.along(i).let { it.x * u.x + it.y * u.y }) < CROSSED }) return true
+                            n = n.near.filter { (along(it) - along(n)) * sense > SAME_WAY * dist(P(it.x, it.y), P(n.x, n.y)) }.maxByOrNull { (along(it) - along(n)) * sense } ?: return false
+                        }
+                        return false
+                    }
+                    val (one, two) = chain.partition { n -> open.getValue(n)[0].let { it.path.along(it.i) }.let { it.x * u.x + it.y * u.y > 0 } }
+                    val sides = listOf(one, two).filter { it.isNotEmpty() }
+                    val loose = (if (sides.any { l -> crossed(l.minByOrNull(::along)!!, -1) }) 0 else 1) + (if (sides.any { l -> crossed(l.maxByOrNull(::along)!!, 1) }) 0 else 1)
+                    if (long < SHORT_OPEN || long * STEP_M < shift * BELLY * loose / 2) for (n in chain) for (q in open.getValue(n)) { q.much = 0.0; some = true }
                 }
                 return some
             }
             if (pairs.isNotEmpty() || islands.isNotEmpty()) {
                 solve()
                 if (squeezing()) solve()
-                for (k in 0 until TRIES) if (together(k == 0)) { solve(); if (squeezing()) solve() } else break
+                // Se una delle due è ferma contro la strada che ha dall'altra parte, quello che manca lo fa l'altra, finché sotto al suo disegno c'è ancora la
+                // sua linea vera.
+                fun moved(n: Node) = sqrt(n.dx * n.dx + n.dy * n.dy)
+                val alone = pairs.filter { q ->
+                    q.facing && q.much > 0 && q.n.most < q.path.half(q.i, trip) && gapof(q) > MISSING_M && moved(q.n) > q.n.most - 0.2 && min(q.seg.a.most - moved(q.seg.a), q.seg.b.most - moved(q.seg.b)) > 0.5
+                }
+                // Una fila di strade che si spingono l'una con l'altra ci mette più giri a fermarsi.
+                fun settle() { solve(); if (alone.isNotEmpty()) solve(true) }
+                if (alone.isNotEmpty()) {
+                    for (q in alone) q.n.most = min(q.path.half(q.i, trip), q.n.most + gapof(q))
+                    repeat(2) { for (q in apart) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most)) }
+                    // Il limite cambia piano lungo la strada: dove facesse uno scalino lo farebbe anche il bordo.
+                    repeat(EASE_STEPS) { for (n in moving) for (m in n.near) n.most = max(n.most, m.most - EASE * dist(P(n.x, n.y), P(m.x, m.y))) }
+                    solve(true)
+                    if (squeezing()) settle()
+                }
+                for (k in 0 until TRIES) if (together(k == 0)) { settle(); if (squeezing()) settle() } else break
             }
             // Dove si incrociano due strade a carreggiate divise, il quadrato tra le quattro carreggiate è tutto asfalto: lì niente spartitraffico e niente isola.
             // Se invece una passa sopra l'altra non è un incrocio.

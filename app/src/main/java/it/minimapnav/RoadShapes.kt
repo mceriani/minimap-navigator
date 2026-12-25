@@ -51,6 +51,8 @@ class RoadShapes(lat: Double) {
                  val bridges: List<DrawnRoad>,
                  /** Il bordo dei ponti che passano sopra alla strada del viaggio: solo la metà di fuori, perché sta sopra a tutto. */
                  val railsOver: List<List<LL>>,
+                 /** Lo spazio tra due carreggiate divise dove il bordo di un ponte non ci sta: una riga grossa quanto lui, "wide" in punti dello schermo. */
+                 val seams: List<Shape>,
                  /** Che spazi si sono riempiti, per il prossimo disegno. */
                  val slits: Slits)
 
@@ -167,8 +169,9 @@ class RoadShapes(lat: Double) {
         val rims = borders.flatMap { rims(it, mouths, joints + opening + gaps, left + ours, zoom, mpd) }
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
-        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, middles), passages, rims, mouths,
-            passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } } + far, bridges(left, open, zoom, mpd), railsOver, slits)
+        val seams = ArrayList<Shape>()
+        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims, mouths,
+            passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } } + far, bridges(left, open, zoom, mpd), railsOver, seams, slits)
     }
 
     /**
@@ -790,7 +793,7 @@ class RoadShapes(lat: Double) {
      * Negli svincoli fitti, tra una strada e l'altra, ne avanzano pezzetti che non dicono più niente: si scartano. Un ponticello corto ma
      * libero su tutto il lato tiene il suo bordo.
      */
-    private fun rails(left: List<Line>, lines: List<Line>, ours: List<Line>, joints: List<Shape>, gaps: List<Shape>, passing: List<Shape>, zoom: Double, mpd: Double, overTrip: MutableList<List<LL>>, between: List<List<P>>): List<List<LL>> {
+    private fun rails(left: List<Line>, lines: List<Line>, ours: List<Line>, joints: List<Shape>, gaps: List<Shape>, passing: List<Shape>, zoom: Double, mpd: Double, overTrip: MutableList<List<LL>>, seams: MutableList<Shape>, between: List<List<P>>): List<List<LL>> {
         val out = ArrayList<List<LL>>()
         val scraps = ArrayList<List<LL>>()
         /** Le righe in mezzo a due ponti quasi attaccati. */
@@ -825,6 +828,9 @@ class RoadShapes(lat: Double) {
             for (side in intArrayOf(1, -1)) {
                 var rail = ArrayList<LL>()
                 var thread = ArrayList<LL>()
+                var seam = ArrayList<LL>()
+                var seamWide = 0.0
+                fun endSeam() { if (seam.size > 1) seams.add(Shape(seam, l.size, seamWide)); seam = ArrayList() }
                 var high = ArrayList<LL>()
                 var plain = true
                 /** Se prima del pezzo il fianco del ponte era coperto da un'altra strada, e se il pezzo passa sopra il viaggio. */
@@ -853,7 +859,10 @@ class RoadShapes(lat: Double) {
                     // Tra due carreggiate divise ognuna ha il suo ponte: il bordo resta anche se lo spazio è poco, e continua la riga che le divide.
                     val rim = beside(l.half)
                     val amid = middles.minOfOrNull { m -> (1 until m.size).minOf { k -> if (alike(toward(m[k - 1], m[k]), d)) away(rim, m[k - 1], m[k]) else Double.MAX_VALUE } } ?: Double.MAX_VALUE
-                    val split = amid < edge * 2.6
+                    // Lo spartitraffico è di chi gli sta accanto: non della rampa che entra, con il fianco già dentro una delle due carreggiate.
+                    val split = amid < edge * 2.6 && others.none { (o, _) ->
+                        o.bridge && o.layer >= l.layer && (1 until o.points.size).any { k -> away(rim, o.points[k - 1], o.points[k]) < o.half - edge && alike(toward(o.points[k - 1], o.points[k]), d) }
+                    }
                     fun trip(room: Double) = (if (room > 0) further else above.map { it.half to it.points }).any { (half, o) -> (1 until o.size).any { k -> away(p, o[k - 1], o[k]) < half + room && !alike(toward(o[k - 1], o[k]), d) } }
                     // Tra due ponti affiancati, quando in mezzo c'è posto per poco più di un bordo, sarebbe un trattino isolato.
                     fun twin(shortest: Double, only: List<Line>? = null, which: (Boolean, P) -> Boolean) = near.any { inside(p, it) } || others.any { (o, joined) ->
@@ -862,11 +871,12 @@ class RoadShapes(lat: Double) {
                             away(p, a, b) < o.half + edge * 0.8 && dist(a, b) >= shortest && which(joined, toward(a, b))
                         }
                     }
-                    /** Le strade che qui passano sotto: un poco prima e un poco dopo, perché il loro bordo non resti interrotto. */
+                    /** Le strade che qui passano sotto: un poco prima e un poco dopo, perché il loro bordo non resti interrotto.
+                     *  Tra due ponti anche una che corre come loro, se passa proprio sotto lo spazio in mezzo e non lì accanto. */
                     fun crossed(room: Double) = others.filter { (o, joined) ->
                         !joined && (!o.bridge || o.layer < l.layer) && (1 until o.points.size).any { k ->
                             val a = o.points[k - 1]; val b = o.points[k]
-                            away(p, a, b) < o.half + room && !alike(toward(a, b), d)
+                            away(p, a, b).let { it < o.half + room && (!alike(toward(a, b), d) || split && it < o.half - edge) }
                         }
                     }
                     /** Accanto a pochi metri corre un altro ponte, e sotto c'è una strada dello stesso colore: in mezzo si vedrebbero solo due trattini. */
@@ -891,12 +901,23 @@ class RoadShapes(lat: Double) {
                     if (open && !under && roads.any { (o, _) -> o.size != l.size }) plain = false
                     if (under) high.add(toLL(beside(l.half + edge / 2))) else { if (high.size > 1) highs.add(high to rail); high = ArrayList() }
                     // Tra i bordi di due ponti così vicini della strada di sotto resterebbe un filo: si copre anche quello.
-                    if (open && split && amid - edge * (RAIL_ASIDE + 0.5) < THREAD_DP * mpd) thread.add(toLL(beside(l.half + amid)))
+                    // Se il bordo è più grosso dello spazio tra le due carreggiate, starebbe un poco sopra all'altra: una riga che a ogni ponte si fa più
+                    // spessa. Lì si riempie solo lo spazio.
+                    val tight = split && amid < edge * RAIL_WIDE
+                    fun seam(m: Double) {
+                        val wide = amid * 2 / mpd
+                        if (seam.isNotEmpty() && abs(wide - seamWide) > SEAM_DP) { seam.add(toLL(beside(m))); endSeam() }
+                        if (seam.isEmpty()) seamWide = wide
+                        seam.add(toLL(beside(m)))
+                    }
+                    if (!open || !tight) endSeam()
+                    if (open && split && !tight && amid - edge * (RAIL_ASIDE + 0.5) < THREAD_DP * mpd) thread.add(toLL(beside(l.half + amid)))
                     else { if (thread.size > 1) threads.add(thread); thread = ArrayList() }
-                    if (!open) close(covered) else { rail.add(toLL(beside(l.half + edge * RAIL_ASIDE))); if (under) ridden = true; if (split) divides = true; crossing = max(crossing, roads.maxOfOrNull { it.first.half * 2 } ?: 0.0) }
+                    if (!open) close(covered) else { if (tight) seam(l.half + amid) else rail.add(toLL(beside(l.half + edge * RAIL_ASIDE))); if (under) ridden = true; if (split) divides = true; crossing = max(crossing, roads.maxOfOrNull { it.first.half * 2 } ?: 0.0) }
                 }
                 if (high.size > 1) highs.add(high to rail)
                 if (thread.size > 1) threads.add(thread)
+                endSeam()
                 close(false)
             }
         }
@@ -1929,6 +1950,8 @@ class RoadShapes(lat: Double) {
         /** Il bordo dei ponti sta dove sta quello di tutte le strade, che è appena sotto: entra nella strada solo di un filo, se no sembra più grosso. */
         private const val RAIL_ASIDE = 0.4
         private const val THREAD_DP = 1.1
+        /** Di quanto può cambiare lo spazio, in punti dello schermo, prima che la riga cambi grossezza. */
+        private const val SEAM_DP = 0.3
         /** La sua larghezza, rispetto a quella che ogni strada ha in più da tutte e due le parti. */
         const val RAIL_WIDE = 0.6
         /** Quanto può starle di fianco, nelle curve, la linea del percorso alla strada su cui si viaggia. */

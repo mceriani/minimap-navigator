@@ -81,6 +81,8 @@ def folders(top):
 
 
 def main(save=None):
+    # Qui le zone sono tutte piccole, e devono restare divise.
+    pacchi.SMALL_ZONE = 0
     top = tempfile.mkdtemp()
     folders(top)
     border = os.path.join(top, "confine.poly")

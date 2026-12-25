@@ -5,7 +5,8 @@ plugins {
 
 android {
     namespace = "it.minimapnav"
-    compileSdk = 35
+    // Lo chiede la libreria di Valhalla. Come si comporta l'app lo decide targetSdk, che resta quello di prima.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "it.minimapnav"

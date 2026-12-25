@@ -1,0 +1,65 @@
+name: Mappa della notte
+
+# Ogni notte prepara la mappa d'Italia per il telefono e pubblica nella release "mappa" quello che è cambiato. Il lavoro vero è in
+# scripts/mappa/prepara.sh, che gira su qualunque computer con Linux: se un giorno non si potesse più fare qui, basta spostarlo e cambiare
+# l'indirizzo nell'app (MAP in app/build.gradle.kts).
+#
+# GitHub fa partire gli orari solo dal ramo main: finché questo file non è lì, non succede niente.
+on:
+  schedule:
+    # I cambi del giorno escono alle 00:18 UTC. Non all'ora esatta, quando GitHub ha la coda più lunga.
+    - cron: "37 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mappa-notte
+
+jobs:
+  mappa:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      # Per pubblicare i file nella release, e per tenere acceso questo orario: vedi l'ultimo passo.
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Spazio e strumenti
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
+          df -h /
+      - name: Prepara la mappa
+        run: |
+          PRIMA=
+          if gh release view mappa --json assets -q '.assets[].name' 2> /dev/null | grep -qx indice-1.json; then
+            PRIMA=https://github.com/$GH_REPO/releases/download/mappa
+          fi
+          # Il token serve solo per pubblicare: qui girano programmi di altri.
+          env -u GH_TOKEN scripts/mappa/prepara.sh lavoro uscita $PRIMA
+      - name: Pubblica
+        run: |
+          [ -f uscita/indice-1.json ] || { echo "niente di nuovo"; exit 0; }
+          gh release view mappa > /dev/null 2>&1 || gh release create mappa --prerelease --title "Mappa per il telefono" \
+            --notes "Strade e mappa d'Italia per l'app, aggiornate ogni notte. Dati © OpenStreetMap contributors, licenza ODbL 1.0 (https://www.openstreetmap.org/copyright). Schema © OpenMapTiles."
+          cd uscita
+          # L'elenco per ultimo: chi lo legge deve trovare già tutto il resto. I file vecchi si tolgono solo dopo.
+          ls | grep -vx -e indice-1.json -e da-togliere.txt | xargs -n 20 gh release upload mappa --clobber
+          gh release upload mappa indice-1.json --clobber
+          while read -r f; do gh release delete-asset mappa "$f" --yes || true; done < da-togliere.txt
+      - name: Resta acceso
+        # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni volta azzera il conto.
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/mappa-notte.yml/enable"

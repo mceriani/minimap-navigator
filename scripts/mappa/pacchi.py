@@ -48,6 +48,8 @@ FORMAT = 1
 # Le strade grandi, i riquadri fino a questo zoom e i semafori servono ovunque: stanno in una zona sola, da scaricare per prima.
 COMMON_ZOOM = 10
 ZONE = 0.5
+# Sotto questo peso una zona non merita un file suo.
+SMALL_ZONE = 100_000
 KEEP_DAYS = 90
 KEEP_BASES = 2
 
@@ -316,11 +318,22 @@ def base(folder, out, version, poly):
     os.makedirs(out, exist_ok=True)
     total = 0
     with workers() as pool:
-        for zone, jobs in sorted(zones.items(), key=lambda z: z[0] or (-999, 0)):
-            name = f"base-{version}-" + ("comune" if zone is None else f"{zone[0]}_{zone[1]}") + ".bin"
-            write(os.path.join(out, name), pool.map(whole_job, jobs, chunksize=4))
-            total += os.path.getsize(os.path.join(out, name))
-    print(f"base {version}: {len(zones)} zone, {total / 1e6:.0f} MB")
+        common = zones.pop(None, [])
+        count = 1
+        for zone, jobs in sorted(zones.items()):
+            path = os.path.join(out, f"base-{version}-{zone[0]}_{zone[1]}.bin")
+            write(path, pool.map(whole_job, jobs, chunksize=4))
+            # Le rotte dei traghetti lasciano tante zone di mare quasi vuote: vanno con la parte comune, un file solo invece di cento.
+            if os.path.getsize(path) < SMALL_ZONE:
+                os.remove(path)
+                common += jobs
+                continue
+            count += 1
+            total += os.path.getsize(path)
+        path = os.path.join(out, f"base-{version}-comune.bin")
+        write(path, pool.map(whole_job, common, chunksize=4))
+        total += os.path.getsize(path)
+    print(f"base {version}: {count} zone, {total / 1e6:.0f} MB")
 
 
 def day(old, new, out, start, end, poly):

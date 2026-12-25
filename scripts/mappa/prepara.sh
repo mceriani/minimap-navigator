@@ -36,8 +36,7 @@ step "Dati di OpenStreetMap"
 PBF=${OSM_PBF:-}
 if [ -z "$PBF" ]; then
   PBF=$WORK/italia.osm.pbf
-  # Geofabrik a volte rifiuta i computer in affitto: allora lo stesso ritaglio da OpenStreetMap Francia.
-  get https://download.geofabrik.de/europe/italy-latest.osm.pbf "$PBF" || get https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf "$PBF"
+  "$HERE/dati.sh" "$PBF"
 fi
 cp "$HERE/italia.poly" confine.poly
 # Le velocità medie misurate: le stesse del server pubblico, così i minuti di viaggio tornano.

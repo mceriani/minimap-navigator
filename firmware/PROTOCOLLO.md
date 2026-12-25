@@ -202,7 +202,7 @@ Passo 4 (circa 10 cm) per le strade, 5 per i palazzi, 6 per il verde.
 | 6 | Area alta | altezza varint in dm, poi come l'area |
 
 Priorità: 0 si disegna per prima e tiene il posto, 255 per ultima. A pari priorità vale l'ordine di arrivo. Una scritta o un simbolo che ne toccherebbe un altro già messo non si disegna.
-Sotto 16 può stare anche sopra la linea del percorso e accanto all'auto finché non ci passa sopra (bandierina, semafori del percorso); gli altri simboli e tutte le scritte la lasciano libera.
+Sotto 16 può stare anche sopra la linea del percorso e accanto all'auto finché non è passato (bandierina, semafori del percorso); gli altri simboli e tutte le scritte la lasciano libera.
 Le linee misurate della stessa classe che si toccano o si sovrappongono fino a 1,5 m il display le unisce in una sola: disegnate una sull'altra, alla giunta si vedrebbe un nodo.
 Il verso dei contorni lo sistema l'app: il display non deve indovinare che cos'è un buco. Il nastro serve alle strade che si stringono accanto a un'isola, l'area alta alla vista inclinata.
 Come dividere la mappa in pezzi lo decide l'app e può cambiare. Oggi toglie i punti che spostano un bordo di meno di 0,2 pixel, comincia ogni contorno sempre dallo stesso punto e divide i quadrati

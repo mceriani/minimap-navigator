@@ -21,6 +21,8 @@ constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
 constexpr float kMostZoom = 3;
 /** Fino a quanto si sovrappongono due pezzi della linea, e che distanza tra loro è solo un arrotondamento. */
 constexpr float kOverlapDm = 15, kSeamDm = 2;
+/** Quanti punti dietro il centro dell'auto un segno del percorso è passato. */
+constexpr float kPassed = 8;
 constexpr float kFadeMs = 250;
 /** Entro quanti pixel un'icona uguale di una scena nuova è la stessa di prima: non riappare piano. */
 constexpr float kSameSign = 30;
@@ -435,7 +437,9 @@ void Screen::place(const Moment& m, uint32_t passed) {
         // Tutto dentro il cerchio: mezzo nome non serve.
         const float ex = std::max(std::fabs(b.x0 - kMiddle), std::fabs(b.x1 - kMiddle)), ey = std::max(std::fabs(b.y0 - kMiddle), std::fabs(b.y1 - kMiddle));
         bool fits = std::hypot(ex, ey) < kMiddle && std::none_of(taken.begin(), taken.end(), [&](const Box& t) { return t.touches(b); });
-        if (fits && c.sign->priority >= kOnRoute) fits = !carBox.touches(b) && std::none_of(line.begin(), line.end(), [&](const Box& t) { return t.touches(b); });
+        // Un semaforo del percorso appena passato si toglie: di fianco all'auto sembrerebbe ancora da raggiungere. La bandierina no, lì ci si ferma.
+        if (fits && carBox.touches(b) && (c.sign->priority >= kOnRoute || (c.sign->priority > 0 && c.at.y > cy + kPassed))) fits = false;
+        if (fits && c.sign->priority >= kOnRoute) fits = std::none_of(line.begin(), line.end(), [&](const Box& t) { return t.touches(b); });
         c.seen->shown = fits;
         if (fits) taken.push_back(b);
         c.seen->alpha = std::clamp(c.seen->alpha + (fits ? step : -step), 0.0f, 255.0f);

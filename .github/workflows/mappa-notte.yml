@@ -1,0 +1,95 @@
+name: Mappa della notte
+
+# Ogni notte prepara la mappa d'Italia per il telefono e pubblica nella release "mappa" quello che è cambiato. Il lavoro vero è in
+# scripts/mappa/prepara.sh, che gira su qualunque computer con Linux: se un giorno non si potesse più fare qui, basta spostarlo e cambiare
+# l'indirizzo nell'app (MAP in app/build.gradle.kts).
+#
+# GitHub fa partire gli orari solo dal ramo main: finché questo file non è lì, non succede niente.
+#
+# Se una notte va male, quella dopo rimedia da sola e i telefoni restano con la mappa di prima. Se va male per giorni lo dice il menu dell'app
+# (PhoneMapState.kt), oltre alla mail che GitHub manda di suo.
+on:
+  schedule:
+    # I cambi del giorno escono alle 00:18 UTC. Non all'ora esatta, quando GitHub ha la coda più lunga.
+    - cron: "37 0 * * *"
+  workflow_dispatch:
+    inputs:
+      da_capo:
+        description: "Ricomincia da zero: tutti i telefoni riscaricano la mappa intera"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mappa-notte
+
+jobs:
+  mappa:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      # Per pubblicare i file nella release, e per tenere acceso questo orario: vedi l'ultimo passo.
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Spazio e strumenti
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
+          df -h /
+      - name: Che giorno è
+        id: oggi
+        run: echo "domenica=$([ "$(date -u +%u)" = 7 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: I dati di ieri
+        # Così ogni notte si scaricano solo i cambi, e non il pianeta intero. La domenica no: vedi dati.sh. Se mancano, si fa senza.
+        # Stanno nella cache e non tra gli "artifact": quella di main la può scrivere solo main, mai una richiesta di modifica di qualcun altro, e
+        # fino a 10 GB è gratis.
+        if: ${{ !inputs.da_capo && steps.oggi.outputs.domenica != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ieri/italia.osm.pbf
+          key: italia-osm-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: italia-osm-
+      - name: Prepara la mappa
+        run: |
+          PRIMA=$(scripts/mappa/pubblica.sh prima "$DA_CAPO")
+          # Il token serve solo per pubblicare: qui girano programmi di altri.
+          [ ! -f ieri/italia.osm.pbf ] || export IERI=$PWD/ieri/italia.osm.pbf
+          env -u GH_TOKEN scripts/mappa/prepara.sh lavoro uscita $PRIMA
+        env:
+          DA_CAPO: ${{ inputs.da_capo && 'da-capo' || '' }}
+      - name: Pubblica
+        run: scripts/mappa/pubblica.sh pubblica uscita
+      - name: I dati per domani
+        run: mkdir -p ieri && mv -f lavoro/italia.osm.pbf ieri/italia.osm.pbf
+      - name: Conserva i dati per domani
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ieri/italia.osm.pbf
+          key: italia-osm-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Toglie i dati più vecchi
+        # Ne resta uno solo: 2,6 GB, e i 10 della cache servono anche al resto.
+        continue-on-error: true
+        run: |
+          gh api "repos/$GH_REPO/actions/caches?key=italia-osm-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" --jq '.actions_caches[1:][].id' |
+            while read -r id; do gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" < /dev/null; done
+      - name: Resta acceso
+        # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni notte dovrebbe
+        # azzerare il conto, ma GitHub non lo promette. Se si spegne lo stesso, nel menu dell'app si vede la data ferma.
+        continue-on-error: true
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/mappa-notte.yml/enable"

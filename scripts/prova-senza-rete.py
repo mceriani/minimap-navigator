@@ -19,7 +19,8 @@ spec = importlib.util.spec_from_file_location("navigazione", os.path.join(QUI, "
 n = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(n)
 
-GENOVA = (44.40750, 8.93400)
+# In mezzo alla strada: chi parte da un piazzale, per l'app, non ha ancora cominciato il percorso, e finché non lo tocca non lo può lasciare.
+GENOVA = (44.40710, 8.93467)
 NERVI = (44.38300, 9.03900)
 SAVONA = {"name": "Savona", "where": "Liguria", "lat": 44.3080, "lon": 8.4800}
 errori = []
@@ -124,7 +125,8 @@ def main(cartella):
     time.sleep(3)
     # L'auto ricompare da un'altra parte: il percorso va rifatto.
     dove[:] = [NERVI, 8.0]
-    serve(n.aspetta(lambda: "percorso pronto (OFF_ROUTE)" in n.registro(), 60), "il ricalcolo funziona senza rete")
+    # Dopo la strada chiusa il ricalcolo può chiamarsi ancora CLOSED: conta che arrivi un terzo percorso.
+    serve(n.aspetta(lambda: n.registro().count("percorso pronto (") >= 3, 60), "il ricalcolo funziona senza rete")
     time.sleep(8)
     n.foto("senza-rete-4-ricalcolo")
     time.sleep(6)

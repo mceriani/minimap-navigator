@@ -222,6 +222,12 @@ object MapStyle {
             put("case", "fill", HOUSE_SOURCE, obj("fill-color" to color), minzoom = HOUSES_MIN_ZOOM)
         }
 
+        /** Le strade dei dati e, da vicino, quelle dell'app: disegnate uguali e una sopra l'altra nello stesso ordine. */
+        fun both(id: String, paint: JSONObject, layout: JSONObject, filter: JSONArray) {
+            put(id, "line", SOURCE, paint, layout, filter, sourceLayer = "transportation")
+            put(id + NEAR, "line", ROAD_SOURCE, paint, layout, filter, ROADS_MIN_ZOOM)
+        }
+
         // Gallerie e sottopassi: sotto a tutte le strade all'aperto, che ci passano sopra intere, e sbiaditi nel terreno. Con tinte piene:
         // trasparenti, all'imbocco si vedrebbero i bordi e le estremità uno sull'altro.
         val bridges = Option.BRIDGES in options
@@ -229,10 +235,8 @@ object MapStyle {
             val tunnels = ex("all", inClass(groups.flatMap { it.classes }), IN_TUNNEL)
             fun <T : Any> ofGroup(value: (Group) -> T) = ex("case", inClass(HIGHWAYS), value(groups[2]), inClass(MAINS), value(groups[1]), value(groups[0]))
             val caps = obj("line-cap" to "round", "line-join" to "round", "line-sort-key" to ofGroup { it.size })
-            put("gallerie-bordo", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.roadOutline, 0.4f)), "line-width" to widths(groups) { RoadWidths.edge(it) }), caps, tunnels,
-                sourceLayer = "transportation")
-            put("gallerie", "line", SOURCE, obj("line-color" to ofGroup { hex(blend(s.ground, it.color, 0.35f)) }, "line-width" to widths(groups)), caps, tunnels,
-                sourceLayer = "transportation")
+            both("gallerie-bordo", obj("line-color" to hex(blend(s.ground, s.roadOutline, 0.4f)), "line-width" to widths(groups) { RoadWidths.edge(it) }), caps, tunnels)
+            both("gallerie", obj("line-color" to ofGroup { hex(blend(s.ground, it.color, 0.35f)) }, "line-width" to widths(groups)), caps, tunnels)
         }
         // Stradine e accessi privati. Dove passano a lungo sotto una casa o una strada sono sbiaditi come le gallerie, ma senza bordo.
         val service = if (Option.MINOR_ROADS in options) inClass(SERVICE) else localRoads()
@@ -261,11 +265,6 @@ object MapStyle {
             "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE }.toTypedArray())), obj("line-join" to "round"), narrowed, LANES_MIN_ZOOM)
         put("passaggi-bordo", "line", PASSAGE_SOURCE, serviceRim, ROUND, minzoom = 14.0)
 
-        /** Le strade dei dati e, da vicino, quelle dell'app: disegnate uguali e una sopra l'altra nello stesso ordine. */
-        fun both(id: String, paint: JSONObject, layout: JSONObject, filter: JSONArray) {
-            put(id, "line", SOURCE, paint, layout, filter, sourceLayer = "transportation")
-            put(id + NEAR, "line", ROAD_SOURCE, paint, layout, filter, ROADS_MIN_ZOOM)
-        }
         // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano dentro il bordo ci sono dei gradini
         // di tinta piena, dal buio al colore della strada: una sfumatura trasparente lascerebbe macchie nelle curve strette.
         /** Le estremità sono dritte: una punta tonda sporgerebbe oltre le strade più strette. Dove serve tonda la aggiunge [RoadShapes]. */

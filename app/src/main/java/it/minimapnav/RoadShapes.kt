@@ -168,7 +168,7 @@ class RoadShapes(lat: Double) {
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
         return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, middles), passages, rims, mouths,
-            passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.map { l -> l.road!!.along(l.points.map(::toLL)) } + far, bridges(left, open, zoom, mpd), railsOver, slits)
+            passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } } + far, bridges(left, open, zoom, mpd), railsOver, slits)
     }
 
     /**
@@ -692,16 +692,52 @@ class RoadShapes(lat: Double) {
         return if (out.size > 1) out else path
     }
 
+    /**
+     * I pezzi da disegnare della galleria [l]. Dove passa sotto due carreggiate divise, se in mezzo se ne vedrebbe un pezzo più corto di quanto è
+     * larga sarebbe solo una righina dentro lo spartitraffico ([middles]): quello non si disegna.
+     */
+    private fun seen(l: Line, roads: List<Line>, middles: List<List<P>>, edge: Double): List<List<P>> {
+        val reach = roads.maxOfOrNull { it.half } ?: 0.0
+        val x0 = l.points.minOf { it.x } - reach; val x1 = l.points.maxOf { it.x } + reach
+        val y0 = l.points.minOf { it.y } - reach; val y1 = l.points.maxOf { it.y } + reach
+        fun near(p: List<P>) = p.minOf { it.x } < x1 && p.maxOf { it.x } > x0 && p.minOf { it.y } < y1 && p.maxOf { it.y } > y0
+        val amid = middles.filter { it.size > 1 && near(it) }
+        if (amid.isEmpty()) return listOf(l.points)
+        val over = roads.filter { near(it.points) }
+        val (pts, _) = steps(l.points, 1.0)
+        val open = pts.map { p -> over.none { away(p, it.points) < it.half } }
+        // Ognuno dei pezzi che restano finisce con una punta tonda: anche lei va sotto la carreggiata.
+        val cap = ceil(l.half + edge).toInt()
+        val hidden = BooleanArray(pts.size)
+        var i = 0
+        while (i < pts.size) {
+            if (!open[i]) { i++; continue }
+            val from = i
+            while (i < pts.size && open[i]) i++
+            if (from > 0 && i < pts.size && dist(pts[from], pts[i]) < l.half * 2 && (from until i).any { k -> amid.any { away(pts[k], it) < TOUCH_M } }) hidden.fill(true, max(0, from - cap), min(pts.size, i + cap))
+        }
+        if (hidden.none { it }) return listOf(l.points)
+        val out = ArrayList<List<P>>()
+        var from = 0
+        for (k in 0..pts.size) if (k == pts.size || hidden[k]) {
+            if (k - from > 1) out.add(pts.subList(from, k))
+            from = k + 1
+        }
+        return out
+    }
+
     // --- Ponti ---
 
     /**
      * Se il ponte [l] e [o] si uniscono. A un'altezza diversa può succedere solo dove uno dei due finisce: altrove, se un punto di uno cade per caso
-     * sull'altro, è solo un incrocio visto dall'alto.
+     * sull'altro, è solo un incrocio visto dall'alto. Una strada a terra che si interrompe a metà del ponte ci si unisce solo se finisce davvero lì:
+     * se un'altra di [all] riparte dallo stesso punto, nei dati è divisa in due pezzi e sotto prosegue.
      */
-    private fun meet(l: Line, o: Line): Boolean {
+    private fun meet(l: Line, o: Line, all: List<Line>): Boolean {
         fun ends(l: Line) = listOf(l.points.first(), l.points.last())
-        val same = l.layer == o.layer && l.bridge == o.bridge
-        return (if (same) o.points else ends(o)).any { away(it, l.points) < TOUCH_M } || (if (same) l.points else ends(l)).any { away(it, o.points) < TOUCH_M }
+        if (l.layer == o.layer && l.bridge == o.bridge) return o.points.any { away(it, l.points) < TOUCH_M } || l.points.any { away(it, o.points) < TOUCH_M }
+        fun goesOn(e: P) = !o.bridge && ends(l).none { dist(it, e) < TOUCH_M } && all.any { r -> r !== o && r.road !== o.road && !r.bridge && r.layer == o.layer && r.points.any { dist(it, e) < TOUCH_M } }
+        return ends(l).any { away(it, o.points) < TOUCH_M } || ends(o).any { away(it, l.points) < TOUCH_M && !goesOn(it) }
     }
 
     /**
@@ -717,7 +753,7 @@ class RoadShapes(lat: Double) {
             val x0 = l.points.minOf { it.x } - room; val x1 = l.points.maxOf { it.x } + room
             val y0 = l.points.minOf { it.y } - room; val y1 = l.points.maxOf { it.y } + room
             val below = all.filter { o -> o.road !== l.road && level(o) < level(l) && o.points.minOf { it.x } < x1 && o.points.maxOf { it.x } > x0 && o.points.minOf { it.y } < y1 && o.points.maxOf { it.y } > y0 &&
-                !meet(l, o) }
+                !meet(l, o, all) }
             if (below.isEmpty()) continue
             val (pts, _) = steps(l.points, 1.5)
             val over = BooleanArray(pts.size) { i ->
@@ -769,7 +805,7 @@ class RoadShapes(lat: Double) {
             val y0 = l.points.minOf { it.y } - widest; val y1 = l.points.maxOf { it.y } + widest
             fun meets(p: List<P>) = p.minOf { it.x } < x1 && p.maxOf { it.x } > x0 && p.minOf { it.y } < y1 && p.maxOf { it.y } > y0
             /** Le altre strade qui attorno, e se si incontrano davvero con il ponte. */
-            val others = lines.filter { it.road !== l.road && meets(it.points) }.map { o -> o to meet(l, o) }
+            val others = lines.filter { it.road !== l.road && meets(it.points) }.map { o -> o to meet(l, o, lines) }
             // La strada del viaggio, disegnata sopra a tutte, nasconde il bordo che attraversa: quello che avanza può essere un pezzetto.
             val above = ours.filter { meets(it.points) }
             // Se però è il ponte a passarle sopra, ripassato (vedi [passing]), il suo bordo attraversa anche lei.
@@ -1121,7 +1157,8 @@ class RoadShapes(lat: Double) {
                 if (l < 1e-6) continue
                 val t = ((p.x - u.x) * (v.x - u.x) + (p.y - u.y) * (v.y - u.y)) / l
                 if ((t < 0 && i == 1) || (t > l && i == points.size - 1)) continue
-                if (away(p, u, v) < half) return toward(u, v)
+                // Metà della larghezza di quella che copre, non di [b]: il nome è lo stesso.
+                if (away(p, u, v) < this.half) return toward(u, v)
             }
             return null
         }

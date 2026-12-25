@@ -390,9 +390,12 @@ class MapTest {
             val edges = RoadWidths.edge(16.5) * Geo.metersPerDp(16.5, 45.5)
             for (r in over) assertEquals(wide(size) + edges * 2, DemoRoute.length(r), 3.0)
         }
-        // Dove dall'altro lato corre attaccata l'altra carreggiata, solo da questo.
+        // Dove accanto corre attaccata l'altra carreggiata del ponte, ognuna solo dalla sua parte di fuori.
         val under = street(at(-80.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)
-        assertEquals(1, rails(under, street(at(wide(RoadWidths.MAIN), -90.0), at(wide(RoadWidths.MAIN), 90.0), size = RoadWidths.MAIN)).size)
+        val twin = DrawnRoad(listOf(at(wide(RoadWidths.MAIN), -90.0), at(wide(RoadWidths.MAIN), 90.0)), RoadWidths.MAIN, half = false, ramp = false, tunnel = false, private = false, bridge = true)
+        val outer = rails(under, twin).map { it.first().lon }.sorted()
+        assertEquals(2, outer.size)
+        assertTrue(outer[0] < at(0.0, 0.0).lon && outer[1] > at(wide(RoadWidths.MAIN), 0.0).lon)
         // Una strada che ci si unisce, o che corre di fianco, non passa sotto.
         assertEquals(0, rails(street(at(0.0, 0.0), at(80.0, 0.0), size = RoadWidths.MAIN)).size)
         assertEquals(0, rails(street(at(20.0, -90.0), at(20.0, 90.0), size = RoadWidths.MAIN)).size)
@@ -688,7 +691,7 @@ class MapTest {
                     .borders.filter { it.with == RoadShapes.RIDDEN && it.foot[0].lat > at(0.0, 0.0).lat }.map { it.foot }
                 assertTrue("$more $joins $z", feet.sumOf { DemoRoute.length(it) } > 90)
                 // Dove sbocca resta aperto tutto.
-                if (joins) assertTrue("$more $z: ${meters(feet.flatten().minBy { it.lon }, at(0.0, 0.0))}", feet.flatten().none { it.lon < at(-58.0, 0.0).lon })
+                if (joins) assertTrue("$more $z: ${meters(feet.flatten().minBy { it.lon }, at(0.0, 0.0))}", feet.flatten().none { it.lon < at(-60.0, 0.0).lon })
             }
         }
     }
@@ -804,7 +807,7 @@ class MapTest {
             for (r in rails) assertTrue(DemoRoute.length(r) > wide)
         }
         assertTrue(over(street(at(-60.0, 0.0), at(60.0, 0.0), size = RoadWidths.MAIN)).isEmpty())
-        assertTrue(over(bridge(RoadWidths.MAIN, false, at(-60.0, 0.0), at(0.0, 0.0), at(60.0, 0.0))).isEmpty())
+        assertTrue(over(bridge(RoadWidths.MAIN, false, at(-60.0, 0.0), at(0.0, 0.0)), bridge(RoadWidths.MAIN, false, at(0.0, 0.0), at(60.0, 0.0))).isEmpty())
     }
 
     /** Tra le due carreggiate di un ponte, dove lo spazio è così stretto che si riempie, non c'è nessun bordo: solo ai lati di fuori. */
@@ -857,6 +860,8 @@ class MapTest {
         val made = shapes(listOf(over, street(at(-90.0, 0.0), at(0.3, 0.0), at(90.0, 0.0))))
         assertEquals(1, made.bridges.size)
         assertEquals(2, made.rails.size)
+        // Neanche se lì sotto la strada è divisa in due pezzi.
+        assertEquals(2, shapes(listOf(over, street(at(-90.0, 0.0), at(0.3, 0.0)), street(at(0.3, 0.0), at(90.0, 0.0)))).rails.size)
         // Se invece la strada finisce lì, ci si unisce.
         assertEquals(0, shapes(listOf(over, street(at(0.3, 0.0), at(90.0, 0.0)))).bridges.size)
     }

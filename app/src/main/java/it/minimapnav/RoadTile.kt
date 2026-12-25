@@ -20,6 +20,8 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
     fun oneWay() = DrawnRoad(points, size, true, ramp, tunnel, private, bridge, quiet, layer, closed)
     /** La stessa strada, fuori dalla galleria. */
     fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed)
+    /** Lo stesso pezzo, sul ponte. */
+    fun raised(layer: Int) = DrawnRoad(points, size, half, ramp, tunnel, private, true, quiet, layer, closed)
     /** Uguale per due pezzi che possono essere la stessa strada. */
     val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
 }

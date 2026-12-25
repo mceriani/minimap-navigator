@@ -4,12 +4,12 @@
 #   scripts/mappa/prepara.sh LAVORO USCITA [PRIMA]
 #
 # LAVORO  cartella per i file di passaggio (servono circa 25 GB liberi)
-# USCITA  i file da pubblicare. "da-togliere.txt" elenca quelli vecchi che non servono più. Se è vuota non c'è niente di nuovo.
+# USCITA  i file da pubblicare. Quelli che indice-1.json non nomina più si possono togliere. Se è vuota non c'è niente di nuovo.
 # PRIMA   indirizzo o cartella dove sta la mappa pubblicata l'ultima volta. Senza, si prepara tutta la mappa da capo.
 #
 # Gira su qualunque Linux con Java 25, Python 3.11 o più recente, curl e osmium-tool: non dipende da dove viene pubblicata.
 # Per provare con meno dati: OSM_PBF (un file già scaricato), VERSIONE, LIMITI (ovest,sud,est,nord), PERCORSI (quale provare),
-# SEMAFORI_MINIMI, MEMORIA (di Java).
+# SEMAFORI_MINIMI, REGIONI (quante devono avere il confine, 0 per non controllare), MEMORIA (di Java).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -67,6 +67,15 @@ roads() {
     --mjolnir-default-speeds-config "$WORK/velocita.json" --mjolnir-concurrency 1 > valhalla.json
   # Un processo solo: con più processi i pezzi vengono ogni volta un po' diversi, e le differenze da scaricare diventano grandi.
   "$VALHALLA/valhalla_build_admins" -c valhalla.json "$PBF"
+  # Le velocità medie sono diverse per regione: se nei dati manca un confine, i minuti di viaggio vengono sbagliati senza nessun errore.
+  "$PY" - confini.sqlite "${REGIONI:-20}" <<'FINE'
+import sqlite3, sys
+rows = sqlite3.connect(sys.argv[1]).execute("select admin_level, iso_code, name from admins").fetchall()
+states, regions = [r for r in rows if r[0] == 2 and r[1] == "IT"], {r[1] for r in rows if r[0] == 4 and r[1]}
+print(f"confini: Italia {'intera' if states else 'MANCA'}, {len(regions)} regioni")
+if int(sys.argv[2]) and (not states or len(regions) < int(sys.argv[2])):
+    sys.exit(f"mancano dei confini: {sorted(rows)}")
+FINE
   "$VALHALLA/valhalla_build_tiles" -c valhalla.json "$PBF"
 }
 map() {

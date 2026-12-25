@@ -2,6 +2,11 @@ package it.minimapnav
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -10,13 +15,27 @@ import org.json.JSONObject
  * Risponde al posto di OpenFreeMap con la mappa sul telefono, per chi disegna e per [NearTiles]: gli indirizzi restano quelli, così senza
  * una mappa scaricata tutto funziona come prima.
  *
- * Vicino al confine il riquadro sul telefono è vuoto dall'altra parte: lì la rete ha la precedenza, e il telefono fa da riserva.
+ * Vicino al confine il riquadro sul telefono è vuoto dall'altra parte: lì la rete ha la precedenza, ma solo se è svelta. Dopo [waitMs]
+ * si disegna quello del telefono, e per un minuto la rete non si aspetta più: in montagna un collegamento muto non deve fermare la mappa.
  *
  * [net] scarica un indirizzo (codice, contenuto), [letters] dà i caratteri che stanno nell'app, [known] tiene l'ultimo indirizzo vero dei riquadri.
  */
-class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pair<Int, ByteArray>, private val letters: (String) -> ByteArray?, private val known: File) {
+class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pair<Int, ByteArray>, private val letters: (String) -> ByteArray?, private val known: File,
+               private val waitMs: Long = 1_500, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     /** [seconds]: per quanto tempo si può tenere senza richiederla. */
     class Answer(val code: Int, val body: ByteArray, val type: String, val seconds: Int)
+
+    /** Fino a quando non si aspetta la rete, perché ha appena fallito. */
+    @Volatile private var quietUntil = Long.MIN_VALUE
+    /** Fino a quando non si richiede l'indirizzo dei riquadri. */
+    @Volatile private var noAddressUntil = Long.MIN_VALUE
+    private val asking = Executors.newCachedThreadPool { r -> Thread(r, "riquadri-confine").apply { isDaemon = true } }
+
+    /** La rete è tornata: si riprova subito. */
+    fun online() {
+        quietUntil = Long.MIN_VALUE
+        noAddressUntil = Long.MIN_VALUE
+    }
 
     private class Local(val body: ByteArray?, val border: Boolean, val inside: Boolean)
 
@@ -33,19 +52,28 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         if (local?.body != null && !local.border) return tile(local.body)
         if (local != null && local.inside) return Answer(204, ByteArray(0), PBF, DAY)
         if (local == null && !mine) return null
-        val code = try {
-            val (code, body) = net(if (mine) address().replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y") else url)
-            if (code == 200) return Answer(code, RoadTile.unzip(body), PBF, DAY)
-            if (code == 204) return Answer(code, ByteArray(0), PBF, DAY)
-            // I dati di quella data non ci sono più: la prossima volta si chiede l'indirizzo nuovo.
-            if (code == 404 && mine) known.delete()
-            code
-        } catch (e: IOException) {
-            // Meglio mezzo riquadro che niente. Dura poco: con la rete arriva quello intero.
-            if (local?.body != null) return tile(local.body, 60)
-            throw e
+        if (local?.body == null) return fromNet(url, mine, z, x, y)
+        // Meglio mezzo riquadro che niente. Dura un minuto: con la rete arriva quello intero.
+        val half = tile(local.body, QUIET_S)
+        if (clock() < quietUntil) return half
+        val whole = asking.submit(Callable { fromNet(url, mine, z, x, y) })
+        return try {
+            whole.get(waitMs, TimeUnit.MILLISECONDS).takeIf { it.code == 200 || it.code == 204 } ?: half
+        } catch (e: TimeoutException) {
+            quietUntil = clock() + QUIET_S * 1000
+            half
+        } catch (e: ExecutionException) {
+            quietUntil = clock() + QUIET_S * 1000
+            half
         }
-        return if (local?.body != null) tile(local.body, 60) else Answer(code, ByteArray(0), PBF, 0)
+    }
+
+    private fun fromNet(url: String, mine: Boolean, z: Int, x: Int, y: Int): Answer {
+        val (code, body) = net(if (mine) address().replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y") else url)
+        if (code == 200) return Answer(code, RoadTile.unzip(body), PBF, DAY)
+        // I dati di quella data non ci sono più: la prossima volta si chiede l'indirizzo nuovo.
+        if (code == 404 && mine) known.delete()
+        return Answer(code, ByteArray(0), PBF, if (code == 204) DAY else 0)
     }
 
     /** Per [NearTiles]: codice e contenuto. */
@@ -69,11 +97,12 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         return Answer(200, o.toString().toByteArray(), "application/json", 0)
     }
 
-    /** L'indirizzo vero dei riquadri di OpenFreeMap. Si chiede una volta al giorno, e se non risponde vale l'ultimo. */
+    /** L'indirizzo vero dei riquadri di OpenFreeMap. Si chiede una volta al giorno. Se non risponde vale l'ultimo, e per un minuto non si richiede: chi aspetta è in fila. */
     @Synchronized
     private fun address(): String {
         val old = try { if (known.exists()) known.readText() else null } catch (e: IOException) { null }
         if (old != null && System.currentTimeMillis() - known.lastModified() < DAY * 1000L) return old
+        if (clock() < noAddressUntil) return old ?: throw IOException("indirizzo dei riquadri non disponibile")
         try {
             val (code, body) = net(MapStyle.SOURCE_URL)
             if (code == 200) {
@@ -83,8 +112,10 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
                 return a
             }
         } catch (e: IOException) {
+            noAddressUntil = clock() + QUIET_S * 1000
             if (old == null) throw e
         } catch (e: JSONException) { }
+        noAddressUntil = clock() + QUIET_S * 1000
         return old ?: throw IOException("indirizzo dei riquadri non disponibile")
     }
 
@@ -99,6 +130,7 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
     companion object {
         private const val PBF = "application/x-protobuf"
         private const val DAY = 86_400
+        private const val QUIET_S = 60
         private const val TILES = "https://tiles.openfreemap.org/planet/"
         private const val MINE = "telefono-"
         private const val ATTRIBUTION = "<a href=\"https://www.openmaptiles.org/\">&copy; OpenMapTiles</a> <a href=\"https://www.openstreetmap.org/copyright\">&copy; OpenStreetMap contributors</a>"

@@ -18,6 +18,8 @@ interface Valhalla : Closeable {
  *
  * Il motore è scritto in C++: se inciampa si porta via tutta l'app, e nessuno può impedirlo. Allora prima di ogni calcolo si scrive un segno in
  * [trace] e dopo lo si toglie: se per due volte di fila l'app è morta lì in mezzo, con questa mappa non lo si usa più e i percorsi arrivano dalla rete.
+ * Con la mappa della notte dopo si riprova una volta: se muore anche lì il guasto non è nella mappa, e il motore resta spento fino alla prossima
+ * versione dell'app.
  */
 class PhoneEngine(private val data: MapData, private val settings: () -> String, private val config: File, private val trace: File,
                   private val app: String, private val open: (File) -> Valhalla) : RouteEngine {
@@ -27,11 +29,10 @@ class PhoneEngine(private val data: MapData, private val settings: () -> String,
     @Synchronized
     override fun route(request: RouteRequest): String = data.withMap { live ->
         if (live == null) throw RouteFailure(Why.NO_ANSWER, "nessuna mappa sul telefono")
-        val mark = "$app ${live.version}"
-        val falls = falls(mark)
-        if (falls >= FALLS) throw RouteFailure(Why.NO_ANSWER, "il motore sul telefono si è bloccato $falls volte")
+        val falls = falls()
+        if (stuck(falls, live.version)) throw RouteFailure(Why.NO_ANSWER, "il motore sul telefono si è bloccato $falls")
         val answer = try {
-            write(trace, "$mark ${falls + 1}")
+            write(trace, (listOf(app) + (falls + (live.version to (falls[live.version] ?: 0) + 1)).map { "${it.key} ${it.value}" }).joinToString("\n"))
             ready(live).route(request.json())
         } catch (e: IOException) {
             throw RouteFailure(Why.NO_ANSWER, "motore: ${e.message}")
@@ -56,12 +57,15 @@ class PhoneEngine(private val data: MapData, private val settings: () -> String,
     }
 
     /** true se il motore non si usa più, perché si è bloccato: finché non arriva un'altra mappa o un'altra versione dell'app. */
-    val stuck: Boolean get() = data.withMap { it != null && falls("$app ${it.version}") >= FALLS }
+    val stuck: Boolean get() = data.withMap { it != null && stuck(falls(), it.version) }
 
-    /** Quante volte di fila l'app è morta durante un calcolo, con questa app e questa mappa. */
-    private fun falls(mark: String): Int {
-        val said = try { if (trace.exists()) trace.readText() else "" } catch (e: IOException) { "" }
-        return if (said.startsWith("$mark ")) said.substringAfterLast(' ').toIntOrNull() ?: 0 else 0
+    private fun stuck(falls: Map<String, Int>, version: String) = falls.size >= MAPS || (falls[version] ?: 0) >= FALLS
+
+    /** Quante volte l'app è morta durante un calcolo dall'ultimo riuscito, con ogni mappa. Le cadute di un'altra versione dell'app non contano. */
+    private fun falls(): Map<String, Int> {
+        val lines = try { if (trace.exists()) trace.readLines() else emptyList() } catch (e: IOException) { emptyList() }
+        if (lines.firstOrNull() != app) return emptyMap()
+        return lines.drop(1).mapNotNull { l -> l.substringAfter(' ').toIntOrNull()?.let { l.substringBefore(' ') to it } }.toMap()
     }
 
     private fun ready(live: MapData.Live): Valhalla {
@@ -87,5 +91,7 @@ class PhoneEngine(private val data: MapData, private val settings: () -> String,
 
     private companion object {
         const val FALLS = 2
+        /** Con così tante mappe diverse il guasto è nel motore. */
+        const val MAPS = 2
     }
 }

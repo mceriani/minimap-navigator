@@ -148,14 +148,14 @@ class MapDataTest {
 
     @Test fun dopoPiuDiUnMeseSiScaricaTutto() {
         // Un indice finto con 3, 10 o 40 giorni saltati: conta solo cosa sceglie di chiedere.
-        fun chosen(skipped: Int): String {
+        fun chosen(skipped: Int, free: Long = Long.MAX_VALUE): String {
             val day = { n: Int -> java.time.LocalDate.of(2026, 1, 1).plusDays(n.toLong()).toString().replace("-", "") }
             installed(first).close()
             val o = org.json.JSONObject(File(published, "indice-$first.json").readText()).put("versione", day(skipped))
             o.getJSONArray("basi").getJSONObject(0).getJSONArray("zone").getJSONObject(0).put("peso", 2_000_000_000L)
             o.put("giorni", org.json.JSONArray((1..skipped).map { org.json.JSONObject().put("da", day(it - 1)).put("a", day(it)).put("nome", "giorno-$it.bin").put("peso", 12_000_000).put("sha256", "") }))
             val asked = ArrayList<String>()
-            open().use { d ->
+            open { free }.use { d ->
                 try {
                     MapUpdate(d, { name, from -> asked.add(name); if (name == MapIndex.NAME) from to o.toString().byteInputStream() else throw IOException("basta così") }).run()
                     fail()
@@ -168,6 +168,8 @@ class MapDataTest {
         assertEquals("giorno-1.bin", chosen(3))
         assertEquals("giorno-1.bin", chosen(10))
         assertEquals("base-$first-comune.bin", chosen(40))
+        // La mappa intera non ci sta accanto a quella vecchia: si fanno tutti i passaggi.
+        assertEquals("giorno-1.bin", chosen(40, 1_500_000_000))
     }
 
     @Test fun conUnaDifferenzaCheMancaRiscaricaTutto() {
@@ -205,6 +207,28 @@ class MapDataTest {
             clean("20260102")
         }
         open().use { assertFalse(it.broken) }
+    }
+
+    @Test fun conUnPezzoRovinatoSiButtaAncheLAggiornamentoAMeta() {
+        val data = installed(first)
+        // Un aggiornamento fermato a metà ha già copiato dei pezzi.
+        val half = File(dir, "strade-20260102.parte").apply { mkdirs() }
+        val road = data.withMap { it!!.roads }.walkTopDown().first { it.name.endsWith(".gph") && it.length() > 100_000 }
+        road.writeBytes(road.readBytes().also { it[5000]++ })
+        try { MapUpdate(data, Published("20260102")).run(); fail() } catch (e: BadMapFile) { }
+        assertFalse(half.exists())
+        data.close()
+    }
+
+    /** Un viaggio ferma la prima installazione quando mancano solo le differenze: la mappa si usa già, e il menu deve dire di quando è. */
+    @Test fun fermarsiTraLaMappaInteraELeDifferenze() {
+        open().use { data ->
+            val source = Published("20260102")
+            try { MapUpdate(data, { name, from -> if (name.startsWith("giorno")) throw IOException("caduta la rete") else source.open(name, from) }).run(); fail() } catch (e: IOException) { }
+            check(data, first)
+            val m = data.withMap { PhoneMapState(true, it!!.whole, it.data) }
+            assertEquals("Tutta l'Italia, dati del 1° gennaio" + if (java.time.LocalDate.now().year == 2026) "" else " 2026", m.short)
+        }
     }
 
     @Test fun unFileScaricatoMaleNonRovinaLaMappa() {

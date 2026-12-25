@@ -100,7 +100,6 @@ def main(save=None):
             pacchi.base(os.path.join(top, d), new, d, border)
         pacchi.index(new, index, d, f"{d[:4]}-{d[4:6]}-{d[6:]}T20:00:00Z")
         os.makedirs(out, exist_ok=True)
-        os.remove(os.path.join(new, "da-togliere.txt"))
         shutil.copy(os.path.join(new, "indice-1.json"), os.path.join(out, f"indice-{d}.json"))
         for n in os.listdir(new):
             shutil.move(os.path.join(new, n), os.path.join(out, n))

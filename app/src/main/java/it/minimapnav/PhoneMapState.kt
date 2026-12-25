@@ -18,8 +18,10 @@ data class PhoneMapState(
     val bytes: Long = 0,
     /** Si sta scaricando o aggiornando. */
     val working: Boolean = false,
-    /** L'ha appena chiesto chi usa l'app, e Android non l'ha ancora fatta partire: di solito manca il Wi-Fi. */
+    /** L'ha chiesto chi usa l'app, e Android non l'ha ancora fatta partire: manca il Wi-Fi, o si aspetta un altro tentativo. */
     val waiting: Boolean = false,
+    /** C'è una rete con cui si può scaricare. */
+    val wifi: Boolean = false,
     /** La si vuole: se non c'è tutta, continua da sola. */
     val wanted: Boolean = false,
     /** Quanto è stato scaricato, in percento, e se è la mappa intera o solo le differenze. */
@@ -33,8 +35,8 @@ data class PhoneMapState(
     val short: String get() = when {
         working && updating -> "La sto aggiornando"
         working -> "Scaricata al $percent%"
-        waiting -> "Aspetto il Wi-Fi"
-        whole -> "Tutta l'Italia, dati del ${day()}"
+        waiting -> if (wifi) "Riprendo tra poco" else "Aspetto il Wi-Fi"
+        whole -> "Tutta l'Italia, dati ${ofDay()}"
         present || wanted -> "Incompleta: continua con il Wi-Fi"
         else -> "Non c'è: percorsi e mappa usano internet"
     }
@@ -43,12 +45,18 @@ data class PhoneMapState(
     val long: List<String> get() = when {
         working && updating -> listOf("Sto prendendo quello che è cambiato. La mappa di prima si usa fino alla fine.")
         working -> listOf("Scaricata al $percent%.", "Puoi usare altre app: va avanti da sola. Se parti per un viaggio si ferma, e riprende dopo.")
+        waiting && wifi -> listOf("Riprendo da solo tra poco, anche con l'app chiusa. Se sei in viaggio, riprendo quando arrivi.")
         waiting -> listOf("Aspetto il Wi-Fi. Appena c'è parto da solo, anche con l'app chiusa.")
-        whole -> listOf("Tutta l'Italia, dati del ${day()}. Occupa ${giga(bytes)}.", "Ogni notte, con il Wi-Fi, prende da sola quello che è cambiato." +
+        whole -> listOf("Tutta l'Italia, dati ${ofDay()}. Occupa ${giga(bytes)}.", "Ogni notte, con il Wi-Fi, prende da sola quello che è cambiato." +
             if (checked > 0) " Ultimo controllo: ${DateTimeFormatter.ofPattern("d MMMM, H:mm", Locale.ITALIAN).format(Instant.ofEpochMilli(checked).atZone(ZoneId.systemDefault()))}." else "")
         present || wanted -> listOf("Manca ancora un pezzo. Continua da sola di notte con il Wi-Fi, oppure adesso.")
         else -> listOf("Con la mappa sul telefono strade, percorsi e ricalcoli funzionano anche senza rete, in tutta Italia. La ricerca degli indirizzi ha ancora bisogno di internet.",
             "Si scarica una volta con il Wi-Fi: ${giga(DOWNLOAD)}, e sul telefono ne occupa ${giga(ROOM)}. Poi ogni notte prende solo quello che è cambiato.")
+    }
+
+    /** "del 24 dicembre", "dell'8 dicembre", "del 1° gennaio". */
+    private fun ofDay(): String = day().let { d ->
+        when (d.substringBefore(' ')) { "1" -> "del 1°${d.drop(1)}"; "8", "11" -> "dell'$d"; else -> "del $d" }
     }
 
     private fun day(): String = try {

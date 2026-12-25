@@ -445,12 +445,7 @@ def index(out, old_index, version, data_time):
     result = {"formato": FORMAT, "versione": version, "dati": data_time, "basi": bases, "giorni": days}
     with open(os.path.join(out, f"indice-{FORMAT}.json"), "w") as f:
         json.dump(result, f, separators=(",", ":"))
-    keep = {z["nome"] for b in bases for z in b["zone"]} | {d["nome"] for d in days}
-    gone = {z["nome"] for b in old["basi"] for z in b["zone"]} | {d["nome"] for d in old["giorni"]}
-    # I file che nessun telefono chiederà più.
-    with open(os.path.join(out, "da-togliere.txt"), "w") as f:
-        f.writelines(n + "\n" for n in sorted(gone - keep))
-    print(f"indice {version}: {len(bases)} basi, {len(days)} giorni, {len(gone - keep)} file da togliere")
+    print(f"indice {version}: {len(bases)} basi, {len(days)} giorni")
 
 
 if __name__ == "__main__":

@@ -160,14 +160,45 @@ class TripEngineTest {
     @Test fun dopoDueBlocchiSiUsaLaRete() = map().use { d ->
         val trace = File(dir, "calcolo")
         // L'app che muore durante il calcolo lascia il segno; la volta dopo riprova.
-        trace.writeText("1 20260102 1")
+        trace.writeText("1\n20260102 1")
         assertEquals(phoneAnswer, engine(d).route(trip(near)))
         assertFalse(trace.exists())
-        trace.writeText("1 20260102 2")
+        trace.writeText("1\n20260102 2")
         assertTrue(phone(d).stuck)
         assertEquals(netAnswer.second, engine(d).route(trip(near)))
         // Una versione nuova dell'app ci riprova.
         assertFalse(phone(d, "2").stuck)
         assertEquals(phoneAnswer, phone(d, "2").route(trip(near)))
+    }
+
+    /** Un motore che uccide l'app ogni volta: con una mappa nuova ogni notte l'app non deve morire ogni giorno. */
+    @Test fun seMuoreConDueMappeDiverseRestaSpento() {
+        val trace = File(dir, "calcolo")
+        var deaths = 0
+        // Quello che resta sul disco se l'app muore mentre il motore calcola.
+        fun trips(d: MapData, app: String = "1") = repeat(5) {
+            var left = ""
+            val e = PhoneEngine(d, { """{"mjolnir":{"tile_dir":""}}""" }, File(dir, "valhalla.json"), trace, app) {
+                object : Valhalla {
+                    override fun route(request: String): String { left = trace.readText(); throw IllegalStateException("morta") }
+                    override fun close() { }
+                }
+            }
+            try { e.route(trip(near)); fail() } catch (x: RouteFailure) { }
+            if (left.isNotEmpty()) { deaths++; trace.writeText(left) }
+        }
+        val d = map("20260101")
+        trips(d)
+        assertEquals(2, deaths)
+        for (day in listOf("20260102", "20260103", "20260105")) {
+            MapUpdate(d, { name, from -> from to File(published, if (name == MapIndex.NAME) "indice-$day.json" else name).inputStream() }).run()
+            trips(d)
+            assertEquals("con la mappa del $day", 3, deaths)
+        }
+        assertTrue(phone(d).stuck)
+        // Con un'altra versione dell'app si riprova, e se va bene i segni spariscono.
+        assertEquals(phoneAnswer, phone(d, "2").route(trip(near)))
+        assertFalse(trace.exists())
+        d.close()
     }
 }

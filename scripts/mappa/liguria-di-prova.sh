@@ -4,7 +4,7 @@
 set -euo pipefail
 WORK=$(mkdir -p "$1" && cd "$1" && pwd); OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 QUI=$(cd "$(dirname "$0")" && pwd)
-export LIMITI=7.4,43.7,10.1,44.7 PERCORSI=nessuno SEMAFORI_MINIMI=100
+export LIMITI=7.4,43.7,10.1,44.7 PERCORSI=nessuno SEMAFORI_MINIMI=100 REGIONI=0
 PRIMA=
 for v in 20260101 20260102; do
   if [ -z "$PRIMA" ]; then
@@ -22,7 +22,6 @@ for v in 20260101 20260102; do
   rm -rf "$WORK/uscita"
   OSM_PBF=$OSM_PBF VERSIONE=$v "$QUI/prepara.sh" "$WORK" "$WORK/uscita" $PRIMA
   (cd "$WORK" && venv/bin/python "$QUI/attesi.py" oggi "$QUI/../../app/src/main/assets/valhalla.json" "$WORK/uscita" $v 2>&1 | grep -v "WARN\|ERROR.*tar")
-  rm -f "$WORK/uscita/da-togliere.txt"
   cp "$WORK/uscita/indice-1.json" "$WORK/uscita/indice-$v.json"
   mv "$WORK"/uscita/* "$OUT/"
   PRIMA=$OUT

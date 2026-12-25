@@ -10,6 +10,11 @@ on:
     # I cambi del giorno escono alle 00:18 UTC. Non all'ora esatta, quando GitHub ha la coda più lunga.
     - cron: "37 0 * * *"
   workflow_dispatch:
+    inputs:
+      da_capo:
+        description: "Ricomincia da zero: tutti i telefoni riscaricano la mappa intera"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,22 +49,13 @@ jobs:
           df -h /
       - name: Prepara la mappa
         run: |
-          PRIMA=
-          if gh release view mappa --json assets -q '.assets[].name' 2> /dev/null | grep -qx indice-1.json; then
-            PRIMA=https://github.com/$GH_REPO/releases/download/mappa
-          fi
+          PRIMA=$(scripts/mappa/pubblica.sh prima "$DA_CAPO")
           # Il token serve solo per pubblicare: qui girano programmi di altri.
           env -u GH_TOKEN scripts/mappa/prepara.sh lavoro uscita $PRIMA
+        env:
+          DA_CAPO: ${{ inputs.da_capo && 'da-capo' || '' }}
       - name: Pubblica
-        run: |
-          [ -f uscita/indice-1.json ] || { echo "niente di nuovo"; exit 0; }
-          gh release view mappa > /dev/null 2>&1 || gh release create mappa --prerelease --title "Mappa per il telefono" \
-            --notes "Strade e mappa d'Italia per l'app, aggiornate ogni notte. Dati © OpenStreetMap contributors, licenza ODbL 1.0 (https://www.openstreetmap.org/copyright). Schema © OpenMapTiles."
-          cd uscita
-          # L'elenco per ultimo: chi lo legge deve trovare già tutto il resto. I file vecchi si tolgono solo dopo.
-          ls | grep -vx -e indice-1.json -e da-togliere.txt | xargs -n 20 gh release upload mappa --clobber
-          gh release upload mappa indice-1.json --clobber
-          while read -r f; do gh release delete-asset mappa "$f" --yes || true; done < da-togliere.txt
+        run: scripts/mappa/pubblica.sh pubblica uscita
       - name: Resta acceso
         # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni notte dovrebbe
         # azzerare il conto, ma GitHub non lo promette. Se si spegne lo stesso, nel menu dell'app si vede la data ferma.

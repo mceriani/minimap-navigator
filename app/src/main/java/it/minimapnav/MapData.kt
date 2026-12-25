@@ -271,6 +271,8 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
 
     private fun markBroken() = lock.write {
         broken = true
+        // Un aggiornamento a metà può contenere copie dei pezzi rovinati.
+        dir.listFiles { f -> f.name.endsWith(UNFINISHED) }.orEmpty().forEach { it.deleteRecursively() }
         read(state)?.let { write(state, it.put("guasta", true)) }
     }
 
@@ -279,6 +281,8 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
         val lacking = maxOf(bytes, 0) + SPARE - free()
         if (lacking > 0) throw NoRoom(lacking)
     }
+
+    fun fits(bytes: Long) = try { room(bytes); true } catch (e: NoRoom) { false }
 
     /** Butta via quello che non serve alla mappa in uso né a quella in arrivo. */
     private fun tidy() {

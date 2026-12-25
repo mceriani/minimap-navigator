@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -58,7 +59,10 @@ object PhoneMap {
             changed()
         }, "mappa").start()
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = reconnect()
+            override fun onAvailable(network: Network) {
+                tiles.online()
+                reconnect()
+            }
         })
     }
 
@@ -83,8 +87,15 @@ object PhoneMap {
 
     fun state(): PhoneMapState {
         val p = progress
-        return have.copy(working = p != null, updating = p?.whole == false, waiting = p == null && MapJob.waiting(app), wanted = MapJob.wanted(app), checked = MapJob.checked(app), trouble = if (p == null) MapJob.trouble(app) else "",
+        return have.copy(working = p != null, updating = p?.whole == false, waiting = p == null && MapJob.waiting(app), wifi = freeNetwork(), wanted = MapJob.wanted(app), checked = MapJob.checked(app), trouble = if (p == null) MapJob.trouble(app) else "",
             percent = if (p == null || p.total == 0L) 0 else (p.done * 100 / p.total).toInt())
+    }
+
+    /** C'è una rete con cui la mappa si può scaricare: di solito il Wi-Fi. */
+    private fun freeNetwork(): Boolean {
+        val c = app.getSystemService(ConnectivityManager::class.java)
+        val can = c.getNetworkCapabilities(c.activeNetwork ?: return false) ?: return false
+        return can.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun look() {

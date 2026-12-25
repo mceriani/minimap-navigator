@@ -60,7 +60,8 @@ class MapUpdate(private val data: MapData, private val source: MapSource, privat
             // Dopo un mese fermi conviene la mappa intera: ogni giorno saltato è un passaggio in più su quasi tutti i pezzi. E le differenze
             // potrebbero pesare di più, o non esserci più.
             val base = index.bases.lastOrNull()
-            if (days != null && (base == null || days.size <= MAX_DAYS && days.sumOf { it.size } < base.size)) {
+            // Però la mappa intera si scarica accanto a quella vecchia: se non ci sta, meglio tanti passaggi che restare fermi.
+            if (days != null && (base == null || days.size <= MAX_DAYS && days.sumOf { it.size } < base.size || !data.fits(needed(base)))) {
                 advance(index, days)
                 return true
             }
@@ -73,8 +74,8 @@ class MapUpdate(private val data: MapData, private val source: MapSource, privat
         // Una mappa cominciata si finisce, se i suoi file ci sono ancora: ricominciare con quella nuova butterebbe via quanto scaricato.
         val base = index.bases.firstOrNull { it.version == data.arrivingVersion() } ?: index.bases.lastOrNull() ?: throw BadMapFile("nessuna mappa intera pubblicata")
         val left = { val done = data.arrivedZones(); base.zones.filter { it.name !in done } }
-        // Meglio dirlo prima di cominciare che fermarsi a metà. Solo la zona in corso occupa due volte, scaricata e aperta.
-        left().let { z -> if (z.isNotEmpty()) data.room(z.sumOf { it.room } + z.maxOf { it.size }) }
+        // Meglio dirlo prima di cominciare che fermarsi a metà.
+        needed(base).let { if (it > 0) data.room(it) }
         data.startArrival(base)
         while (true) {
             val zones = left()
@@ -87,8 +88,16 @@ class MapUpdate(private val data: MapData, private val source: MapSource, privat
             file.delete()
         }
         val days = index.path(base.version).orEmpty()
-        data.endArrival(if (days.isEmpty()) index.data else "")
+        // La versione è il giorno dei dati: con le differenze ancora da mettere, l'ora esatta non la sa nessuno.
+        data.endArrival(if (days.isEmpty()) index.data else base.version.let { "${it.take(4)}-${it.substring(4, 6)}-${it.drop(6)}T00:00:00Z" })
         if (days.isNotEmpty()) advance(index, days)
+    }
+
+    /** Lo spazio che serve ancora per la mappa intera [base]. Solo la zona in corso occupa due volte, scaricata e aperta. */
+    private fun needed(base: MapBase): Long {
+        val done = if (data.arrivingVersion() == base.version) data.arrivedZones() else emptySet()
+        val left = base.zones.filter { it.name !in done }
+        return if (left.isEmpty()) 0 else left.sumOf { it.room } + left.maxOf { it.size }
     }
 
     private fun advance(index: MapIndex, days: List<MapDay>) {

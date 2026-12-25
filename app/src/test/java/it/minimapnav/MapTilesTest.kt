@@ -75,6 +75,46 @@ class MapTilesTest {
         assertArrayEquals(mine, t.answer(url(bari))!!.body)
         online = false
         t.answer(url(bari))!!.let { assertArrayEquals(mine, it.body); assertTrue(it.seconds < 100) }
+        // Ha appena fallito: si ricorda, e non si richiede a ogni riquadro.
+        val before = asked.size
+        assertArrayEquals(mine, t.answer(url(bari))!!.body)
+        assertEquals(before, asked.size)
+    }
+
+    /** In montagna: il telefono dice che la rete c'è, ma i collegamenti non arrivano mai. */
+    @Test fun alConfineConUnaReteMutaLaMappaSiVedeSubito() = map().use { d ->
+        val mine = d.withMap { it!!.tiles.get(PieceId.tile(14, bari.first, bari.second).key) }
+        var mute = true
+        val tried = java.util.concurrent.atomic.AtomicInteger()
+        var now = 0L
+        val t = MapTiles({ d }, { url ->
+            tried.incrementAndGet()
+            if (mute) { Thread.sleep(4_000); throw IOException("nessuna risposta") }
+            if (url == MapStyle.SOURCE_URL) 200 to """{"tiles":["https://tiles.openfreemap.org/planet/x/{z}/{x}/{y}.pbf"]}""".toByteArray() else 200 to "rete".toByteArray()
+        }, { null }, File(dir, "indirizzo.txt"), 500, { now })
+        fun twelve(): Long {
+            val start = System.nanoTime()
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(12)
+            (1..12).map { pool.submit(java.util.concurrent.Callable { t.answer(url(bari))!! }) }.forEach { assertArrayEquals(mine, it.get().body) }
+            pool.shutdown()
+            return (System.nanoTime() - start) / 1_000_000
+        }
+        twelve().let { assertTrue("$it ms", it < 2_000) }
+        // Per un minuto non si aspetta più niente.
+        val before = tried.get()
+        twelve().let { assertTrue("$it ms", it < 200) }
+        assertEquals(before, tried.get())
+        // Torna la rete: subito se lo dice Android, altrimenti dopo il minuto.
+        mute = false
+        assertArrayEquals(mine, t.answer(url(bari))!!.body)
+        Thread.sleep(4_000)
+        t.online()
+        assertEquals("rete", String(t.answer(url(bari))!!.body))
+        mute = true
+        assertArrayEquals(mine, t.answer(url(bari))!!.body)
+        mute = false
+        now += 61_000
+        assertEquals("rete", String(t.answer(url(bari))!!.body))
     }
 
     @Test fun allEsteroSoloLaRete() = map().use { d ->
@@ -106,9 +146,12 @@ class MapTilesTest {
         assertTrue(s.short.startsWith("Non c'è"))
         assertEquals("Scaricata al 35%", s.copy(working = true, percent = 35).short)
         assertEquals("Aspetto il Wi-Fi", s.copy(waiting = true).short)
+        // Il Wi-Fi c'è: è Android che fa passare qualche minuto prima di riprovare.
+        s.copy(waiting = true, wifi = true).let { assertEquals("Riprendo tra poco", it.short); assertFalse(it.long.any { l -> "Wi-Fi" in l }) }
         // I dati delle 23:30 UTC in Italia sono già del giorno dopo.
         val whole = s.copy(present = true, whole = true, data = "2025-12-24T23:30:00Z", bytes = 3_940_000_000)
         assertEquals("Tutta l'Italia, dati del 25 dicembre 2025", whole.short)
+        assertEquals("Tutta l'Italia, dati dell'8 novembre 2025", whole.copy(data = "2025-11-08T10:00:00Z").short)
         assertTrue(whole.long[0], whole.long[0].endsWith("Occupa 3,9 GB."))
         assertEquals("Incompleta: continua con il Wi-Fi", s.copy(present = true).short)
     }

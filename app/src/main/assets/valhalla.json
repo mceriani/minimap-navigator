@@ -315,6 +315,6 @@
     }
    }
   },
-  "allow_hard_exclusions": false
+  "allow_hard_exclusions": true
  }
 }

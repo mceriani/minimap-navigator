@@ -32,26 +32,31 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
           df -h / /mnt
-      - name: Quali giorni ci sono
+      - name: Le strade di quattro giorni di fila
         run: |
-          B=https://download.geofabrik.de/europe
+          mkdir giorni; B=https://download.geofabrik.de/europe
+          # Geofabrik chiude il collegamento a molti server in affitto: se non risponde subito, si parte dal pianeta intero della settimana scorsa.
           for g in $(seq 1 14); do
             f=italy-$(date -u -d "-$g day" +%y%m%d).osm.pbf
-            c=$(curl -sIL -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 --retry-all-errors --connect-timeout 20 $B/$f || true)
-            echo "$f $c"; [ "$c" != 200 ] || echo "$f" >> giorni.txt
+            c=$(curl -sSIL -o /dev/null -w '%{http_code}' --connect-timeout 15 $B/$f) || { echo "Geofabrik non risponde"; break; }
+            echo "$f $c"; [ "$c" != 200 ] || echo "$f" >> geofabrik.txt
           done
-          # Quattro giorni di fila, dal più vecchio: tre notti di differenze.
-          sort giorni.txt | tail -4 > scelti.txt; cat scelti.txt; [ "$(wc -l < scelti.txt)" -ge 2 ]
+          if [ -s geofabrik.txt ]; then
+            for f in $(sort geofabrik.txt | tail -4); do curl -sSfL --retry 8 --retry-delay 30 --retry-all-errors -o giorni/20${f:6:6}.osm.pbf "$B/$f"; done
+          else
+            scripts/mappa/giorni_dal_pianeta.sh giorni 4
+          fi
+          ls -la giorni; df -h /
       - name: Un giorno dopo l'altro
         run: |
           mkdir -p pubblicata; PRIMA=
-          while read -r f <&3; do
-            echo "######## $f"
-            curl -sSfL --retry 12 --retry-delay 30 --retry-all-errors --connect-timeout 20 -o dati.osm.pbf "https://download.geofabrik.de/europe/$f"
+          for f in giorni/*.osm.pbf; do
+            v=$(basename "$f" .osm.pbf); echo "######## $v"; SECONDS=0
             rm -rf uscita
-            OSM_PBF=$PWD/dati.osm.pbf VERSIONE=20${f:6:6} scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            OSM_PBF=$PWD/$f VERSIONE=$v scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            echo "######## $v: $((SECONDS / 60)) minuti"
             mv uscita/* pubblicata/
             # Tiene l'indice nuovo; i file vecchi servono per rifare la mappa di ieri.
             PRIMA=$PWD/pubblicata
             ls -laS pubblicata | grep -v base- ; ls pubblicata | grep -c base-; ls -laS pubblicata | grep base- | head -5; df -h /
-          done 3< scelti.txt
+          done

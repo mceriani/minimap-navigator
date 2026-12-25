@@ -39,7 +39,7 @@ if [ -z "$PBF" ]; then
   # Geofabrik a volte rifiuta i computer in affitto: allora lo stesso ritaglio da OpenStreetMap Francia.
   get https://download.geofabrik.de/europe/italy-latest.osm.pbf "$PBF" || get https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf "$PBF"
 fi
-[ -f confine.poly ] || get https://download.openstreetmap.fr/polygons/europe/italy.poly confine.poly || get https://download.geofabrik.de/europe/italy.poly confine.poly
+cp "$HERE/italia.poly" confine.poly
 # Le velocità medie misurate: le stesse del server pubblico, così i minuti di viaggio tornano.
 [ -f velocita.json ] || get https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/master/default_speeds.json velocita.json
 DATA=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$PBF")

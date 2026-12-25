@@ -97,6 +97,9 @@ object Geo {
     /** Vista tonda: quanto è largo il cerchio a [y] dall'alto. */
     fun dialWidthAt(y: Float): Float = 2 * sqrt((360.0 * 360 - (y - 360.0) * (y - 360)).coerceAtLeast(0.0)).toFloat()
 
+    /** Il riquadro di zoom 14 in cui sta [p]. */
+    fun tile(p: LL): Pair<Int, Int> = tilesAround(p, 0.0).first()
+
     /** I riquadri di mappa più dettagliati (zoom 14) toccati da un quadrato di [meters] metri attorno al punto. */
     fun tilesAround(p: LL, meters: Double): Set<Pair<Int, Int>> {
         val (north, east) = move(p.lat, p.lon, PI / 4, meters * sqrt(2.0))

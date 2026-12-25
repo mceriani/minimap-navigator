@@ -377,6 +377,17 @@ def same(a, b):
     print(f"mappe identiche: {len(ka)} pezzi")
 
 
+def room(path):
+    """Quanto occupa una zona sul telefono: strade aperte, riquadri ancora compressi."""
+    total = 0
+    with open(path, "rb") as f:
+        f.seek(len(MAGIC))
+        while (e := ENTRY.unpack(f.read(ENTRY.size)))[0]:
+            total += e[8] if e[0] == TILE else e[7]
+            f.seek(e[8], 1)
+    return total
+
+
 def chain(index_file):
     with open(index_file) as f:
         index = json.load(f)
@@ -409,6 +420,7 @@ def index(out, old_index, version, data_time):
     if zones:
         for z in zones:
             place = z["nome"].removesuffix(".bin").split("-", 2)[2]
+            z["spazio"] = room(os.path.join(out, z["nome"]))
             if place != "comune":
                 z["riga"], z["colonna"] = map(int, place.split("_"))
         bases = [b for b in bases if b["versione"] != version] + [{"versione": version, "zone": zones}]

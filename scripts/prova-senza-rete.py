@@ -95,7 +95,11 @@ def main(cartella):
 
     def posizioni():
         while not fatto.is_set():
-            fermo(dove[0], 1, dove[1])
+            (lat, lon), ms = dove
+            fermo((lat, lon), 1, ms)
+            # Verso est, alla velocità detta, se intanto non è stata spostata.
+            if ms and dove[0] == (lat, lon):
+                dove[0] = (lat, lon + ms / 79_400)
     dove = [GENOVA, 0.0]
     threading.Thread(target=posizioni, daemon=True).start()
     serve(n.apri("--ei", "style", "0", "--es", "options", n.OPZIONI), "le strade si vedono senza rete")
@@ -115,12 +119,16 @@ def main(cartella):
     serve(n.aspetta(lambda: "percorso pronto (CLOSED)" in n.registro(), 40), "strada chiusa: un'altra strada senza rete")
     time.sleep(6)
     n.foto("senza-rete-3-strada-chiusa")
+    time.sleep(6)
+    n.foto("senza-rete-3b-strada-chiusa")
     time.sleep(3)
     # L'auto ricompare da un'altra parte: il percorso va rifatto.
     dove[:] = [NERVI, 8.0]
     serve(n.aspetta(lambda: "percorso pronto (OFF_ROUTE)" in n.registro(), 60), "il ricalcolo funziona senza rete")
     time.sleep(8)
     n.foto("senza-rete-4-ricalcolo")
+    time.sleep(6)
+    n.foto("senza-rete-4b-ricalcolo")
     time.sleep(3)
     fatto.set()
     r = n.registro()

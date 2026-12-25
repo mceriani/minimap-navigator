@@ -112,11 +112,15 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val SHORT_OPEN = 12
         /** Fuori da una piega le due carreggiate non sono una davanti all'altra per qualche metro. */
         private const val WEDGE_M = 3.0
-        private const val TRIES = 2
+        /** Fino a quanto dalla linea di una strada il capo di un'altra le è attaccato. */
+        private const val WELD_M = 1.0
+        private const val LINK_M = 90.0
+        private const val TRIES = 4
         /** Quanto vicino alla mezzeria, e quanto nello stesso verso, un vialetto è dentro allo spartitraffico. */
         private const val AMID_M = 4.0
         private const val AMID_ALONG = 0.9
         private const val HOPS = 3
+        private const val SAME_WAY = 0.8
         private const val SQUEEZED_M = 1.5
         /** Quanti metri di strada servono per ogni metro di cui una carreggiata si scosta. */
         private const val BELLY = 35.0
@@ -143,7 +147,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val (roads, far) = all.partition { it.size >= RoadWidths.STREET && (!it.tunnel || passage(it)) && near(it) }
             val rings = roads.map { it.half || ring(it, kx) }
             val shaped = roads.mapIndexed { i, r -> if (rings[i] == r.half) r else r.oneWay() }
-            val curves = curved(shaped, kx)
+            val alleys = far.filter { !it.tunnel && near(it) }
+            val curves = welded(curved(shaped, kx), shaped, alleys.map { r -> r.points.map { P(it.lon * kx, it.lat * KY) } }, alleys)
 
             // Le stradine si attaccano alle altre: se la strada si scosta, il loro capo la segue.
             val nodes = HashMap<Long, Node>()
@@ -168,7 +173,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             }
             for (l in curves) if (closed(l)) l.toMutableList().let { rail -> for (p in l) rounds[node(p.x, p.y)] = rail }
             val paths = shaped.mapIndexed { i, r -> path(r, curves[i]) }
-            val lanes = far.filter { !it.tunnel && near(it) }.associateWith { r -> path(r, r.points.map { P(it.lon * kx, it.lat * KY) }) }
+            val lanes = alleys.associateWith { r -> path(r, r.points.map { P(it.lon * kx, it.lat * KY) }) }
             round(paths, rounds)
             val under = HashMap<Long, ArrayList<P>>()
             for (p in DemoRoute.steps(trip, STEP_M)) P(p.first.lon * kx, p.first.lat * KY).let { under.getOrPut(key(floor(it.x / CELL_M).toInt(), floor(it.y / CELL_M).toInt())) { ArrayList() }.add(it) }
@@ -275,6 +280,48 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 out
             }
         }
+        /**
+         * Nei dati una via può attaccarsi in mezzo a un tratto dritto, dove l'altra strada non ha un punto: se la strada si scostasse, lei resterebbe
+         * indietro. Qui l'altra strada riceve il punto che manca.
+         */
+        private fun welded(curves: List<List<P>>, roads: List<DrawnRoad>, alleys: List<List<P>>, lanes: List<DrawnRoad>): List<List<P>> {
+            class Side(val road: Int, val i: Int)
+            val cells = HashMap<Long, ArrayList<Side>>()
+            for ((r, l) in curves.withIndex()) for (i in 1 until l.size) {
+                val a = l[i - 1]; val b = l[i]
+                for (x in floor((min(a.x, b.x) - WELD_M) / CELL_M).toInt()..floor((max(a.x, b.x) + WELD_M) / CELL_M).toInt())
+                    for (y in floor((min(a.y, b.y) - WELD_M) / CELL_M).toInt()..floor((max(a.y, b.y) + WELD_M) / CELL_M).toInt()) cells.getOrPut(key(x, y)) { ArrayList() }.add(Side(r, i))
+            }
+            val more = HashMap<Int, ArrayList<Triple<Int, Double, P>>>()
+            fun weld(l: List<P>, self: Int, level: Int) {
+                if (l.size < 2 || closed(l)) return
+                for (p in listOf(l.first(), l.last())) {
+                    var best = WELD_M
+                    var to: Side? = null
+                    var at = 0.0
+                    for (s in cells[key(floor(p.x / CELL_M).toInt(), floor(p.y / CELL_M).toInt())].orEmpty()) {
+                        if (s.road == self || level(roads[s.road]) != level) continue
+                        val a = curves[s.road][s.i - 1]; val b = curves[s.road][s.i]
+                        val ex = b.x - a.x; val ey = b.y - a.y
+                        val m = ex * ex + ey * ey
+                        if (m < 1e-6) continue
+                        val t = ((p.x - a.x) * ex + (p.y - a.y) * ey) / m
+                        // Se c'è già un punto lì vicino, si attaccano da soli.
+                        if (t * sqrt(m) < WELD_M / 4 || (1 - t) * sqrt(m) < WELD_M / 4) { if (dist(p, a) < WELD_M / 4 || dist(p, b) < WELD_M / 4) { to = null; break }; continue }
+                        val d = dist(p, P(a.x + ex * t, a.y + ey * t))
+                        if (d < best) { best = d; to = s; at = t }
+                    }
+                    to?.let { more.getOrPut(it.road) { ArrayList() }.add(Triple(it.i, at, p)) }
+                }
+            }
+            for ((r, l) in curves.withIndex()) weld(l, r, level(roads[r]))
+            for ((r, l) in alleys.withIndex()) weld(l, -1, level(lanes[r]))
+            return curves.mapIndexed { r, l ->
+                val new = more[r]?.groupBy { it.first } ?: return@mapIndexed l
+                l.flatMapIndexed { i, p -> new[i].orEmpty().sortedBy { it.second }.map { it.third } + p }
+            }
+        }
+
         private fun closed(l: List<P>) = l.size > 3 && dist(l.first(), l.last()) < 0.3
         private fun dist(a: P, b: P) = sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y))
         private fun cosine(a: P, p: P, b: P) = ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / (dist(a, p) * dist(p, b)).coerceAtLeast(1e-9)
@@ -285,8 +332,18 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int)
             val cells = HashMap<Long, ArrayList<Seg>>()
             val reach = paths.maxOfOrNull { p -> p.nodes.indices.maxOf { p.half(it, trip) } }?.let { it * 2 + gap + WIDE_M } ?: return Pair(emptyList(), emptyList())
-            val single = paths.filter { it.road.half || it.road.ramp }
-            val ranked = single + paths.filter { !it.road.half && !it.road.ramp }
+            // Il pezzetto di strada che passa da una carreggiata a quella opposta non è una terza carreggiata: le attraversa e basta.
+            val on = HashMap<Node, ArrayList<Pair<Path, Int>>>()
+            for (p in paths) for ((i, n) in p.nodes.withIndex()) if (n.near.size > 2) on.getOrPut(n) { ArrayList(3) }.add(p to i)
+            fun link(p: Path): Boolean {
+                val a = p.nodes.first(); val b = p.nodes.last()
+                if (a === b || p.nodes.size * STEP_M > LINK_M) return false
+                return on[a].orEmpty().any { (x, i) -> x !== p && x.road.half && on[b].orEmpty().any { (y, k) -> y !== p && y !== x && y.road.half &&
+                    x.along(i).let { u -> y.along(k).let { v -> u.x * v.x + u.y * v.y } < -BESIDE && abs(u.x * (b.y - a.y) - u.y * (b.x - a.x)).let { it > 2 && it < x.half(i, trip) + y.half(k, trip) + gap + WIDE_M } } } }
+            }
+            val whole = paths.filterNot(::link)
+            val single = whole.filter { it.road.half || it.road.ramp }
+            val ranked = single + whole.filter { !it.road.half && !it.road.ramp }
             for ((o, p) in ranked.withIndex()) for (i in 0 until p.nodes.size - 1) {
                 val a = p.nodes[i]; val b = p.nodes[i + 1]
                 val s = Seg(p, o, i, a, b)
@@ -447,11 +504,14 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     var k = 0
                     while (k < chain.size) {
                         // A un incrocio per qualche passo la carreggiata di fronte può mancare: lo spartitraffico riprende subito dopo.
+                        // Una strada divisa che la incrocia ha il suo, di spartitraffico.
+                        fun way(n: Node) = open.getValue(n)[0].let { it.path.along(it.i) }
+                        val u = way(chain[k])
                         var step = listOf(chain[k++])
                         val seen = HashSet<Node>(step)
                         for (hop in 0..HOPS) {
                             val next = step.flatMap { it.near }.filter { seen.add(it) }
-                            for (m in next) if (m in open && done.add(m)) chain.add(m)
+                            for (m in next) if (m in open && m !in done && abs(way(m).let { it.x * u.x + it.y * u.y }) > SAME_WAY) { done.add(m); chain.add(m) }
                             step = next.filter { it !in open }
                             if (step.isEmpty()) break
                         }

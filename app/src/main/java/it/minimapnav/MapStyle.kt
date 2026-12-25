@@ -190,7 +190,7 @@ object MapStyle {
             put("parchi", "fill", SOURCE, obj("fill-color" to hex(s.park)), sourceLayer = "park")
         }
         // Le vasche che si riempiono solo quando piove sono quasi sempre un prato: disegnate come laghi ingannerebbero.
-        put("acqua", "fill", SOURCE, obj("fill-color" to hex(s.water)), filter = ex("!=", get("intermittent"), 1), sourceLayer = "water")
+        put("acqua", "fill", SOURCE, obj("fill-color" to hex(s.water)), filter = ex("any", ex("!=", get("intermittent"), 1), ex("!=", get("class"), "pond")), sourceLayer = "water")
         put("fiumi", "line", SOURCE, obj("line-color" to hex(s.water), "line-width" to byZoom(12 to 1.5, 16 to 6, 18 to 14)), ROUND, sourceLayer = "waterway")
         if (buildings) {
             // Sopra prati e acqua, che se no li taglierebbero, e sotto tutte le strade.

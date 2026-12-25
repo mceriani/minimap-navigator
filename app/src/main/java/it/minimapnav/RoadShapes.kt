@@ -155,7 +155,7 @@ class RoadShapes(lat: Double) {
         wedges.removeAll { w -> w.points.map(::toXY).let { l -> val n = l.size / 2; listOf(mix(l[0], l[2 * n - 1], 0.5), mix(l[n - 1], l[n], 0.5)).all { p -> track.size > 1 && away(p, track) < TOUCH_M } } }
         val (rings, islands, circles) = rings(drawn, greens, zoom, mpd, track)
         val left = withoutTrip(open, sharp.map(::toXY), RoadWidths.ridden.at(zoom) * mpd / 2)
-        val joints = (joints(left.filter { it.size >= RoadWidths.STREET }, drawn, open.filter { it.size == RoadWidths.SERVICE }, ours, zoom, mpd, circles, track) +
+        val joints = (joints(left.filter { it.size >= RoadWidths.STREET }, drawn, open.filter { it.size == RoadWidths.SERVICE }, ours, zoom, mpd, circles, track, drawn.mapNotNull { l -> circle(l.points)?.takeIf { it.r > RING_MAX_M }?.let { rounded(l.points) }?.let { (c, r) -> Circle(c.x, c.y, r, l.half, l.size) } }, bare) +
             tips(left, open, lines.filter { it.tunnel }, c, reachM, RoadWidths.edge(zoom) / 2 * mpd) + tripEnds(open, ours, track, max(12.0, 14 * mpd)) + tapers(left, track, RoadWidths.ridden.at(zoom) * mpd / 2) +
             wedges + ArrayList<Shape>().also { out -> for (l in left) if (l.patch) ribbon(out, l.points, l.size, step = 2.0) { l.half } }).map { underBridges(it, open, ours) }.sortedBy { it.size }
         val (borders, mouths) = borders(left, open, ours, zoom, mpd, still)
@@ -1464,7 +1464,7 @@ class RoadShapes(lat: Double) {
      * Piccoli pezzi di strada in più, dove due larghezze o due direzioni si incontrano e i dati lascerebbero uno spigolo. Il loro bordo è una
      * linea sotto, come per le altre strade.
      */
-    private fun joints(roads: List<Line>, all: List<Line>, lanes: List<Line>, ours: List<Line>, zoom: Double, mpd: Double, circles: List<Circle>, route: List<P>): List<Shape> {
+    private fun joints(roads: List<Line>, all: List<Line>, lanes: List<Line>, ours: List<Line>, zoom: Double, mpd: Double, circles: List<Circle>, route: List<P>, wide: List<Circle>, bare: List<List<P>>): List<Shape> {
         val out = ArrayList<Shape>()
         // Punti quasi uguali darebbero direzioni a caso.
         val lines = roads.mapNotNull { l ->
@@ -1473,9 +1473,10 @@ class RoadShapes(lat: Double) {
             if (pts.size > 1) Line(pts, l.size, l.half, l.oneWay, ramp = l.ramp) else null
         }
         val segs = all.flatMap { l -> l.points.zipWithNext { a, b -> Seg(a, b, l.size, l.half) } }
-        mouths(out, lines, segs, circles)
+        val bridges = all.filter { it.bridge && it.layer >= 0 }
+        mouths(out, lines, segs, circles + wide, bare, bridges)
         val ridden = ArrayList<Shape>()
-        mouths(ridden, ours, segs, circles)
+        mouths(ridden, ours, segs, circles + wide, bare, bridges)
         narrowings(ridden, ours, segs, lanes.flatMap { l -> l.points.zipWithNext { a, b -> Seg(a, b, l.size, l.half) } }, circles, route, max(25.0, 13 * mpd))
         merges(out, lines, segs, max(12.0, 7 * mpd))
         bends(out, lines, segs, circles)
@@ -1499,11 +1500,14 @@ class RoadShapes(lat: Double) {
     }
 
     /** Imbocchi delle rotonde piccole: un cerchio che tocca il ciglio della strada e l'anello, e si riempie lo spazio tra i tre. */
-    private fun mouths(out: MutableList<Shape>, lines: List<Line>, segs: List<Seg>, circles: List<Circle>) {
+    private fun mouths(out: MutableList<Shape>, lines: List<Line>, segs: List<Seg>, circles: List<Circle>, bare: List<List<P>>, bridges: List<Line>) {
         for (c in circles) {
             val rim = c.r + c.half
             val fillet = (rim * 0.5).coerceIn(3.0, 9.0)
             val center = P(c.x, c.y)
+            val reach = fillet * 3
+            // Un ponte che scavalca l'anello non ci sbocca.
+            val over = bridges.filter { b -> abs(c.from(b.points.first()) - c.r) > TOUCH_M && abs(c.from(b.points.last()) - c.r) > TOUCH_M && b.points.any { c.from(it) < rim } }
             for (l in lines) {
                 val q = l.points
                 if (q.none { c.from(it) < c.r + max(3.0, c.half) }) continue
@@ -1517,41 +1521,64 @@ class RoadShapes(lat: Double) {
                     val d = toward(a, b)
                     val start = mix(a, b, inside).let { P(it.x - d.x * 0.4, it.y - d.y * 0.4) }
                     if (((start.x - c.x) * d.x + (start.y - c.y) * d.y) / c.from(start) < 0.35) continue
+                    if (over.any { away(start, it.points) < TOUCH_M }) continue
                     val path = arrayListOf(start)
                     var j = if (v > 0) i else i - 1
                     var m = 0.0
-                    while (j in q.indices && m < fillet + 0.4) {
+                    while (j in q.indices && m < reach) {
                         val len = dist(q[j], path.last())
-                        if (m + len >= fillet + 0.4) { path.add(mix(path.last(), q[j], (fillet + 0.4 - m) / len)); m = fillet + 0.4 }
+                        if (m + len >= reach) { path.add(mix(path.last(), q[j], (reach - m) / len)); m = reach }
                         else { path.add(q[j]); m += len }
                         j += v
                     }
-                    if (m < fillet + 0.3) {
-                        val more = along(segs, path.last(), toward(path[path.size - 2], path.last()), fillet + 0.4 - m, l.size)
+                    if (m < reach - 0.1) {
+                        val more = along(segs, path.last(), toward(path[path.size - 2], path.last()), reach - m, l.size)
                         more?.let { path.addAll(it.points.drop(1)) }
                     }
-                    val dir = toward(path[0], path.last())
-                    val n = P(-dir.y, dir.x)
-                    val aside = (path[0].x - center.x) * n.x + (path[0].y - center.y) * n.y
+                    // La strada può girare subito fuori dall'anello: il cerchio si cerca lungo il suo ciglio vero, non lungo una retta.
+                    val m0 = DoubleArray(path.size)
+                    for (k in 1 until path.size) m0[k] = m0[k - 1] + dist(path[k - 1], path[k])
+                    val first = toward(path[0], path[1])
+                    val last = toward(path[path.size - 2], path.last())
+                    fun on(s: Double): P {
+                        if (s <= 0) return P(path[0].x + first.x * s, path[0].y + first.y * s)
+                        if (s >= m0.last()) return P(path.last().x + last.x * (s - m0.last()), path.last().y + last.y * (s - m0.last()))
+                        val k = m0.indexOfFirst { it >= s }.coerceAtLeast(1)
+                        return mix(path[k - 1], path[k], (s - m0[k - 1]) / (m0[k] - m0[k - 1]).coerceAtLeast(1e-9))
+                    }
+                    // Si parte dal punto più vicino al centro: da lì il ciglio esce dall'anello una volta sola.
+                    val nearest = -((path[0].x - c.x) * first.x + (path[0].y - c.y) * first.y)
                     for (g in intArrayOf(1, -1)) {
-                        val e = l.half + aside * g
-                        val x2 = (rim + fillet) * (rim + fillet) - (e + fillet) * (e + fillet)
-                        if (e <= -fillet || e > rim * 0.92 || x2 <= 0) continue
-                        val x = sqrt(x2)
-                        val end = atan2(-(e + fillet), -x)
-                        val arc = (0..10).map { k -> (-PI / 2 + (end + PI / 2) * k / 10).let { P(x + fillet * cos(it), e + fillet + fillet * sin(it)) } }
-                        val inner = sqrt(max(0.0, rim * rim - e * e))
-                        val shape = arc + listOf(P(arc[10].x * 0.95, arc[10].y * 0.95), P(inner - 0.6, e - 0.6), P(x, e - 0.6))
-                        fun place(q: P) = P(c.x + dir.x * q.x + n.x * q.y * g, c.y + dir.y * q.x + n.y * q.y * g)
-                        // Se la strada gira subito, il raccordo non la tocca più e resterebbe da solo, a punta.
-                        val foot = place(P(x, e - 0.6))
-                        if (segs.none { away(foot, it.a, it.b) < it.half } && away(foot, path) >= l.half) continue
+                        /** Il punto a [far] metri dal centro della strada, dalla parte che si guarda. */
+                        fun side(s: Double, far: Double): P {
+                            val d2 = toward(on(s - 1.5), on(s + 1.5))
+                            return on(s).let { P(it.x - d2.y * g * far, it.y + d2.x * g * far) }
+                        }
+                        fun leaves(far: Double, r: Double): Double? {
+                            var s = nearest
+                            if (c.from(side(s, far)) > r) return null
+                            while (s < m0.last() && c.from(side(s, far)) <= r) s += 0.5
+                            if (s >= m0.last()) return null
+                            var lo = s - 0.5
+                            repeat(12) { ((lo + s) / 2).let { if (c.from(side(it, far)) <= r) lo = it else s = it } }
+                            return s
+                        }
+                        val foot = leaves(l.half + fillet, rim + fillet) ?: continue
+                        val corner = leaves(l.half - 0.6, rim - 0.6) ?: continue
+                        if (corner >= foot) continue
+                        val o = side(foot, l.half + fillet)
+                        val from = side(foot, l.half).let { atan2(it.y - o.y, it.x - o.x) }
+                        val sweep = (atan2(c.y - o.y, c.x - o.x) - from).let { atan2(sin(it), cos(it)) }
+                        val arc = (0..10).map { k -> (from + sweep * k / 10).let { P(o.x + fillet * cos(it), o.y + fillet * sin(it)) } }
+                        val shape = arc + mix(arc[10], center, 0.05) + (0..4).map { k -> side(corner + (foot - corner) * k / 4, l.half - 0.6) }
+                        // Dove due strade più grandi entrano vicine lì è già asfalto loro: il raccordo sarebbe una punta di un altro colore.
+                        val middle = arc[5]
+                        // Dalla parte di un'isola niente curva: ne coprirebbe metà.
+                        if (bare.any { b -> b.any { dist(it, middle) < fillet } }) continue
                         // Prende il colore della più piccola delle due: quello di una strada grande sull'anello di una via sarebbe una scheggia chiara.
                         val size = min(l.size, c.size)
-                        // Dove due strade più grandi entrano vicine lì è già asfalto loro: il raccordo sarebbe una punta di un altro colore.
-                        val middle = place(arc[5])
                         if (segs.any { it.size > size && away(middle, it.a, it.b) < it.half }) continue
-                        out.add(Shape((shape + shape[0]).map { toLL(place(it)) }, size, ramp = l.ramp && size == l.size))
+                        out.add(Shape((shape + shape[0]).map(::toLL), size, ramp = l.ramp && size == l.size))
                     }
                 }
             }
@@ -1833,7 +1860,7 @@ class RoadShapes(lat: Double) {
         /** Fino a quanto può essere lungo un pezzetto di stradina che si vede solo in mezzo a un incrocio. */
         private const val PEEK_M = 17.0
         /** Un passaggio più lungo di così è una galleria. */
-        private const val PASSAGE_MAX_M = 40.0
+        const val PASSAGE_MAX_M = 40.0
         /** Due strade corrono accanto se fanno meno di 10 gradi. */
         private const val PARALLEL = 0.985
         /** Fin dove si disegnano le strade, rispetto alle altre forme. */

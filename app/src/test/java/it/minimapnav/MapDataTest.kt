@@ -146,6 +146,30 @@ class MapDataTest {
         }
     }
 
+    @Test fun dopoPiuDiUnMeseSiScaricaTutto() {
+        // Un indice finto con 3, 10 o 40 giorni saltati: conta solo cosa sceglie di chiedere.
+        fun chosen(skipped: Int): String {
+            val day = { n: Int -> java.time.LocalDate.of(2026, 1, 1).plusDays(n.toLong()).toString().replace("-", "") }
+            installed(first).close()
+            val o = org.json.JSONObject(File(published, "indice-$first.json").readText()).put("versione", day(skipped))
+            o.getJSONArray("basi").getJSONObject(0).getJSONArray("zone").getJSONObject(0).put("peso", 2_000_000_000L)
+            o.put("giorni", org.json.JSONArray((1..skipped).map { org.json.JSONObject().put("da", day(it - 1)).put("a", day(it)).put("nome", "giorno-$it.bin").put("peso", 12_000_000).put("sha256", "") }))
+            val asked = ArrayList<String>()
+            open().use { d ->
+                try {
+                    MapUpdate(d, { name, from -> asked.add(name); if (name == MapIndex.NAME) from to o.toString().byteInputStream() else throw IOException("basta così") }).run()
+                    fail()
+                } catch (e: IOException) { assertEquals("basta così", e.message) }
+                check(d, first)
+            }
+            dir.deleteRecursively()
+            return asked[1]
+        }
+        assertEquals("giorno-1.bin", chosen(3))
+        assertEquals("giorno-1.bin", chosen(10))
+        assertEquals("base-$first-comune.bin", chosen(40))
+    }
+
     @Test fun conUnaDifferenzaCheMancaRiscaricaTutto() {
         // La mappa installata è più vecchia di tutto quello che è ancora pubblicato.
         installed(first).use { data ->

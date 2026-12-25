@@ -247,11 +247,24 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
             if (last.how == MapPack.How.GONE || f.exists() && MapPack.mark(f) == last.after) continue
             val steps = chain.drop(maxOf(chain.indexOfLast { it.how == MapPack.How.WHOLE }, 0))
             if (steps[0].how != MapPack.How.WHOLE && !source.exists()) throw BadMapFile("manca il pezzo ${steps[0].id}")
-            // Dopo tanti giorni fermi i passaggi sono molti: quelli in mezzo vanno in due file che si alternano.
+            // Dopo tanti giorni fermi i passaggi sono molti: quelli in mezzo restano in memoria, o i pezzi più grandi in due file che si alternano.
+            // Scriverli tutti vorrebbe dire riscrivere giga di strade per ogni giorno saltato.
+            val memory = steps.all { it.size < IN_MEMORY }
+            var held: ByteArray? = null
             var at = source
             steps.forEachIndexed { i, e ->
-                val write = { out: OutputStream -> if (e.how == MapPack.How.WHOLE) e.write(null, out) else RandomAccessFile(at, "r").use { e.write(OldPiece.InFile(it), out) } }
-                if (i == steps.lastIndex) store(f, write) else File(dir, "passaggio-${i % 2}$UNFINISHED").also { t -> t.outputStream().buffered().use(write); at = t }
+                val write = { out: OutputStream ->
+                    when {
+                        e.how == MapPack.How.WHOLE -> e.write(null, out)
+                        held != null -> e.write(OldPiece.InMemory(held!!), out)
+                        else -> RandomAccessFile(at, "r").use { e.write(OldPiece.InFile(it), out) }
+                    }
+                }
+                when {
+                    i == steps.lastIndex -> store(f, write)
+                    memory -> held = bytes(write)
+                    else -> File(dir, "passaggio-${i % 2}$UNFINISHED").also { t -> t.outputStream().buffered().use(write); at = t }
+                }
             }
         }
     }
@@ -326,6 +339,8 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
         const val LIGHTS = "semafori.bin"
         private const val UNFINISHED = ".parte"
         private const val SPARE = 500_000_000L
+        /** Fin qui un pezzo di strade può stare in memoria mentre lo si cambia: Android ne dà a ogni app circa 200 MB. */
+        private const val IN_MEMORY = 12_000_000
         /** Circa due chilometri: dentro questa distanza da una zona che manca, la strada giusta potrebbe essere di là. */
         private const val AROUND = 0.02
         private val ALL = object : AbstractSet<Pair<Int, Int>>() {

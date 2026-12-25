@@ -61,5 +61,6 @@ jobs:
           gh release upload mappa indice-1.json --clobber
           while read -r f; do gh release delete-asset mappa "$f" --yes || true; done < da-togliere.txt
       - name: Resta acceso
-        # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni volta azzera il conto.
+        # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni notte dovrebbe
+        # azzerare il conto, ma GitHub non lo promette. Se si spegne lo stesso, nel menu dell'app si vede la data ferma.
         run: gh api -X PUT "repos/$GH_REPO/actions/workflows/mappa-notte.yml/enable"

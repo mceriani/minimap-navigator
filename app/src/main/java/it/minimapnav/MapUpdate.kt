@@ -57,9 +57,10 @@ class MapUpdate(private val data: MapData, private val source: MapSource, privat
         if (now != null && !data.broken) {
             val days = index.path(now)
             if (days != null && days.isEmpty()) return false
-            // Fermi da tanto, le differenze potrebbero pesare più della mappa intera, o non esserci più.
+            // Dopo un mese fermi conviene la mappa intera: ogni giorno saltato è un passaggio in più su quasi tutti i pezzi. E le differenze
+            // potrebbero pesare di più, o non esserci più.
             val base = index.bases.lastOrNull()
-            if (days != null && (base == null || days.sumOf { it.size } < base.size)) {
+            if (days != null && (base == null || days.size <= MAX_DAYS && days.sumOf { it.size } < base.size)) {
                 advance(index, days)
                 return true
             }
@@ -143,5 +144,9 @@ class MapUpdate(private val data: MapData, private val source: MapSource, privat
         }
         if (!part.renameTo(done)) throw IOException("non riesco a scrivere ${file.name}")
         return done
+    }
+
+    private companion object {
+        const val MAX_DAYS = 30
     }
 }

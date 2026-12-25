@@ -17,8 +17,9 @@ mkdir -p "$1" "$2"
 WORK=$(cd "$1" && pwd)
 OUT=$(cd "$2" && pwd)
 BEFORE=${3:-}
-# Ogni quanti giorni rifare la mappa intera. In mezzo bastano le differenze.
-BASE_DAYS=14
+# Ogni quanti giorni rifare la mappa intera. In mezzo bastano le differenze, ma chi la scarica la prima volta deve poi metterci sopra tutte
+# quelle uscite dopo.
+BASE_DAYS=7
 PLANETILER=0.11.2
 
 step() { echo; echo "== $* ($(date -u +%H:%M:%S), liberi $(df -h --output=avail "$WORK" | tail -1 | tr -d ' '))"; }

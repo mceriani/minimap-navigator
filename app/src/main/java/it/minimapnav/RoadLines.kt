@@ -51,6 +51,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         var dx = 0.0; var dy = 0.0
         val near = ArrayList<Node>(2)
         var held = false
+        var pushed = false
         /** Il punto della rotonda dove questa strada si attacca, e la rotonda: può scorrere lungo di lei, non staccarsi. */
         var site = this
         var rail: MutableList<P>? = null
@@ -75,6 +76,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val MOST_M = 5.5
         /** Coseno dell'angolo entro cui due strade corrono affiancate: 10 gradi. */
         private const val PARALLEL = 0.985
+        /** Un ramo che si stacca: fino a una ventina di gradi. */
+        private const val BRANCH = 0.94
         /** Coseno oltre cui una linea piega ed è una curva; sotto è un angolo vero. */
         private const val CURVE = 0.64
         /** Quanto può stare lontano il viaggio dalla strada dei dati. */
@@ -106,6 +109,11 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val ROW_M = 0.4
         private const val ROUNDS = 14
         private const val PASSES = 24
+        /** Quanto piano torna al suo posto chi si stacca: una quarantina di metri. */
+        private const val BACK = 0.996
+        private const val OVER = 1.7
+        private const val SWEEPS = 8
+        private const val PUSHED_M = 0.05
         /** Quanta parte dello spazio può mancare perché due carreggiate si vedano ancora divise; quanti passi durano un'interruzione o un pezzo che non contano. */
         private const val CLOSED = 0.6
         private const val SHORT_CLOSED = 12
@@ -389,7 +397,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         val l = sqrt(ex * ex + ey * ey)
                         if (l < 0.01) continue
                         val c = (ex * u.x + ey * u.y) / l
-                        if (abs(c) < PARALLEL) continue
+                        if (abs(c) < BRANCH) continue
                         // Un poco oltre i capi: dove la linea piega, tra un pezzetto e il seguente c'è uno spicchio che non è davanti a nessuno dei due.
                         val t = (((n.x - s.a.x) * ex + (n.y - s.a.y) * ey) / l / l).let { if (it * l < -WEDGE_M || it * l > l + WEDGE_M) null else it } ?: continue
                         val qx = s.a.x + ex * t - n.x; val qy = s.a.y + ey * t - n.y
@@ -399,7 +407,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
                         if (s.path.level != p.level && d < sum * BESIDE && !continues(p, n, s.path)) continue
                         val side = if (u.x * qy - u.y * qx > 0) 0 else 1
-                        val both = divided && s.order < single.size
+                        val both = divided && s.order < single.size && abs(c) >= PARALLEL
                         if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
                         if (p in links || s.path in links) continue
                         // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
@@ -425,6 +433,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val still = paths.filter { it.nodes.first() === it.nodes.last() }.flatMapTo(HashSet()) { it.nodes }
             val moving = all.toSet() - still
             val sliding = moving.filter { it.rail != null }
+            val free = (paths.flatMap { it.nodes } + all).filter { it.near.isNotEmpty() }.distinct().filter { it !in still && it.rail == null }.let { it + it.asReversed() }
             val all2 = pairs + apart
             fun other(q: Pair2): P { val s = q.seg; return P(s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t, s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t) }
             fun solve() {
@@ -432,6 +441,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 for (q in pairs) if (q.much > 0.5) q.n.held = true
                 for (l in islands) { l.more.fill(0.0); for ((n, need) in l.around) if (dist(P(n.x, n.y), l.center) < need) n.held = true }
                 repeat(ROUNDS) {
+                    for (n in moving) n.pushed = false
                     for (q in all2) {
                         val s = q.seg
                         val ox = s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t - q.n.x - q.n.dx
@@ -440,6 +450,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         val miss = (q.need - d) * q.much
                         if (miss <= 0) continue
                         // Ognuna delle due fa metà della strada.
+                        if (miss > PUSHED_M) q.n.pushed = true
                         if (q.n !in still) { q.n.dx -= ox / d * miss / 2; q.n.dy -= oy / d * miss / 2 }
                     }
                     // Chi si attacca tira indietro: quello che manca ancora si chiede in più al giro dopo.
@@ -461,11 +472,21 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             var k = 0.0; var x = 0.0; var y = 0.0
                             for (m in n.near) if (!held || m.held) { x += m.dx; y += m.dy; k++ }
                             k = 1 / k
-                            val fade = if (n.held) 1.0 else 0.985
+                            val fade = if (n.held) 1.0 else BACK
                             n.sx = (n.dx + x * k) / 2 * fade; n.sy = (n.dy + y * k) / 2 * fade
                         }
                         for (n in moving) if (n.near.isNotEmpty()) { n.dx = n.sx; n.dy = n.sy }
                         for (n in sliding) onRail(n)
+                    }
+                    // Chi si stacca da una strada che si è scostata torna al suo posto piano, lungo tutta la sua curva: in pochi metri farebbe una piega a S.
+                    repeat(SWEEPS) {
+                        for (n in free) {
+                            if (n.held || n.pushed) continue
+                            var x = 0.0; var y = 0.0
+                            for (m in n.near) { x += m.dx; y += m.dy }
+                            val k = BACK / n.near.size
+                            n.dx += (x * k - n.dx) * OVER; n.dy += (y * k - n.dy) * OVER
+                        }
                     }
                     for (n in moving) { val m = sqrt(n.dx * n.dx + n.dy * n.dy); if (m > MOST_M) { n.dx *= MOST_M / m; n.dy *= MOST_M / m } }
                 }

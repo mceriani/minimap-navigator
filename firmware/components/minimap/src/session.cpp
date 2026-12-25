@@ -1,6 +1,7 @@
 #include "minimap/session.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace minimap {
 
@@ -14,6 +15,9 @@ constexpr uint32_t kTouchAgainMs = 300, kTouchMs = 3000;
 constexpr uint32_t kUpdateTell = 32 * 1024;
 /** I pezzi arrivati dopo si aggiungono a gruppi: ogni volta il foglio va ridisegnato. */
 constexpr uint32_t kMoreMs = 700;
+/** Quanto si aspettano i pezzi non necessari finché la scena di prima va ancora bene. */
+constexpr uint32_t kPatienceMs = 3000;
+constexpr size_t kMostLent = 200;
 constexpr size_t kPoses = 32;
 /** Oltre si buttano i più vecchi, ma mai quelli con un numero basso, che servono per tutto il viaggio: auto, semafori, bandierina. */
 constexpr size_t kSymbols = 256;
@@ -246,6 +250,7 @@ void Session::sceneArrived(SceneMessage&& m, uint32_t now) {
         if (shown_ != 0 && shown_ == wanted_.number) before_ = std::move(wanted_);
         taken_ = -1;
         wanted_ = std::move(m);
+        wantedAt_ = now;
     }
     pieceAt_ = now;
     sceneWrong_ = 0;
@@ -261,7 +266,7 @@ void Session::tellMissing(uint32_t now) {
     put(writeMissing(wanted_.number, missing));
 }
 
-std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
+std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now, const SceneParts* before, bool canWait) {
     if (wanted_.number == 0 || style_ == nullptr || style_->hash != wanted_.style) return nullptr;
     int have = 0;
     for (const SceneMessage::Entry& e : wanted_.pieces) {
@@ -271,6 +276,8 @@ std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
     if (have <= taken_) return nullptr;
     const bool whole = have == static_cast<int>(wanted_.pieces.size());
     if (taken_ >= 0 && !whole && now - takenAt_ < kMoreMs) return nullptr;
+    // Se no palazzi, prati e semafori sparirebbero a ogni scena nuova, per tornare un momento dopo.
+    if (taken_ < 0 && !whole && canWait && now - wantedAt_ < kPatienceMs) return nullptr;
     taken_ = have;
     takenAt_ = now;
     auto s = std::make_shared<SceneParts>();
@@ -279,7 +286,38 @@ std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
     s->style = style_;
     s->whole = whole;
     for (const SceneMessage::Entry& e : wanted_.pieces) if (auto p = pieces_.find(e.hash)) s->pieces.push_back(std::move(p));
+    if (!whole && before != nullptr && follows(*before)) lend(*before, *s);
     return s;
+}
+
+bool Session::follows(const SceneParts& before) const {
+    if (style_ == nullptr || before.session != phone_.session) return false;
+    const Style &a = *before.style, &b = *style_;
+    if (a.hash == b.hash) return true;
+    // Lo stile cresce quando compaiono forme mai viste: i passaggi di prima ci sono ancora tutti, nello stesso ordine.
+    if (a.background != b.background || a.pixelsPerDp != b.pixelsPerDp) return false;
+    auto it = b.passes.begin();
+    for (const StylePass& p : a.passes) {
+        it = std::find_if(it, b.passes.end(), [&](const StylePass& q) {
+            return q.cls == p.cls && q.kind == p.kind && q.options == p.options && q.color.rgb == p.color.rgb && q.color.alpha == p.color.alpha &&
+                   (p.kind != StylePass::Line || a.tables[p.table] == b.tables[q.table]);
+        });
+        if (it == b.passes.end()) return false;
+        ++it;
+    }
+    return true;
+}
+
+void Session::lend(const SceneParts& from, SceneParts& to) const {
+    std::unordered_set<uint64_t> listed;
+    for (const SceneMessage::Entry& e : to.scene.pieces) listed.insert(e.hash);
+    const auto add = [&](const std::shared_ptr<const Piece>& p) {
+        if (to.lent.size() < kMostLent && listed.insert(p->hash).second) to.lent.push_back(p);
+    };
+    std::unordered_set<uint64_t> needed;
+    for (const SceneMessage::Entry& e : from.scene.pieces) if (e.needed) needed.insert(e.hash);
+    for (const auto& p : from.pieces) if (needed.count(p->hash) == 0) add(p);
+    for (const auto& p : from.lent) add(p);
 }
 
 void Session::shown(const SceneParts& s) {

@@ -253,7 +253,9 @@ Una voce è `impronta u64 | livello u8`: 0 necessario, 1 può arrivare dopo. Il 
 
 1. L'app calcola il disegno e manda l'elenco dei pezzi, prima le strade, poi verde e acqua, poi i palazzi. Sono necessarie le strade che si vedono.
 2. Il display risponde con quelli che gli mancano. Quelli già visti li ha ancora: non si rimandano.
-3. Arrivati tutti i necessari, la scena nuova sostituisce la vecchia **in un fotogramma solo**. Gli altri possono comparire dopo.
+3. La scena nuova sostituisce la vecchia **in un fotogramma solo**. Di regola quando ci sono tutti i pezzi. Bastano i necessari se la vecchia non va più bene (percorso o stile diverso, auto che
+   vede oltre il suo cerchio) o se sono passati 3 secondi: gli altri compaiono dopo, e fino ad allora il display disegna le aree e le linee non necessarie della scena vecchia, se lo stile è lo stesso.
+   Senza questa regola palazzi e semafori sparirebbero per un attimo a ogni scena.
 4. Il display manda `MOSTRATA`. Se si perde vale il numero della scena mostrata che sta in `STATO`, ogni 2 secondi.
 
 Se `MANCANTI` non arriva entro 1 secondo l'app rimanda la stessa `SCENA`. Se la scena non è completa e da 1 secondo non arriva nessun pezzo, il display ripete `MANCANTI`: vale anche
@@ -268,8 +270,8 @@ I pezzi fuori dall'elenco restano in memoria finché c'è posto e poi si tolgono
 
 - L'app **non ne comincia un'altra finché quella in corso non è `MOSTRATA`**. Fanno eccezione il percorso che cambia e l'auto che sta per uscire dal cerchio della scena in corso.
 - Quando ne comincia un'altra toglie dalla coda i pezzi che la nuova non usa e finisce quello a metà. Quelli già arrivati restano validi: il lavoro fatto non si perde.
-- Prima di mandarla confronta i byte che mancano con la portata misurata. Se ci vogliono più di 1,5 secondi rinuncia nell'ordine a ombre, palazzi, verde, strade private, e poi manda solo
-  le strade in un cerchio più piccolo.
+- Prima di mandarla confronta i byte che mancano con la portata misurata. Se ci vogliono più di 2,5 secondi rinuncia nell'ordine a ombre, palazzi, verde, strade private, cominciando dai pezzi più
+  lontani. Se i pezzi necessari da soli ne vogliono più di 1,5, manda solo quelli in un cerchio più piccolo.
 
 ## 8. Interfaccia
 

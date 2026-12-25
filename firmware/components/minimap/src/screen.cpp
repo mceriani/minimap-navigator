@@ -18,6 +18,8 @@ constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongG
 constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
 /** Icone e nomi compaiono e spariscono in questo tempo. */
 constexpr float kFadeMs = 250;
+/** Entro quanti pixel un'icona uguale di una scena nuova è la stessa di prima: non riappare piano. */
+constexpr float kSameSign = 30;
 /** Dove si centra il foglio: tra l'auto e il centro del cerchio, perché girando il cerchio si sposta attorno all'auto. */
 constexpr float kAhead = 0.6f;
 /** Di quanti pixel il centro del cerchio può allontanarsi dal centro del foglio prima di prepararne un altro. */
@@ -168,7 +170,8 @@ void Screen::plan(uint32_t now) {
 /** Chiede una mappa nuova quando ne è arrivata una, o quando l'auto è andata troppo in là su quella che c'è. */
 void Screen::order(const Moment& m) {
     const uint32_t now = planned_;
-    if (auto s = session_.takeScene(now)) {
+    const bool good = view_.map && !view_.dim && view_.bare <= 0 && scene_->parts->scene.route == session_.wantedScene().route && session_.follows(*scene_->parts);
+    if (auto s = session_.takeScene(now, scene_ != nullptr ? scene_->parts.get() : nullptr, good)) {
         // Quella che si sta preparando è già vecchia solo se ha un altro numero: se arrivano altri pezzi si finisce, che è meglio di niente.
         if (building_ && wanted_ != nullptr && wanted_->scene.number != s->scene.number && scene_ != nullptr) stop_ = true;
         wanted_ = std::move(s);
@@ -323,6 +326,21 @@ const Sprite* Screen::sprite(const MapScene::Sign& s, bool mayMake) {
     return &l.sprite;
 }
 
+void Screen::inherit(Seen& e, float pixelsPerUnit) const {
+    float best = kSameSign;
+    const Seen* from = nullptr;
+    for (const auto& [key, o] : seen_) {
+        if (&o == &e || o.what != e.what) continue;
+        const float d = std::hypot(static_cast<float>(static_cast<int32_t>(o.world.x - e.world.x)), static_cast<float>(static_cast<int32_t>(o.world.y - e.world.y))) * pixelsPerUnit;
+        if (d >= best) continue;
+        best = d;
+        from = &o;
+    }
+    if (from == nullptr) return;
+    e.alpha = from->alpha;
+    e.shown = from->shown;
+}
+
 void Screen::place(const Moment& m, uint32_t passed) {
     if (style_ != scene_->parts->style.get()) {
         // Colori nuovi: nomi e icone si rifanno.
@@ -370,8 +388,13 @@ void Screen::place(const Moment& m, uint32_t passed) {
     for (const MapScene::Sign& s : scene_->signs) {
         const Pt p = onScreen(s.at);
         if (std::hypot(p.x - kMiddle, p.y - kMiddle) > kMiddle) continue;
-        Seen& e = seen_[s.key];
-        near.push_back({&s, &e, p});
+        const auto [it, fresh] = seen_.try_emplace(s.key);
+        if (fresh) {
+            it->second.what = s.what;
+            it->second.world = s.world;
+            inherit(it->second, scene_->pixelsPerUnit * scale);
+        }
+        near.push_back({&s, &it->second, p});
     }
     // A pari importanza passa prima chi si vede già: girando la mappa due nomi vicini non si alternano.
     std::stable_sort(near.begin(), near.end(), [](const Candidate& a, const Candidate& b) {

@@ -42,11 +42,12 @@ std::shared_ptr<const MapScene> prepare(std::shared_ptr<const SceneParts> parts,
     const float half = static_cast<float>(sheet.side()) / 2, far = half + 64;
     const float pixelsPerDm = m.pixelsPerUnit * unitsPerMeter(centre) / 10;
     std::vector<Pt> pts;
-    for (const auto& piece : parts->pieces) {
-        if (stop) return nullptr;
+    const auto add = [&](const Piece& piece, bool lent) {
         World origin{};
         // I pezzi si controllano quando arrivano: qui sono buoni.
-        eachShape(piece->content, origin, [&](const PieceShape& s) {
+        eachShape(piece.content, origin, [&](const PieceShape& s) {
+            // Dalla scena di prima solo le forme: icone e nomi si vedrebbero due volte.
+            if (lent && s.kind != PieceShape::Area && s.kind != PieceShape::Tall && s.kind != PieceShape::Line) return;
             const Pt o = m.place(origin);
             pts.clear();
             float x0 = kFar, y0 = kFar, x1 = -kFar, y1 = -kFar;
@@ -80,14 +81,21 @@ std::shared_ptr<const MapScene> prepare(std::shared_ptr<const SceneParts> parts,
                     m.route.push_back({pts, s.along});
                     break;
                 default: {
-                    MapScene::Sign g{pts[0], s.priority, 0, s.symbol, static_cast<float>(s.angle) * (6.2831853f / 256), s.text, nullptr};
-                    g.key = mixKey(mixKey(0x811c9dc5u, origin.x + static_cast<uint32_t>(s.pts[0].x)), origin.y + static_cast<uint32_t>(s.pts[0].y));
-                    g.key = mixKey(g.key, s.symbol);
-                    for (const char c : s.text) g.key = mixKey(g.key, static_cast<uint8_t>(c));
+                    const World world = {origin.x + static_cast<uint32_t>(s.pts[0].x), origin.y + static_cast<uint32_t>(s.pts[0].y)};
+                    MapScene::Sign g{pts[0], s.priority, 0, 0, world, s.symbol, static_cast<float>(s.angle) * (6.2831853f / 256), s.text, nullptr};
+                    g.what = mixKey(0x811c9dc5u, s.symbol);
+                    for (const char c : s.text) g.what = mixKey(g.what, static_cast<uint8_t>(c));
+                    g.key = mixKey(mixKey(g.what, world.x), world.y);
                     signs.push_back({s.cls, std::move(g)});
                 }
             }
         });
+    };
+    for (const auto* list : {&parts->lent, &parts->pieces}) {
+        for (const auto& piece : *list) {
+            if (stop) return nullptr;
+            add(*piece, list == &parts->lent);
+        }
     }
 
     // I passaggi: sul foglio quelli prima del primo che cambia a ogni fotogramma, gli altri sopra.

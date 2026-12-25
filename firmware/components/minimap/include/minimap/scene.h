@@ -43,8 +43,9 @@ struct MapScene {
     struct Sign {
         Pt at;
         uint8_t priority;
-        /** Riconosce lo stesso segno da una scena all'altra. */
-        uint32_t key;
+        /** Riconosce lo stesso segno da una scena all'altra; [what] senza il posto, perché a un altro zoom i semafori si spostano di qualche metro. */
+        uint32_t key, what;
+        World world;
         /** Icona, se [text] è vuoto. */
         uint16_t symbol;
         float angle;

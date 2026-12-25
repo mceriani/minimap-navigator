@@ -95,7 +95,7 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
                 // Dopo un po' che non si trova si aspetta senza consumare la batteria.
                 if (!radio.open(missed < QUICK_TRIES)) fail(now)
             }
-            Step.OPEN -> if (missed < QUICK_TRIES && now - since > OPEN_MS) fail(now)
+            Step.OPEN -> if (now - since > if (missed < QUICK_TRIES) OPEN_MS else WAIT_MS) fail(now)
             Step.BOND -> if (now - since > BOND_MS) notPaired()
             Step.READY -> if (writing && now - writtenAt > STUCK_MS) fail(now) else pump(now)
             else -> if (now - since > STEP_MS) fail(now)
@@ -190,7 +190,7 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
     private fun go(next: Step, now: Long, start: () -> Boolean) {
         step = next
         since = now
-        if (next != Step.BOND && state != State.READY) show(State.OPENING)
+        if (next != Step.BOND && broken < MOST_BROKEN) show(State.OPENING)
         // La risposta può arrivare già dentro [start]: allora il passo è un altro e non è un errore.
         if (!start() && step == next) fail(now)
     }
@@ -210,7 +210,7 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
             else -> if (broken < MOST_BROKEN) QUICK_MS * broken else SLOW_MS
         }
         rest(wait, now)
-        show(if (broken >= MOST_BROKEN) State.FORGOTTEN else State.SEARCHING)
+        show(if (broken >= MOST_BROKEN && before != Step.OPEN) State.FORGOTTEN else State.SEARCHING)
     }
 
     /** Inutile insistere: serve chi usa l'app. */
@@ -246,6 +246,8 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
         private const val SHORTEST = 20
         /** Android rinuncia da solo dopo circa 30 secondi, ma non sempre lo dice. */
         private const val OPEN_MS = 35_000L
+        /** Anche l'attesa senza fretta ogni tanto si rifà: su qualche telefono, dopo ore, non si accorge più di niente. */
+        private const val WAIT_MS = 300_000L
         private const val STEP_MS = 15_000L
         /** Il telefono lascia 30 secondi per scrivere il codice, e intanto si può sbagliare. */
         private const val BOND_MS = 90_000L

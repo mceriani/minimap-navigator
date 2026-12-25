@@ -55,6 +55,8 @@ struct SceneParts {
     SceneMessage scene;
     std::shared_ptr<const Style> style;
     std::vector<std::shared_ptr<const Piece>> pieces;
+    /** Palazzi e prati della scena di prima, finché non arrivano i suoi: stanno negli stessi punti, solo con i bordi di uno zoom poco diverso. */
+    std::vector<std::shared_ptr<const Piece>> lent;
     /** true se non manca più niente, nemmeno i pezzi che potevano arrivare dopo. */
     bool whole = false;
 };
@@ -120,8 +122,14 @@ public:
     /** Le ultime posizioni, dalla più vecchia. */
     const std::deque<Arrived>& poses() const { return poses_; }
 
-    /** La scena da preparare, se ha i pezzi necessari e non è già stata presa così com'è. */
-    std::shared_ptr<const SceneParts> takeScene(uint32_t now);
+    /**
+     * La scena da preparare, se ha i pezzi necessari e non è già stata presa così com'è. [canWait]: quella sullo schermo va ancora bene, si aspettano anche gli altri pezzi. [before]:
+     * quella sullo schermo, che presta quello che manca.
+     */
+    std::shared_ptr<const SceneParts> takeScene(uint32_t now, const SceneParts* before = nullptr, bool canWait = false);
+    const SceneMessage& wantedScene() const { return wanted_; }
+    /** true se [before] è di questo collegamento e il suo stile è ancora quello di adesso, a parte le classi aggiunte. */
+    bool follows(const SceneParts& before) const;
     uint16_t shownScene() const { return shown_; }
 
     enum class TouchState : uint8_t { None, Waiting, Answered, Unanswered };
@@ -166,10 +174,11 @@ private:
     PieceStore pieces_;
 
     SceneMessage wanted_{}, before_{};
+    void lend(const SceneParts& from, SceneParts& to) const;
     uint16_t shown_ = 0;
     /** Quanti pezzi della scena voluta c'erano quando è stata presa; -1 se non è ancora stata presa. */
     int taken_ = -1;
-    uint32_t takenAt_ = 0, pieceAt_ = 0, missingAt_ = 0;
+    uint32_t takenAt_ = 0, wantedAt_ = 0, pieceAt_ = 0, missingAt_ = 0;
 
     uint32_t groupsWrong_ = 0, sceneWrong_ = 0, groupsAsked_ = 0, sceneAsked_ = 0;
     struct Loss {

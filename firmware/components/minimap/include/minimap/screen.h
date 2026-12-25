@@ -88,6 +88,8 @@ private:
         float alpha = 0;
         uint32_t at = 0;
         bool shown = false;
+        uint32_t what = 0;
+        World world{};
     };
     struct Label {
         Sprite sprite;
@@ -98,6 +100,8 @@ private:
     void map(const Moment& m, uint32_t now);
     void overlays(uint32_t now);
     void vectors(const Moment& m);
+    /** Un segno che c'era già, spostato di poco, resta visibile com'era. */
+    void inherit(Seen& e, float pixelsPerUnit) const;
     void place(const Moment& m, uint32_t now);
     void order(const Moment& m);
     void notice(uint32_t now);

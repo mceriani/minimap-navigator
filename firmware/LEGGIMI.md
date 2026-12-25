@@ -21,7 +21,7 @@ make -C firmware/prove schermo   # lo schermo simulato, in /tmp/minimap-prove/sc
 ```
 
 Lo schermo simulato legge comandi da tastiera o da un programma (sono in cima a `prove/schermo.cpp`) e salva immagini. È lo stesso codice che gira sulla scheda. `DisplayLinkTest`, tra le
-prove dell'app, lo collega al lato Android e simula pacchetti persi e collegamenti che cadono.
+prove dell'app, lo collega al lato Android e simula pacchetti persi e collegamenti che cadono; `DisplayTripTest` ci fa viaggi interi con svolte, "strada chiusa", GPS perso e internet che manca.
 
 ## Compilarlo
 

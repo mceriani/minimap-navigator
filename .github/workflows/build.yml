@@ -33,6 +33,9 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact .
+      # Il firmware del display compilato per il computer: le prove dell'app gli parlano come al display vero.
+      - name: Prove del display
+        run: make -C firmware/prove prove schermo
       - name: Prove automatiche
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compila APK

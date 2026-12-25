@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
 import kotlin.random.Random
 
 /**
@@ -13,20 +12,6 @@ import kotlin.random.Random
  * computer con "make -C firmware/prove schermo": se non c'è, queste prove si saltano. Alla fine il display deve sempre trovarsi nello stato giusto.
  */
 class DisplayLinkTest {
-    /** Lo schermo simulato, un comando alla volta. */
-    private class Screen(path: String) {
-        private val process = ProcessBuilder(path).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-        private val to = process.outputStream.bufferedWriter()
-        private val from = process.inputStream.bufferedReader()
-        fun ask(command: String): List<String> {
-            to.write(command + "\n")
-            to.flush()
-            return generateSequence { checkNotNull(from.readLine()) { "lo schermo si è chiuso dopo: ${command.take(100)}" } }.takeWhile { it != "." }.toList()
-        }
-        fun state() = ask("S").last { it.startsWith("s ") }.substring(2).split(" ").associate { it.substringBefore("=") to it.substringAfter("=") }
-        fun close() = process.destroy()
-    }
-
     /**
      * Come è fatto il collegamento: a ogni intervallo passa un po' di roba in tutte e due le direzioni. [loss]: quanti se ne perdono ogni 244 byte. Il Bluetooth
      * vero ripete da solo quello che si perde per strada; qui si perde lo stesso, come quando una coda si riempie.
@@ -36,7 +21,7 @@ class DisplayLinkTest {
     /** [drop] decide se un messaggio, riconosciuto dal tipo, si perde per intero. */
     private inner class Run(var air: Air, seed: Int, var drop: (type: Int, fromApp: Boolean) -> Boolean = { _, _ -> false }) {
         val random = Random(seed)
-        val screen = Screen(program!!).also { screens.add(it) }
+        val screen = DisplayScreen(DisplayScreen.program!!).also { screens.add(it) }
         var now = 1000L
         val touched = ArrayList<Pair<Int, Long>>()
         val updates = ArrayList<FromDisplay.Update>()
@@ -73,7 +58,7 @@ class DisplayLinkTest {
             connected = false
         }
 
-        private fun hear(lines: List<String>) = lines.forEach { if (it.startsWith("p ")) up.add(bytes(it.substring(2))) }
+        private fun hear(lines: List<String>) = up.addAll(DisplayScreen.packets(lines))
 
         fun finger(down: Boolean, x: Int, y: Int) = hear(screen.ask("T $now ${if (down) 1 else 0} $x $y"))
 
@@ -100,7 +85,7 @@ class DisplayLinkTest {
                         while (down.isNotEmpty() && credit > 0) down.removeFirst().let { p ->
                             credit -= p.size + 7
                             sentBytes += p.size
-                            if (!lost(p, true)) hear(screen.ask("P $now ${hex(p)}"))
+                            if (!lost(p, true)) hear(screen.ask("P $now ${DisplayScreen.hex(p)}"))
                         }
                     }
                 }
@@ -219,7 +204,7 @@ class DisplayLinkTest {
         }
     }
 
-    private val screens = ArrayList<Screen>()
+    private val screens = ArrayList<DisplayScreen>()
     @After fun close() = screens.forEach { it.close() }
 
     /** Fermo il viaggio, quanto ci mette il display a tornare giusto. */
@@ -234,7 +219,7 @@ class DisplayLinkTest {
     }
 
     @Test fun conPacchettiPersiACaso() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         val airs = listOf(Air(), Air(packet = 20, intervalMs = 50, bytesPerSecond = 4000), Air(packet = 182, bytesPerSecond = 8000, queue = 3), Air(packet = 509, intervalMs = 50, bytesPerSecond = 60_000, queue = 15))
         val told = StringBuilder()
         for (loss in listOf(0.0, 0.01, 0.05, 0.2)) for ((k, air) in airs.withIndex()) {
@@ -255,7 +240,7 @@ class DisplayLinkTest {
 
     /** Ogni messaggio, uno alla volta, che non arriva mai le prime volte: proprio quando serve. */
     @Test fun ogniMessaggioPerso() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         val app = mapOf(0x01 to "saluto", 0x02 to "stile", 0x03 to "simbolo", 0x04 to "scena", 0x05 to "pezzo", 0x10 to "posizione", 0x11 to "gruppo")
         val display = mapOf(0x81 to "saluto", 0x82 to "mancanti", 0x83 to "ricevuti", 0x85 to "mostrata", 0x86 to "perso", 0x87 to "stato")
         for ((types, fromApp) in listOf(app to true, display to false)) for ((type, name) in types) {
@@ -292,7 +277,7 @@ class DisplayLinkTest {
 
     /** Il collegamento cade a metà di qualunque cosa, il display si riaccende, l'app riparte da capo. */
     @Test fun collegamentoCheCade() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         var slowest = 0
         for (n in 0 until 12) {
             val r = Run(Air(packet = listOf(20, 100, 244)[n % 3], bytesPerSecond = 8000 + 4000 * (n % 4), loss = if (n % 2 == 0) 0.0 else 0.03), 50 + n)
@@ -319,7 +304,7 @@ class DisplayLinkTest {
 
     /** Senza notizie dal telefono la guida sparisce: mai una svolta vecchia mostrata come buona. */
     @Test fun ilSilenzioSiVede() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         val r = Run(Air(), 1)
         val t = Trip(r.random)
         r.connect()
@@ -336,7 +321,7 @@ class DisplayLinkTest {
 
     /** Un tocco arriva all'app una volta sola, anche se il display lo ripete perché la risposta si perde. */
     @Test fun unToccoUnaVoltaSola() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         for (loss in listOf(0.0, 0.3)) for (n in 0 until 6) {
             val r = Run(Air(loss = 0.0), 20 + n)
             val t = Trip(r.random)
@@ -364,7 +349,7 @@ class DisplayLinkTest {
 
     /** L'aggiornamento del firmware arriva intero anche con pacchetti persi e il collegamento che cade a metà. */
     @Test fun aggiornamentoInterrotto() {
-        assumeTrue(program != null)
+        assumeTrue(DisplayScreen.program != null)
         val bytes = Random(9).nextBytes(150_000)
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
         for (loss in listOf(0.0, 0.02)) {
@@ -389,16 +374,5 @@ class DisplayLinkTest {
             println("aggiornamento di 150 KB con persi $loss e 3 cadute: finito in ${ms + 6000} ms")
             r.screen.close()
         }
-    }
-
-    private companion object {
-        /** Dove "make -C firmware/prove schermo" mette il programma, o dove dice SCHERMO. */
-        val program = listOfNotNull(System.getenv("SCHERMO"), "/tmp/minimap-prove/schermo").firstOrNull { File(it).canExecute() }
-        fun hex(b: ByteArray): String {
-            val s = StringBuilder(b.size * 2)
-            for (x in b) s.append("0123456789abcdef"[x.toInt() shr 4 and 15]).append("0123456789abcdef"[x.toInt() and 15])
-            return s.toString()
-        }
-        fun bytes(h: String) = ByteArray(h.length / 2) { (Character.digit(h[2 * it], 16) * 16 + Character.digit(h[2 * it + 1], 16)).toByte() }
     }
 }

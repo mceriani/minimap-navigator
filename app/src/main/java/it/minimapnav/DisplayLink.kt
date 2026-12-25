@@ -401,15 +401,31 @@ class DisplayLink(private val app: String, private val listener: Listener) {
 
     /** La scena, senza quello che con questo collegamento non arriverebbe in tempo. */
     private fun fit(s: DisplayScene): DisplayScene {
-        val most = rate * MOST_S
-        fun fits(l: List<DisplayScene.Piece>) = l.sumOf { it.content.size } <= mostBytes && l.sumOf { if (it.hash in known) 0 else it.packedSize } <= most
+        fun cost(p: DisplayScene.Piece) = if (p.hash in known) 0 else p.packedSize
+        // Un display con poca memoria deve tenerli tutti, anche quelli che ha già.
+        var bytes = s.pieces.sumOf { it.content.size.toLong() }
+        var toSend = s.pieces.sumOf { cost(it) }
+        fun fits() = bytes <= mostBytes && toSend <= rate * MOST_S
+        if (!fits()) {
+            // Si rinuncia prima a quello che serve meno e, a parità, a quello più lontano: attorno all'auto la mappa resta la stessa.
+            val dropped = HashSet<Long>()
+            for (layer in GIVE_UP) for (p in s.pieces.filter { it.layer == layer }.sortedByDescending { it.awayM }) {
+                if (fits()) break
+                if (cost(p) == 0 && bytes <= mostBytes) continue
+                dropped.add(p.hash)
+                bytes -= p.content.size
+                toSend -= cost(p)
+            }
+            if (dropped.isNotEmpty()) return fitNeeded(s.with(s.pieces.filter { it.hash !in dropped }, s.radiusM))
+        }
+        return fitNeeded(s)
+    }
+
+    /** Le strade servono presto: se neanche quelle arrivano in tempo il cerchio è più piccolo. */
+    private fun fitNeeded(s: DisplayScene): DisplayScene {
+        fun fits(l: List<DisplayScene.Piece>) = l.sumOf { it.content.size.toLong() } <= mostBytes && l.sumOf { if (it.hash in known || !it.needed) 0 else it.packedSize } <= rate * NEEDED_S
         if (fits(s.pieces)) return s
         var left = s.pieces
-        for (drop in GIVE_UP) {
-            // I pezzi che il display ha già non costano niente.
-            left = left.filter { it.layer != drop || it.hash in known && mostBytes == Int.MAX_VALUE }
-            if (fits(left)) return s.with(left, s.radiusM)
-        }
         for (part in listOf(0.75, 0.5, 0.35)) {
             left = left.filter { it.awayM <= s.radiusM * part || it.layer == DisplayMap.Layer.ROUTE }
             if (fits(left)) return s.with(left, s.radiusM * part)
@@ -633,8 +649,9 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         private const val MOST_ROUND_MS = 300.0
         /** Quanta mappa si tiene in coda oltre a quella già per strada: è quanto può aspettare una posizione. */
         private const val QUEUE_S = 0.15
-        /** Una scena che ci mette di più si alleggerisce. */
-        private const val MOST_S = 1.5
+        /** Una scena che ci mette di più si alleggerisce: intanto sul display resta quella di prima, che va bene ancora per qualche secondo. */
+        private const val MOST_S = 2.5
+        private const val NEEDED_S = 1.5
         private val GIVE_UP = listOf(DisplayMap.Layer.SHADOWS, DisplayMap.Layer.BUILDINGS, DisplayMap.Layer.GREEN, DisplayMap.Layer.LANES)
     }
 }

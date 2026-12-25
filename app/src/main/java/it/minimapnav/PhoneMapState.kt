@@ -30,19 +30,22 @@ data class PhoneMapState(
     /** Quando si è guardato l'ultima volta se ce n'è una nuova, in millisecondi dal 1970. */
     val checked: Long = 0,
     val trouble: String = "",
+    /** Il motore dei percorsi ha fatto cadere l'app più volte, e non si usa più. */
+    val stuck: Boolean = false,
 ) {
     /** Una riga per la voce del menu. */
     val short: String get() = when {
         working && updating -> "La sto aggiornando"
         working -> "Scaricata al $percent%"
         waiting -> if (wifi) "Riprendo tra poco" else "Aspetto il Wi-Fi"
+        whole && stuck -> "C'è, ma i percorsi usano internet"
         whole -> "Tutta l'Italia, dati ${ofDay()}"
         present || wanted -> "Incompleta: continua con il Wi-Fi"
         else -> "Non c'è: percorsi e mappa usano internet"
     }
 
     /** Le frasi della pagina. */
-    val long: List<String> get() = when {
+    val long: List<String> get() = (if (stuck) listOf(STUCK) else emptyList()) + when {
         working && updating -> listOf("Sto prendendo quello che è cambiato. La mappa di prima si usa fino alla fine.")
         working -> listOf("Scaricata al $percent%.", "Puoi usare altre app: va avanti da sola. Se parti per un viaggio si ferma, e riprende dopo.")
         waiting && wifi -> listOf("Riprendo da solo tra poco, anche con l'app chiusa. Se sei in viaggio, riprendo quando arrivi.")
@@ -68,6 +71,8 @@ data class PhoneMapState(
         /** Quanto pesa la mappa: misurato, e cambia poco da un mese all'altro. */
         private const val DOWNLOAD = 2_300_000_000L
         private const val ROOM = 3_900_000_000L
+        private const val STUCK = "Per ora senza internet i percorsi e i ricalcoli non funzionano: su questo telefono il calcolo ha fatto chiudere l'app più volte, e l'ho spento. " +
+            "La mappa si vede lo stesso. Ci riprovo con la prossima versione dell'app."
         fun giga(b: Long): String = String.format(Locale.ITALIAN, "%.1f GB", b / 1e9)
     }
 }

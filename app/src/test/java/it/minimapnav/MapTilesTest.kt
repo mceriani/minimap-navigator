@@ -112,10 +112,57 @@ class MapTilesTest {
         assertEquals("rete", String(t.answer(url(bari))!!.body))
         mute = true
         assertArrayEquals(mine, t.answer(url(bari))!!.body)
+        // Quella richiesta deve finire: nella realtà in un minuto è scaduta da un pezzo.
+        Thread.sleep(4_000)
         mute = false
         now += 61_000
         assertEquals("rete", String(t.answer(url(bari))!!.body))
     }
+
+    /** La rete va, ma risponde dopo 2,5 secondi: si disegna subito la metà, e quello intero non va perso. */
+    @Test fun alConfineConUnaReteLentaIlRiquadroInteroArriva() = map().use { d ->
+        val mine = d.withMap { it!!.tiles.get(PieceId.tile(14, bari.first, bari.second).key) }
+        // Il riquadro grande che lo contiene.
+        val next = (bari.first shr 6) to (bari.second shr 6)
+        val tried = java.util.concurrent.atomic.AtomicInteger()
+        val t = slow(d, 2_500, tried)
+        t.answer(url(bari))!!.let { assertArrayEquals(mine, it.body); assertTrue(it.half); assertTrue("${it.seconds} s", it.seconds <= 5) }
+        assertEquals(NearTiles.HALF, t.fetch(url(bari)).first)
+        Thread.sleep(3_000)
+        // L'orologio è fermo: è ancora il minuto in cui la rete non si aspetta.
+        repeat(2) { t.answer(url(bari))!!.let { assertEquals("rete", String(it.body)); assertFalse(it.half) } }
+        assertEquals(200, t.fetch(url(bari)).first)
+        assertEquals("un indirizzo e un riquadro", 2, tried.get())
+        // Anche un riquadro nuovo si chiede subito, senza aspettare che passi il minuto.
+        assertTrue(t.answer(url(next, 8))!!.half)
+        Thread.sleep(3_000)
+        assertEquals("rete", String(t.answer(url(next, 8))!!.body))
+    }
+
+    /** Un riquadro a metà si usa, ma non si salva: su disco resterebbe a metà fino alla mappa dopo. */
+    @Test fun iRiquadriAMetaNonVannoSulDisco() = map().use { d ->
+        val t = slow(d, 2_500, java.util.concurrent.atomic.AtomicInteger())
+        val near = File(dir, "vicini")
+        // I riquadri finti non si leggono: la metà diventa vuota, l'intero uno senza strade.
+        val layer = byteArrayOf(0x1A, 5, 0x0A, 1, 0x49, 0x78, 2)
+        val n = NearTiles(near, MapStyle.SOURCE_URL) { u -> t.fetch(u).let { (c, b) -> c to if (u == MapStyle.SOURCE_URL) b else if (String(b) == "rete") layer else ByteArray(0) } }
+        fun saved() = near.walk().filter { it.name.endsWith(".pbf") }.toList()
+        fun waitFor(seconds: Int, what: () -> Boolean) { for (i in 0 until seconds * 20) { n.want(listOf(bari)); if (what()) return else Thread.sleep(50) }; fail("tempo scaduto") }
+        waitFor(5) { n.get(listOf(bari)).isNotEmpty() }
+        assertTrue(n.get(listOf(bari)).values.single() === RoadTile.EMPTY)
+        assertEquals(emptyList<File>(), saved())
+        assertTrue(n.ready(listOf(bari)))
+        // Riprova da solo, e quando è intero lo tiene.
+        waitFor(10) { n.get(listOf(bari)).values.single() !== RoadTile.EMPTY }
+        waitFor(1) { saved().size == 1 }
+        n.close()
+    }
+
+    private fun slow(d: MapData, ms: Long, tried: java.util.concurrent.atomic.AtomicInteger) = MapTiles({ d }, { url ->
+        tried.incrementAndGet()
+        if (url == MapStyle.SOURCE_URL) 200 to """{"tiles":["https://tiles.openfreemap.org/planet/x/{z}/{x}/{y}.pbf"]}""".toByteArray()
+        else { Thread.sleep(ms); 200 to "rete".toByteArray() }
+    }, { null }, File(dir, "indirizzo.txt"), clock = { 0L })
 
     @Test fun allEsteroSoloLaRete() = map().use { d ->
         val t = tiles(d)
@@ -154,5 +201,7 @@ class MapTilesTest {
         assertEquals("Tutta l'Italia, dati dell'8 novembre 2025", whole.copy(data = "2025-11-08T10:00:00Z").short)
         assertTrue(whole.long[0], whole.long[0].endsWith("Occupa 3,9 GB."))
         assertEquals("Incompleta: continua con il Wi-Fi", s.copy(present = true).short)
+        // Se il motore è spento, il menu lo dice prima di tutto il resto.
+        whole.copy(stuck = true).let { assertEquals("C'è, ma i percorsi usano internet", it.short); assertTrue("non funzionano" in it.long[0]); assertEquals(3, it.long.size) }
     }
 }

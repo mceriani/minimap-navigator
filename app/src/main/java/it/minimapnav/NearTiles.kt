@@ -19,11 +19,13 @@ typealias TileId = Pair<Int, Int>
  * Chiederli a MapLibre non basta: ha solo quelli sullo schermo, e in più le copie di zoom più bassi scaricate in anticipo. Ogni strada
  * c'era più volte, spostata di qualche metro: il percorso faceva gobbe nelle svolte e le uscite delle rotonde si contavano due volte.
  *
- * Restano anche in [dir], così un secondo viaggio nello stesso posto non li riscarica. [fetch] scarica un indirizzo (codice, contenuto).
+ * Restano anche in [dir], così un secondo viaggio nello stesso posto non li riscarica. [fetch] scarica un indirizzo (codice, contenuto): con il
+ * codice [HALF] il riquadro è a metà, perché manca il pezzo oltre il confine. Si usa intanto che si richiede, e su disco non ci va mai.
  */
 class NearTiles(private val dir: File, private val sourceUrl: String, private val fetch: (String) -> Pair<Int, ByteArray> = ::download) {
     private val loaded: MutableMap<TileId, RoadTile> = ConcurrentHashMap()
     private val asked: MutableSet<TileId> = ConcurrentHashMap.newKeySet()
+    private val halves: MutableSet<TileId> = ConcurrentHashMap.newKeySet()
     /** Quando riprovare i riquadri non arrivati, in millisecondi. */
     private val retryAt: MutableMap<TileId, Long> = ConcurrentHashMap()
     /** I riquadri su disco si leggono a parte: con la rete bloccata non devono aspettare quelli da scaricare. */
@@ -49,23 +51,27 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** Chiede i riquadri [tiles], i più urgenti per primi, e lascia andare quelli lontani da tutti questi. */
     fun want(tiles: Collection<TileId>) {
         wanted = tiles.toSet()
-        if (loaded.size > KEEP) loaded.keys.retainAll { it in wanted }
+        if (loaded.size > KEEP) {
+            loaded.keys.retainAll { it in wanted }
+            halves.retainAll { it in wanted }
+        }
         val now = now()
         for (t in tiles) {
-            if (t in loaded || (retryAt[t] ?: Long.MIN_VALUE) > now || !asked.add(t)) continue
+            if (t in loaded && t !in halves || (retryAt[t] ?: Long.MIN_VALUE) > now || !asked.add(t)) continue
             disk.execute {
                 val tile = address?.let { fromDisk(t, file(t, it)) }
                 if (tile != null) arrived(t, tile) else network.execute {
                     // Nel frattempo l'auto può essere andata altrove.
                     if (t !in wanted) asked.remove(t)
-                    else arrived(t, try { fromNetwork(t) } catch (e: Exception) { fromOldData(t) })
+                    else arrived(t, try { fromNetwork(t) } catch (e: Exception) { if (t in loaded) null else fromOldData(t) })
                 }
             }
         }
     }
 
     private fun arrived(t: TileId, tile: RoadTile?) {
-        if (tile != null) { loaded[t] = tile; retryAt.remove(t) } else retryAt[t] = now() + RETRY_MS
+        if (tile != null) loaded[t] = tile
+        if (tile == null || t in halves) retryAt[t] = now() + RETRY_MS else retryAt.remove(t)
         asked.remove(t)
     }
 
@@ -92,15 +98,18 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         return try { read(file.readBytes(), t) } catch (e: Exception) { file.delete(); null }
     }
 
-    private fun fromNetwork(t: TileId): RoadTile {
+    /** null se c'è ancora solo la metà che si aveva già: chi la usa non deve rifare i conti. */
+    private fun fromNetwork(t: TileId): RoadTile? {
         if (now() < pausedUntil) throw IOException("il server ha chiesto una pausa")
         val a = address ?: firstAddress()
         val (code, body) = fetch(a.replace("{z}", "14").replace("{x}", "${t.first}").replace("{y}", "${t.second}"))
         // I dati di questa data non ci sono più: alla prossima richiesta si chiede l'indirizzo nuovo.
         if (code == 404) address = null
         answered(code)
+        if (code == HALF) return if (t in halves && t in loaded) null else read(body, t).also { halves.add(t) }
         if (code != 200 && code != 204) throw IOException("HTTP $code")
         return read(body, t).also {
+            halves.remove(t)
             save(file(t, a), body)
             others(a).forEach { it.deleteRecursively() }
         }
@@ -164,6 +173,8 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     private fun now() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
 
     companion object {
+        /** "Contenuto parziale". */
+        const val HALF = 206
         private const val RETRY_MS = 5_000L
         private const val MAX_PAUSE_MS = 60_000L
         /** Quanti riquadri tenere in memoria prima di lasciare andare quelli lontani, e quanti file (circa 200 KB l'uno in città). */

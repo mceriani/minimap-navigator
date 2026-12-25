@@ -56,8 +56,8 @@ class PhoneEngine(private val data: MapData, private val settings: () -> String,
         answer
     }
 
-    /** true se il motore non si usa più, perché si è bloccato: finché non arriva un'altra mappa o un'altra versione dell'app. */
-    val stuck: Boolean get() = data.withMap { it != null && stuck(falls(), it.version) }
+    /** true se il motore non si usa più, perché si è bloccato: lo dice il menu. Aspetta il calcolo in corso, che ha il suo segno sul disco. */
+    val stuck: Boolean @Synchronized get() = data.withMap { it != null && stuck(falls(), it.version) }
 
     private fun stuck(falls: Map<String, Int>, version: String) = falls.size >= MAPS || (falls[version] ?: 0) >= FALLS
 

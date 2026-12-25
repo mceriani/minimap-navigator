@@ -3,8 +3,9 @@ package it.minimapnav
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Callable
-import java.util.concurrent.ExecutionException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import org.json.JSONArray
@@ -17,23 +18,35 @@ import org.json.JSONObject
  *
  * Vicino al confine il riquadro sul telefono è vuoto dall'altra parte: lì la rete ha la precedenza, ma solo se è svelta. Dopo [waitMs]
  * si disegna quello del telefono, e per un minuto la rete non si aspetta più: in montagna un collegamento muto non deve fermare la mappa.
+ * Quello che arriva in ritardo si tiene, e chi richiede il riquadro lo trova intero. Se la rete dà errore, per un minuto non la si chiama nemmeno.
  *
  * [net] scarica un indirizzo (codice, contenuto), [letters] dà i caratteri che stanno nell'app, [known] tiene l'ultimo indirizzo vero dei riquadri.
  */
 class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pair<Int, ByteArray>, private val letters: (String) -> ByteArray?, private val known: File,
                private val waitMs: Long = 1_500, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
-    /** [seconds]: per quanto tempo si può tenere senza richiederla. */
-    class Answer(val code: Int, val body: ByteArray, val type: String, val seconds: Int)
+    /** [seconds]: per quanto tempo si può tenere senza richiederla. [half]: manca il pezzo oltre il confine. */
+    class Answer(val code: Int, val body: ByteArray, val type: String, val seconds: Int, val half: Boolean = false)
 
-    /** Fino a quando non si aspetta la rete, perché ha appena fallito. */
+    /** Fino a quando non si aspetta la rete, perché è lenta. */
     @Volatile private var quietUntil = Long.MIN_VALUE
+    /** Fino a quando non la si chiama per i riquadri di confine, perché ha dato errore. */
+    @Volatile private var brokenUntil = Long.MIN_VALUE
     /** Fino a quando non si richiede l'indirizzo dei riquadri. */
     @Volatile private var noAddressUntil = Long.MIN_VALUE
+    /** Quante volte è tornata la rete. */
+    @Volatile private var returns = 0
+    /** I riquadri di confine in arrivo, e quelli arrivati quando nessuno li aspettava più. */
+    private val coming = ConcurrentHashMap<String, Future<Answer?>>()
+    private val late = object : LinkedHashMap<String, Answer>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, Answer>) = size > LATE
+    }
     private val asking = Executors.newCachedThreadPool { r -> Thread(r, "riquadri-confine").apply { isDaemon = true } }
 
     /** La rete è tornata: si riprova subito. */
     fun online() {
+        returns++
         quietUntil = Long.MIN_VALUE
+        brokenUntil = Long.MIN_VALUE
         noAddressUntil = Long.MIN_VALUE
     }
 
@@ -53,18 +66,31 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         if (local != null && local.inside) return Answer(204, ByteArray(0), PBF, DAY)
         if (local == null && !mine) return null
         if (local?.body == null) return fromNet(url, mine, z, x, y)
-        // Meglio mezzo riquadro che niente. Dura un minuto: con la rete arriva quello intero.
-        val half = tile(local.body, QUIET_S)
-        if (clock() < quietUntil) return half
-        val whole = asking.submit(Callable { fromNet(url, mine, z, x, y) })
+        val key = "$z/$x/$y"
+        synchronized(late) { late[key] }?.let { return it }
+        // Meglio mezzo riquadro che niente. Se quello intero sta arrivando si richiede tra poco, altrimenti tra un minuto.
+        fun half() = Answer(200, local.body, PBF, if (coming.containsKey(key)) SOON_S else QUIET_S, half = true)
+        if (clock() < brokenUntil) return half()
+        val whole = coming[key] ?: if (coming.size >= COMING) return half() else coming.computeIfAbsent(key) { asking.submit(Callable { whole(key, url, mine, z, x, y) }) }
+        if (clock() < quietUntil) return half()
         return try {
-            whole.get(waitMs, TimeUnit.MILLISECONDS).takeIf { it.code == 200 || it.code == 204 } ?: half
+            whole.get(waitMs, TimeUnit.MILLISECONDS)?.also { synchronized(late) { late.remove(key) } } ?: half()
         } catch (e: TimeoutException) {
             quietUntil = clock() + QUIET_S * 1000
-            half
-        } catch (e: ExecutionException) {
-            quietUntil = clock() + QUIET_S * 1000
-            half
+            half()
+        }
+    }
+
+    /** Il riquadro intero dalla rete, o null se non va. Un errore di prima che la rete tornasse non conta più. */
+    private fun whole(key: String, url: String, mine: Boolean, z: Int, x: Int, y: Int): Answer? {
+        val asked = returns
+        try {
+            val a = try { fromNet(url, mine, z, x, y) } catch (e: Exception) { null }
+            val good = a?.takeIf { it.code == 200 || it.code == 204 }
+            if (good != null) synchronized(late) { late[key] = good } else if (asked == returns) brokenUntil = clock() + QUIET_S * 1000
+            return good
+        } finally {
+            coming.remove(key)
         }
     }
 
@@ -77,7 +103,7 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
     }
 
     /** Per [NearTiles]: codice e contenuto. */
-    fun fetch(url: String): Pair<Int, ByteArray> = answer(url)?.let { it.code to it.body } ?: net(url)
+    fun fetch(url: String): Pair<Int, ByteArray> = answer(url)?.let { (if (it.half) NearTiles.HALF else it.code) to it.body } ?: net(url)
 
     private fun look(live: MapData.Live, z: Int, x: Int, y: Int): Local {
         val key = PieceId.tile(z, x, y).key
@@ -87,7 +113,7 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         return Local(body, live.tiles.border(key) == true, inside)
     }
 
-    private fun tile(body: ByteArray, seconds: Int = DAY) = Answer(200, body, PBF, seconds)
+    private fun tile(body: ByteArray) = Answer(200, body, PBF, DAY)
 
     /** Dove stanno i riquadri. La versione è nell'indirizzo: a mappa nuova chi disegna li richiede tutti. */
     private fun source(): Answer? {
@@ -131,6 +157,10 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         private const val PBF = "application/x-protobuf"
         private const val DAY = 86_400
         private const val QUIET_S = 60
+        private const val SOON_S = 5
+        /** Quanti riquadri in ritardo tenere (circa 200 KB l'uno in città), e quanti chiederne insieme. */
+        private const val LATE = 24
+        private const val COMING = 16
         private const val TILES = "https://tiles.openfreemap.org/planet/"
         private const val MINE = "telefono-"
         private const val ATTRIBUTION = "<a href=\"https://www.openmaptiles.org/\">&copy; OpenMapTiles</a> <a href=\"https://www.openstreetmap.org/copyright\">&copy; OpenStreetMap contributors</a>"

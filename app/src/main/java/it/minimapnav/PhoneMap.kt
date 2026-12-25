@@ -100,7 +100,9 @@ object PhoneMap {
 
     private fun look() {
         val data = opened ?: return
-        have = data.withMap { m -> if (m == null) PhoneMapState() else PhoneMapState(true, m.whole, m.data, if (m.whole) data.size() else 0) }
+        // Il motore si blocca solo facendo cadere l'app: basta guardarlo all'avvio e quando cambia la mappa.
+        val stuck = phone.stuck
+        have = data.withMap { m -> if (m == null) PhoneMapState() else PhoneMapState(true, m.whole, m.data, if (m.whole) data.size() else 0, stuck = stuck) }
     }
 
     /** Toglie la mappa e non la aggiorna più: si torna a usare la rete. */

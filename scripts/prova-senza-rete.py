@@ -39,10 +39,25 @@ def fermo(p, volte=4, ms=0.0, gradi=90.0):
         time.sleep(1)
 
 
+def finestra():
+    n.adb("shell", "uiautomator", "dump", "/sdcard/finestra.xml")
+    return n.adb("shell", "cat", "/sdcard/finestra.xml")
+
+
+def sgombra(f):
+    """Sulle macchine lente l'emulatore copre lo schermo con l'avviso che una SUA app non risponde. Se non risponde la nostra, resta lì."""
+    avviso = re.search(r'text="([^"]*) isn(?:\'|&apos;|&#39;)t responding"', f)
+    if avviso and "Minimap" not in avviso[1]:
+        print("chiuso l'avviso dell'emulatore:", avviso[1], flush=True)
+        n.tocca_testo('text="Close app"')
+        time.sleep(2)
+
+
 def scritto(testo, secondi):
     def c_e():
-        n.adb("shell", "uiautomator", "dump", "/sdcard/finestra.xml")
-        return testo in n.adb("shell", "cat", "/sdcard/finestra.xml")
+        f = finestra()
+        sgombra(f)
+        return testo in f
     return n.aspetta(c_e, secondi)
 
 
@@ -56,6 +71,8 @@ def main(cartella):
         n.adb("shell", "pm", "grant", n.APP, "android.permission." + permesso)
     n.adb("logcat", "-G", "16M")
     print("carico prima di partire:", n.aspetta_calma())
+    n.adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher")
+    sgombra(finestra())
 
     # La mappa si scarica dal menu, come farà chi usa l'app.
     n.adb("logcat", "-c")

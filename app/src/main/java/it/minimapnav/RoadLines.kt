@@ -341,9 +341,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 return on[a].orEmpty().any { (x, i) -> x !== p && x.road.half && on[b].orEmpty().any { (y, k) -> y !== p && y !== x && y.road.half &&
                     x.along(i).let { u -> y.along(k).let { v -> u.x * v.x + u.y * v.y } < -BESIDE && abs(u.x * (b.y - a.y) - u.y * (b.x - a.x)).let { it > 2 && it < x.half(i, trip) + y.half(k, trip) + gap + WIDE_M } } } }
             }
-            val whole = paths.filterNot(::link)
-            val single = whole.filter { it.road.half || it.road.ramp }
-            val ranked = single + whole.filter { !it.road.half && !it.road.ramp }
+            val links = paths.filterTo(HashSet(), ::link)
+            val single = paths.filter { it.road.half || it.road.ramp }
+            val ranked = single + paths.filter { !it.road.half && !it.road.ramp }
             for ((o, p) in ranked.withIndex()) for (i in 0 until p.nodes.size - 1) {
                 val a = p.nodes[i]; val b = p.nodes[i + 1]
                 val s = Seg(p, o, i, a, b)
@@ -387,10 +387,12 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
                         if (s.path.level != p.level && d < sum * BESIDE && !continues(p, n, s.path)) continue
                         val side = if (u.x * qy - u.y * qx > 0) 0 else 1
+                        val both = divided && s.order < single.size
+                        if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
+                        if (p in links || s.path in links) continue
                         // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
                         if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum), 1.0, false, i, side) }
-                        if (!divided || s.order >= single.size) continue
-                        if (c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
+                        if (!both) continue
                         // Due sensi opposti sono sempre due carreggiate. Nello stesso verso può essere un ramo che si stacca: finché è quasi tutto dentro
                         // l'altra strada sono ancora una cosa sola.
                         val much = if (c < 0) (if (sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else smooth((d / sum - 0.75) / 0.15)

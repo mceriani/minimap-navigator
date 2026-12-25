@@ -1920,8 +1920,6 @@ class RoadShapes(lat: Double) {
         private const val RIM_ALONE_M = 20.0
         /** Un pezzo del bordo di un ponte più corto di così, in dp, è un avanzo. */
         private const val SCRAP_DP = 16.0
-        private const val SCRAP_SAME_DP = 34.0
-        private const val SCRAP_SAME_M = 48.0
         /** Coseno dell'angolo oltre cui una strada va avanti dritta. */
         private const val TIP_STRAIGHT = 0.94
         private const val TIP_PASSES = 0.85

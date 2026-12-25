@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scrive il file dei semafori d'Italia che sta dentro l'app (vedi TrafficLights.kt).
 
-Uso: semafori.py punti.geojsonseq semafori.bin
+Uso: semafori.py punti.geojsonseq semafori.bin [quanti almeno]
 
 La mappa di OpenFreeMap non ha i semafori. Qui si parte dai punti highway=traffic_signals di OpenStreetMap e si scrivono in un
 formato piccolo: l'Italia divisa in quadretti di un decimo di grado, e in ogni quadretto i punti come differenze dal precedente.
@@ -30,7 +30,7 @@ def varint(n):
     return out
 
 
-def main(source, target):
+def main(source, target, least=20_000):
     cells = {}
     with open(source, encoding="utf-8") as f:
         for line in f:
@@ -48,7 +48,7 @@ def main(source, target):
             body += varint(x - px) + varint(y - py)
             px, py = x, y
     total = sum(map(len, cells.values()))
-    if total < 20_000:
+    if total < int(least):
         sys.exit(f"solo {total} semafori: i dati scaricati sono incompleti")
     with open(target, "wb") as f:
         f.write(head + body)

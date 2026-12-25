@@ -1,0 +1,57 @@
+name: Prova della mappa d'Italia
+
+# Prepara la mappa intera per più giorni di fila, con dati veri, e misura quanto dura, quanto pesa e quanto cambia. Non pubblica niente.
+# Parte solo se il messaggio del commit contiene "[mappa]".
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mappa-prova
+  cancel-in-progress: true
+
+jobs:
+  italia:
+    if: contains(github.event.head_commit.message, '[mappa]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Spazio e strumenti
+        run: |
+          df -h / /mnt; free -g
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
+          df -h / /mnt
+      - name: Quali giorni ci sono
+        run: |
+          B=https://download.geofabrik.de/europe
+          for g in $(seq 1 14); do
+            f=italy-$(date -u -d "-$g day" +%y%m%d).osm.pbf
+            c=$(curl -sIL -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 --retry-all-errors --connect-timeout 20 $B/$f || true)
+            echo "$f $c"; [ "$c" != 200 ] || echo "$f" >> giorni.txt
+          done
+          # Quattro giorni di fila, dal più vecchio: tre notti di differenze.
+          sort giorni.txt | tail -4 > scelti.txt; cat scelti.txt; [ "$(wc -l < scelti.txt)" -ge 2 ]
+      - name: Un giorno dopo l'altro
+        run: |
+          mkdir -p pubblicata; PRIMA=
+          while read -r f <&3; do
+            echo "######## $f"
+            curl -sSfL --retry 12 --retry-delay 30 --retry-all-errors --connect-timeout 20 -o dati.osm.pbf "https://download.geofabrik.de/europe/$f"
+            rm -rf uscita
+            OSM_PBF=$PWD/dati.osm.pbf VERSIONE=20${f:6:6} scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            mv uscita/* pubblicata/
+            # Tiene l'indice nuovo; i file vecchi servono per rifare la mappa di ieri.
+            PRIMA=$PWD/pubblicata
+            ls -laS pubblicata | grep -v base- ; ls pubblicata | grep -c base-; ls -laS pubblicata | grep base- | head -5; df -h /
+          done 3< scelti.txt

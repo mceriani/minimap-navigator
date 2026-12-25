@@ -1,10 +1,12 @@
 package it.minimapnav
 
-import com.sun.net.httpserver.HttpServer
 import java.io.File
-import java.net.InetSocketAddress
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
-import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,8 +25,8 @@ class TripEngineTest {
     private val bari = LL(41.12, 16.87)
     private val paris = LL(48.85, 2.35)
 
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    private var asked = 0
+    private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
+    @Volatile private var asked = 0
     private var delayMs = 0L
     private var netAnswer = 200 to answer(1_000, 100)
     private var phoneAnswer = answer(1_000, 200)
@@ -34,21 +36,30 @@ class TripEngineTest {
     private fun answer(m: Int, s: Int) = """{"code":"Ok","routes":[{"distance":$m,"duration":$s}],"waypoints":[]}"""
 
     @Before fun start() {
-        server.executor = Executors.newCachedThreadPool()
-        server.createContext("/route") { x ->
-            asked++
-            x.requestBody.readBytes()
-            Thread.sleep(delayMs)
-            val b = netAnswer.second.toByteArray()
-            try { x.sendResponseHeaders(netAnswer.first, b.size.toLong()); x.responseBody.write(b) } catch (e: java.io.IOException) { }
-            x.close()
-        }
-        server.start()
+        thread(isDaemon = true) { try { while (true) server.accept().let { thread(isDaemon = true) { reply(it) } } } catch (e: IOException) { } }
     }
 
-    @After fun stop() { server.stop(0); dir.deleteRecursively() }
+    /** Un server in rete ridotto all'osso: legge la richiesta intera, aspetta e risponde. Chi ha chiesto può essersene già andato. */
+    private fun reply(s: Socket) = try {
+        s.use {
+            asked++
+            val input = s.getInputStream().buffered()
+            var length = 0
+            while (true) {
+                val line = generateSequence { input.read().takeIf { it >= 0 && it != '\n'.code } }.map { it.toChar() }.joinToString("").trim()
+                if (line.isEmpty()) break
+                if (line.startsWith("Content-Length:", true)) length = line.substringAfter(':').trim().toInt()
+            }
+            repeat(length) { input.read() }
+            Thread.sleep(delayMs)
+            val (code, text) = netAnswer
+            s.getOutputStream().write("HTTP/1.1 $code X\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
+        }
+    } catch (e: IOException) { }
 
-    private val url get() = "http://127.0.0.1:${server.address.port}/route"
+    @After fun stop() { server.close(); dir.deleteRecursively() }
+
+    private val url get() = "http://127.0.0.1:${server.localPort}/route"
     private val nowhere = "http://127.0.0.1:1/route"
 
     private fun map(day: String = "20260102", until: Int = Int.MAX_VALUE) = MapData(File(dir, "mappa")) { FileShelf(it) }.also { d ->

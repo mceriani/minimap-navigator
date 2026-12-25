@@ -37,3 +37,9 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compila APK
         run: ./gradlew --no-daemon assembleRelease
+      # Il motore dei percorsi pesa 8 MB, ma 130 se il compilatore non trova l'NDK e non può togliere quello che non serve: non deve succedere in silenzio.
+      - name: Peso dell'app
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk)
+          ls -l "$APK"; unzip -lv "$APK" 'lib/*'
+          test "$(stat -c %s "$APK")" -lt 60000000

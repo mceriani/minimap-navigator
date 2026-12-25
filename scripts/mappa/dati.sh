@@ -1,17 +1,18 @@
 #!/bin/bash
 # dati.sh USCITA.osm.pbf: l'Italia di OpenStreetMap com'era a mezzanotte (UTC) dell'ultimo giorno finito.
 #
-# Parte dal ritaglio già pronto di Geofabrik o di OpenStreetMap Francia, chi risponde prima. Tutti e due a volte non rispondono, o danno un file di
-# giorni prima: quello che manca si aggiunge con i cambi giorno per giorno della copia ufficiale di OpenStreetMap, e se non risponde nessuno dei due
-# si ritaglia l'Italia dal pianeta intero (circa 20 minuti in più, e 96 GB da scaricare).
+# Parte dal file di ieri (IERI, quello uscito da qui un'altra notte) e ci aggiunge i cambi del giorno, dalla copia ufficiale di OpenStreetMap. Senza
+# IERI ritaglia l'Italia dal pianeta intero della settimana: circa 20 minuti in più e 96 GB da scaricare, ma conviene farlo una volta alla settimana,
+# perché di una strada che entra in Italia mancherebbero i punti che ieri stavano fuori.
 #
-# IERI: il file uscito da qui un'altra notte. Se c'è si parte da quello, senza scaricare altro che i cambi. Una volta alla settimana è meglio farne a
-# meno: di una strada che entra in Italia mancherebbero i punti che ieri stavano fuori.
+# Niente ritagli già pronti di altri (Geofabrik, OpenStreetMap Francia): rispondono una volta sì e una no, e tagliano il confine in un altro punto.
+# Cambiare origine da una notte all'altra farebbe riscaricare ai telefoni migliaia di pezzi di confine senza che sia cambiato niente.
+#
+# INDIETRO=1: l'Italia di un giorno prima, per le prove.
 set -euo pipefail
 OUT=$(realpath -m "$1")
 QUI=$(cd "$(dirname "$0")" && pwd)
 B=https://osm-planet-eu-central-1.s3.dualstack.eu-central-1.amazonaws.com
-FONTI="${IERI:+file://$IERI }${FONTI:-https://download.geofabrik.de/europe/italy-latest.osm.pbf https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf}"
 T=$(mktemp -d "$OUT.XXXX"); trap 'rm -rf "$T"' EXIT; cd "$T"
 get() { curl -sSfL --retry "${3:-8}" --retry-delay 10 --retry-all-errors --connect-timeout 20 -o "$2" "$1"; }
 
@@ -19,15 +20,17 @@ get() { curl -sSfL --retry "${3:-8}" --retry-delay 10 --retry-all-errors --conne
 giorno() { osmium fileinfo -g header.option.osmosis_replication_timestamp "$1" 2>/dev/null | cut -c1-10; }
 
 get "$B/planet/replication/day/state.txt" stato
-ULTIMO=$(sed -n 's/sequenceNumber=//p' stato); FINO=$(sed -n 's/timestamp=\(....-..-..\).*/\1/p' stato)
+ULTIMO=$(sed -n 's/sequenceNumber=//p' stato)
+if [ "${INDIETRO:-0}" != 0 ]; then
+  ULTIMO=$((ULTIMO - INDIETRO)); N=$(printf %09d $ULTIMO)
+  get "$B/planet/replication/day/${N:0:3}/${N:3:3}/${N:6:3}.state.txt" stato
+fi
+FINO=$(sed -n 's/timestamp=\(....-..-..\).*/\1/p' stato)
 DA=
-for f in $FONTI; do
-  if get "$f" base.osm.pbf 1 && DA=$(giorno base.osm.pbf) && [ -n "$DA" ]; then
-    # Un file troppo vecchio costa più del pianeta.
-    if [ "$(date -u -d "$DA" +%s)" -gt $(($(date -u -d "$FINO" +%s) - 21 * 86400)) ]; then echo "$f, del $DA"; break; fi
-  fi
-  echo "$f: non va bene"; DA=
-done
+if [ -n "${IERI:-}" ] && DA=$(giorno "$IERI") && [ -n "$DA" ]; then
+  # Un file troppo vecchio costa più del pianeta.
+  if [ "$(date -u -d "$DA" +%s)" -gt $(($(date -u -d "$FINO" +%s) - 21 * 86400)) ]; then echo "dal file del $DA"; cp "$IERI" base.osm.pbf; else DA=; fi
+fi
 if [ -z "$DA" ]; then
   PIANETA=$(curl -sSf --retry 8 --retry-all-errors "$B/?list-type=2&prefix=planet/pbf/$(date -u -d '-10 day' +%Y)/planet-" | grep -oE 'planet/pbf/[0-9]{4}/planet-[0-9]{6}\.osm\.pbf<' | tr -d '<' | sort | tail -1)
   echo "da $PIANETA"

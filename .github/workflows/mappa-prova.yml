@@ -1,8 +1,9 @@
 name: Prova della mappa d'Italia
 
 # Prepara la mappa intera per più giorni di fila, con dati veri, e misura quanto dura, quanto pesa e quanto cambia. Non pubblica niente.
-# Parte solo se il messaggio del commit contiene "[mappa]": prepara la mappa come farà la notte. Con anche "[quattro giorni]" ne prepara invece quattro
-# di giorni passati, per misurare le differenze: circa due ore e mezza.
+# Parte solo se il messaggio del commit contiene "[mappa]", e fa tre notti (circa due ore e mezza): la prima da zero; la seconda dai dati della prima, come
+# succede di solito; la terza ricominciando dal pianeta, come la domenica, con gli stessi giorni della seconda, così si vede quanto costa ricominciare.
+# Con anche "[quattro giorni]" prepara invece quattro giorni passati di fila, per misurare le differenze dei giorni feriali.
 on:
   push:
     branches-ignore: [main]
@@ -36,11 +37,23 @@ jobs:
       - name: Come di notte
         if: ${{ !contains(github.event.head_commit.message, '[quattro giorni]') }}
         run: |
-          scripts/mappa/prepara.sh lavoro uscita
-          echo "$SECONDS secondi, $(ls uscita | wc -l) file"
+          mkdir pubblicata; PRIMA=
+          notte() {
+            echo "######## $1"; SECONDS=0; rm -rf uscita
+            OSM_PBF=$PWD/$2 VERSIONE=$3 scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            echo "######## $1: mappa in $((SECONDS / 60)) minuti"
+            mv uscita/* pubblicata/; PRIMA=$PWD/pubblicata; ls -la pubblicata | grep -v base-
+          }
+          INDIETRO=1 scripts/mappa/dati.sh ieri.osm.pbf; echo "dati dal pianeta: $((SECONDS / 60)) minuti"
+          notte "da zero" ieri.osm.pbf 20260101
+          SECONDS=0; IERI=$PWD/ieri.osm.pbf scripts/mappa/dati.sh oggi.osm.pbf; echo "dati da ieri: $((SECONDS / 60)) minuti"
+          notte "dai dati di ieri" oggi.osm.pbf 20260102
+          SECONDS=0; scripts/mappa/dati.sh domenica.osm.pbf; echo "dati dal pianeta: $((SECONDS / 60)) minuti"
+          notte "come la domenica" domenica.osm.pbf 20260103
+          df -h /
           python3 - <<'FINE'
           import json
-          z = json.load(open("uscita/indice-1.json"))["basi"][-1]["zone"]
+          z = json.load(open("pubblicata/indice-1.json"))["basi"][-1]["zone"]
           print(f'{len(z)} zone, da scaricare {sum(x["peso"] for x in z) / 1e9:.2f} GB, sul telefono {sum(x["spazio"] for x in z) / 1e9:.2f} GB')
           FINE
       - name: Le strade di quattro giorni di fila

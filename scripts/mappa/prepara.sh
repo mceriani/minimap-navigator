@@ -89,7 +89,7 @@ step "Strade e disegno, insieme"
 (time map) > disegno.log 2>&1 || { tail -40 disegno.log; exit 1; }
 grep -E "^real|Wrote" disegno.log
 wait $ROADS || { tail -40 strade.log; exit 1; }
-grep "^real" strade.log
+grep -E "^real|^confini" strade.log
 du -sm "$NEW"/*
 
 step "Semafori"

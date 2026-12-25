@@ -33,6 +33,8 @@ class Trip(
     val guessed: Boolean,
     /** Fuori dalle gallerie il GPS manca da un po': non si sa dove sia l'auto né a che velocità vada, e distanze e indicazioni sono ferme. */
     val blind: Boolean = false,
+    /** Ha lasciato una strada del percorso: è quella che il tasto "strada chiusa" chiuderebbe. Falso per chi esce da un parcheggio da un'altra parte. */
+    val leftRoad: Boolean = offRoute,
 )
 
 /**
@@ -189,7 +191,8 @@ class Navigator(
             if (follow.done > leftUntilM) left.clear()
         } else {
             // Dopo il tasto si resta fuori dal percorso vecchio finché non arriva quello nuovo: non è un altro distacco.
-            if (!wasOff && asking != Ask.CLOSED && retry != Ask.CLOSED) leftAt(r, follow.lastOnM)?.let {
+            // Chi non c'era ancora salito, uscendo da un parcheggio, non ha lasciato nessuna strada.
+            if (!wasOff && follow.joined && asking != Ask.CLOSED && retry != Ask.CLOSED) leftAt(r, follow.lastOnM)?.let {
                 if (left.size > 1) left.removeAt(1)
                 left.add(it)
                 leftUntilM = Double.MAX_VALUE
@@ -211,7 +214,7 @@ class Navigator(
         }
         // Finché non arriva il percorso nuovo è lo stesso che segue il viaggio, già aggiornato.
         if (w.follower !== follower) w.follower.update(f)
-        if (!w.follower.off) return
+        if (!w.follower.off || !w.follower.joined) return
         watch = null
         val c = ClosedRoad.leftAt(w.follower.route, w.follower.lastOnM) ?: return
         // Se si è staccata a un bivio dopo la pressione, sta seguendo il percorso nuovo: va bene così.
@@ -274,7 +277,8 @@ class Navigator(
         val blind = quiet > LOST_OUTSIDE_MS && !arrived && (f.off || tunnelAt(r, f.done) == null)
         val (now, then) = Guidance.upcoming(r.plan, f.done)
         val (at, dir) = r.at(f.done)
-        return Trip(r, f.done, at, dir, speed, now?.let { counted(it, f.done) }, then, r.length - f.done, r.timeLeft(f.done), f.off, guessed || gpsLost, blind)
+        return Trip(r, f.done, at, dir, speed, now?.let { counted(it, f.done) }, then, r.length - f.done, r.timeLeft(f.done), f.off, guessed || gpsLost, blind,
+            f.off && (f.joined || left.isNotEmpty()))
     }
 
     /** Quando si è stimata la posizione l'ultima volta, e il pezzo di percorso fatto senza vedere dove si era. */

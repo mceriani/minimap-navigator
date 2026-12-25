@@ -28,6 +28,11 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
     /** Ha già toccato la linea. Prima non può averla lasciata: sta ancora uscendo da un parcheggio, oppure se ne va da un'altra parte. */
     var joined = false
         private set
+    /** Ci è stata davvero sopra: c'era già quando il percorso è arrivato, o l'ha seguito per un pezzo. Chi lo incrocia soltanto lo tocca e basta. */
+    var followed = false
+        private set
+    private var followedM = 0.0
+    private var onAt: LL? = null
     /** Prima di toccare la linea: quanto le è arrivata vicino, e quanta strada ha fatto lontano da lì, alla velocità di chi è già uscito. */
     private var nearestM = Double.MAX_VALUE
     private var roamedM = 0.0
@@ -42,7 +47,8 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
     private class Match(val m: Double, val aside: Double, val turned: Double)
 
     fun update(f: Fix) {
-        val dt = if (lastTime < 0) 1.0 else ((f.timeMs - lastTime) / 1000.0).coerceIn(0.0, 60.0)
+        val first = lastTime < 0
+        val dt = if (first) 1.0 else ((f.timeMs - lastTime) / 1000.0).coerceIn(0.0, 60.0)
         lastTime = f.timeMs
         // Prima si guarda qui attorno: se la strada ripassa vicino a sé stessa non si salta avanti di chilometri.
         var match = best(f, done - BACK_M, done + max(AHEAD_M, f.speed * dt * 2 + 50))
@@ -59,10 +65,16 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         val farM = if (gate && m.turned < TURNED) GATE_FAR_M else FAR_M
         if (on) {
             joined = true
+            onAt?.let { followedM += Geo.distance(it, f.at) }
+            if (first || followedM > FOLLOWED_M) followed = true
             done = m.m
             // Sulla rampa di un'uscita l'auto resta per un po' a pochi metri dalla linea: di sicuro ci sta solo se è molto vicina.
             if (m.aside < SURE_M && (!moving || m.turned < SAME_WAY)) lastOnM = max(lastOnM.takeIf { it - m.m < BACK_M } ?: 0.0, m.m)
-        } else if (!off && m.m > done && m.aside < max(farM, f.accuracyM)) done = m.m
+        } else {
+            followedM = 0.0
+            if (!off && m.m > done && m.aside < max(farM, f.accuracyM)) done = m.m
+        }
+        onAt = if (on) f.at else null
 
         if (f.accuracyM > POOR_GPS_M) return
         val far = m.aside > max(farM, 2.5 * f.accuracyM)
@@ -169,6 +181,8 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         private const val ON_OTHER_M = 8.0
         private const val BETTER_M = 10.0
         private const val BESIDE_MS = 3000L
+        /** Metri di fila sulla linea per dire che la si segue: chi la incrocia ne fa meno. */
+        private const val FOLLOWED_M = 50.0
         /** Tra le corsie di un parcheggio non si va più forte di così. */
         private const val OUTSIDE_MS = 25 / 3.6
         /** Quanto ci si può allontanare dalla linea prima di averla toccata, e quanta strada si può fare lontano da lì alla velocità di chi è già fuori. */

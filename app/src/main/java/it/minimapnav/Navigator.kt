@@ -33,7 +33,10 @@ class Trip(
     val guessed: Boolean,
     /** Fuori dalle gallerie il GPS manca da un po': non si sa dove sia l'auto né a che velocità vada, e distanze e indicazioni sono ferme. */
     val blind: Boolean = false,
-    /** Ha lasciato una strada del percorso: è quella che il tasto "strada chiusa" chiuderebbe. Falso per chi esce da un parcheggio da un'altra parte. */
+    /**
+     * Ha lasciato una strada del percorso: è quella che il tasto "strada chiusa" chiuderebbe. Falso per chi esce da un parcheggio da un'altra
+     * parte, e per chi è da un po' su una strada che il motore non conosce.
+     */
     val leftRoad: Boolean = offRoute,
 )
 
@@ -81,6 +84,11 @@ class Navigator(
     private var retryAt = -1L
     private var failures = 0
     private var retry: Ask? = null
+    /**
+     * Quanti ricalcoli di fila hanno dato un percorso che l'auto non ha mai seguito: la strada dov'è il motore non la conosce (appena aperta,
+     * porto, cantiere) e insistere darebbe ogni volta una linea sbagliata. Si richiede sempre più di rado, finché non se ne segue uno.
+     */
+    private var missed = 0
 
     /**
      * Le strade lasciate che il tasto "strada chiusa" segnalerebbe: la prima e l'ultima. Chi ignora i ricalcoli parla della prima, e
@@ -123,6 +131,7 @@ class Navigator(
         retry = null
         retryAt = -1L
         failures = 0
+        missed = 0
         arrived = false
         gpsLost = false
         // Una risposta ancora in viaggio non deve far ripartire niente.
@@ -197,13 +206,16 @@ class Navigator(
                 left.add(it)
                 leftUntilM = Double.MAX_VALUE
             }
-            if (asking == null && retry == null && f.timeMs - askedAt >= MIN_GAP_MS) request(Ask.OFF_ROUTE, f.timeMs)
+            if (asking == null && retry == null && f.timeMs - askedAt >= gapMs(follow)) request(Ask.OFF_ROUTE, f.timeMs)
         }
         rethink(f)
         // Con un GPS cattivo gli ultimi metri possono sembrare fuori dal percorso: conta anche essere vicini alla fine.
         val leftM = r.length - follow.done
         if (!follow.off && leftM < ARRIVED_M || leftM < NEAR_END_M && Geo.distance(f.at, r.points.last()) < max(ARRIVED_M, f.accuracyM)) arrive()
     }
+
+    /** Quanto deve passare dall'ultima richiesta prima di ricalcolare. */
+    private fun gapMs(f: RouteFollower) = if (f.followed || missed < QUICK) MIN_GAP_MS else min(LOST_GAP_MS shl min(missed - QUICK, 8), LOST_GAP_MAX_MS)
 
     /** Vede se chi ha premuto il tasto "sul percorso" lo aveva in realtà già lasciato, e in quel caso chiude la strada giusta. */
     private fun rethink(f: Fix) {
@@ -278,7 +290,7 @@ class Navigator(
         val (now, then) = Guidance.upcoming(r.plan, f.done)
         val (at, dir) = r.at(f.done)
         return Trip(r, f.done, at, dir, speed, now?.let { counted(it, f.done) }, then, r.length - f.done, r.timeLeft(f.done), f.off, guessed || gpsLost, blind,
-            f.off && (f.joined || left.isNotEmpty()))
+            f.off && (f.followed || missed == 0 && (f.joined || left.isNotEmpty())))
     }
 
     /** Quando si è stimata la posizione l'ultima volta, e il pezzo di percorso fatto senza vedere dove si era. */
@@ -342,6 +354,7 @@ class Navigator(
         asking = null
         failures = 0
         guessedFromM = -1.0
+        if (why == Ask.OFF_ROUTE) missed = if (follower?.followed == false) missed + 1 else 0
         follower = RouteFollower(r, otherRoad).also { f -> fix?.let { f.update(it) } }
         // Il distacco conta finché il percorso nuovo ripassa dalla strada lasciata, e in ogni caso per un pezzo: chi preme il tasto
         // subito dopo parla di quella. Se intanto si è rientrati più avanti, il tasto riguarda di nuovo la strada davanti.
@@ -370,6 +383,10 @@ class Navigator(
     companion object {
         /** Tra due ricalcoli: il server pubblico va usato con misura, e cambiare idea ogni secondo confonde chi guida. */
         private const val MIN_GAP_MS = 5_000L
+        /** Dopo questi percorsi mai seguiti si aspettano 15 secondi, poi 30, poi sempre 60. */
+        private const val QUICK = 2
+        private const val LOST_GAP_MS = 15_000L
+        private const val LOST_GAP_MAX_MS = 60_000L
         /** Senza rete si riprova almeno ogni tanto così, anche se il telefono non avvisa che è tornata. */
         private const val RETRY_MAX_MS = 15_000L
         private const val NO_ROUTE_PAUSE_MS = 30_000L

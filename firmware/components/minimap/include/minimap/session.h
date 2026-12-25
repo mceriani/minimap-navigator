@@ -107,6 +107,8 @@ public:
     /** Da quando l'interfaccia non è quella annunciata; 0 se coincide. */
     uint32_t groupsWrongSince() const { return groupsWrong_; }
     std::shared_ptr<const Symbol> symbol(uint16_t number) const;
+    /** Per l'interfaccia: solo se l'ha mandato l'app di adesso. Per un'altra lo stesso numero può essere un'altra freccia. */
+    std::shared_ptr<const Symbol> groupSymbol(uint16_t number) const;
     std::shared_ptr<const Style> style() const { return style_; }
 
     struct Arrived {
@@ -149,7 +151,13 @@ private:
     Hello phone_{};
 
     std::shared_ptr<const Style> style_;
-    std::map<uint16_t, std::shared_ptr<const Symbol>> symbols_;
+    struct KeptSymbol {
+        std::shared_ptr<const Symbol> symbol;
+        uint32_t session;
+        uint32_t turn;
+    };
+    std::map<uint16_t, KeptSymbol> symbols_;
+    uint32_t symbolsTurn_ = 0, symbolsAsked_ = 0;
     std::map<uint8_t, KeptGroup> groups_;
     uint32_t groupsTurn_ = 0;
     std::deque<Arrived> poses_;

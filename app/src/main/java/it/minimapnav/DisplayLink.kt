@@ -35,9 +35,13 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         private set
 
     // --- Quello che il display deve avere
-    private var style: Pair<Long, ByteArray>? = null
+    /** Gli stili delle scene in corso e in attesa, e il più recente. Quello del display è quello della scena in corso, se no non potrebbe finirla. */
+    private val styles = LinkedHashMap<Long, ByteArray>()
+    private var style = 0L
     private val symbols = LinkedHashMap<Int, ByteArray>()
     private val groups = java.util.TreeMap<Int, ByteArray>()
+    /** I simboli nominati da ogni gruppo. */
+    private val named = HashMap<Int, List<Int>>()
     private var pose: DisplayPose? = null
     private var poseWaiting = false
 
@@ -63,6 +67,10 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     private var now = 0L
     private val quick = ArrayDeque<ByteArray>()
     private val queue = LinkedHashSet<Key>()
+    /** Gli ultimi messaggi mandati sul canale 1, con l'ora: se il display ne ha perso uno è tra questi. */
+    private val recent = ArrayDeque<Pair<Key, Long>>()
+    /** Quello che sta partendo adesso sul canale 1. */
+    private var going: Key? = null
     private val pieces = LinkedHashSet<Long>()
     private val out = Array(CHANNELS) { Out() }
     private val incoming = java.io.ByteArrayOutputStream()
@@ -70,13 +78,22 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     private var incomingOpen = false
     /** Impronta dell'ultimo messaggio di ogni gruppo, per quelli non vuoti già mandati per intero. */
     private val sentGroups = java.util.TreeMap<Int, Int>()
+    private val sentSymbols = HashSet<Int>()
     private var sentScene = 0
     private var sent = 0L
     private var acked = 0L
     private var ackedAt = 0L
+    /** Da quando si misura la portata, e a che punto era il conto. Solo mentre c'è sempre qualcosa in viaggio. */
+    private var rateAt = NEVER
+    private var rateFrom = 0L
+    /** Il tempo più breve tra un pacchetto e il conto che lo comprende: c'è anche con le code vuote. */
+    private var roundMs = FIRST_ROUND_MS
+    private var roundFrom = 0L
+    private var roundAt = NEVER
     /** Quando si è rimandato tutto l'ultima volta, e quando va rifatto. */
     private var resentAt = NEVER
     private var resendAt = NEVER
+    private var lostAt = NEVER
     private var boot = -1L
     private val touches = LinkedHashMap<Pair<Long, Int>, Int>()
 
@@ -103,17 +120,24 @@ class DisplayLink(private val app: String, private val listener: Listener) {
 
     // ------------------------------------------------------------------ stato da mostrare
 
+    /** Lo stile delle prossime scene, da dare prima di loro. Parte insieme alla prima che lo usa. */
     fun style(hash: Long, message: ByteArray) {
-        if (style?.first == hash) return
-        style = hash to message
-        queue.add(Key.Style)
+        if (hash in styles) return
+        styles.keys.retainAll(setOf(style, scene?.style, whole?.style, waiting?.style))
+        styles[hash] = message
         if (scene == null) startScene()
     }
 
-    fun symbol(number: Int, message: ByteArray) {
-        if (symbols[number]?.contentEquals(message) == true) return
-        symbols[number] = message
-        queue.add(Key.Symbol(number))
+    /**
+     * Tutti i simboli che possono servire, da dare prima dei gruppi che li nominano. Un numero vuol dire sempre lo stesso disegno. Partono subito quelli della
+     * mappa, che hanno un numero basso; gli altri quando un gruppo li nomina.
+     */
+    fun symbols(all: Map<Int, DisplaySymbol>) {
+        for ((n, s) in all) if (n !in symbols) {
+            symbols[n] = DisplayMessages.symbol(n, s)
+            if (n < MAP_SYMBOLS) queue.add(Key.Symbol(n))
+        }
+        if (symbols.size > all.size) symbols.keys.retainAll(all.keys)
     }
 
     fun group(g: DisplayGroup) {
@@ -121,6 +145,14 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         val before = groups[g.number]
         if (before?.contentEquals(m) == true || before == null && g.elements.isEmpty()) return
         groups[g.number] = m
+        val icons = g.elements.mapNotNull { (it as? DisplayElement.Icon)?.symbol }
+        named[g.number] = icons
+        val missing = icons.filter { it !in sentSymbols && it >= MAP_SYMBOLS }
+        if (missing.isNotEmpty()) {
+            // Il disegno deve arrivare prima di chi lo nomina.
+            queue.remove(Key.Group(g.number))
+            missing.forEach { queue.add(Key.Symbol(it)) }
+        }
         queue.add(Key.Group(g.number))
     }
 
@@ -133,7 +165,7 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     fun scene(s: DisplayScene) {
         waiting = s
         val now = scene
-        if (now == null || shown || now.route != s.route || now.style != s.style) startScene()
+        if (now == null || shown || now.route != s.route) startScene()
     }
 
     fun update(f: Firmware) {
@@ -162,13 +194,20 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         incomingOpen = false
         quick.clear()
         queue.clear()
+        recent.clear()
+        going = null
         pieces.clear()
         sentGroups.clear()
+        sentSymbols.clear()
         sentScene = 0
         sent = 0
         acked = 0
         ackedAt = now
         rate = FIRST_RATE
+        lostAt = NEVER
+        rateAt = NEVER
+        roundMs = FIRST_ROUND_MS
+        roundAt = NEVER
         resentAt = NEVER
         resendAt = NEVER
         // Un gruppo vuoto non serve più: il display nuovo non ne ha nessuno.
@@ -274,6 +313,7 @@ class DisplayLink(private val app: String, private val listener: Listener) {
             // Persi: si riparte da un messaggio intero, che rimette a posto il conto.
             acked = sent
             ackedAt = now
+            rateAt = NEVER
             for (c in 2 until CHANNELS) out[c].at = 0
         }
         if (resendAt != NEVER && now >= resendAt) resendAll()
@@ -298,9 +338,17 @@ class DisplayLink(private val app: String, private val listener: Listener) {
                 mostBytes = min(mostBytes, s.pieces.sumOf { it.content.size }) / 2
                 begin(s, whole ?: s)
             }
-            m.channel == 1 || m.reason == FromDisplay.UNKNOWN -> {
+            m.reason == FromDisplay.UNKNOWN -> {
                 // Al massimo una volta al secondo: se si ripete non è un pacchetto perso, e rimandare tutto di continuo riempirebbe il collegamento.
                 if (now - resentAt >= AGAIN_MS) resendAll() else resendAt = resentAt + AGAIN_MS
+            }
+            // Rimandare gli ultimi serve solo a fare prima: quello che manca il display lo scopre comunque da solo. Per questo basta una volta al secondo, se no con
+            // tanti pacchetti persi non resterebbe posto per la mappa.
+            m.channel == 1 -> if (now - lostAt >= AGAIN_MS) {
+                lostAt = now
+                val from = recent.indexOfFirst { now - it.second < LOST_MS + roundMs }.let { if (it < 0) recent.size else it }.coerceAtMost(max(0, recent.size - LAST_ONES))
+                for (i in from until recent.size) queue.add(recent[i].first)
+                going?.let(queue::add)
             }
             // Un pezzo si riconosce solo dal suo nome: si richiede l'elenco di quelli che mancano, appena partiti gli altri.
             m.channel == 2 -> if (scene != null) answered = false
@@ -311,9 +359,10 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     private fun resendAll() {
         resentAt = now
         resendAt = NEVER
-        queue.clear()
-        if (style != null) queue.add(Key.Style)
-        symbols.keys.forEach { queue.add(Key.Symbol(it)) }
+        // Quello che è già in coda resta al suo posto: ricominciare ogni volta da capo, con tanti pacchetti persi, non farebbe mai arrivare gli ultimi.
+        if (style in styles) queue.add(Key.Style)
+        symbols.keys.forEach { if (it < MAP_SYMBOLS) queue.add(Key.Symbol(it)) }
+        groups.keys.forEach { g -> named[g]?.forEach { queue.add(Key.Symbol(it)) } }
         groups.keys.forEach { queue.add(Key.Group(it)) }
         if (scene == null) startScene() else queue.add(Key.Scene)
     }
@@ -329,9 +378,14 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     }
 
     private fun begin(s: DisplayScene, whole: DisplayScene?) {
-        if (style == null) {
+        if (s.style !in styles) {
             waiting = s
             return
+        }
+        if (style != s.style) {
+            style = s.style
+            queue.remove(Key.Scene)
+            queue.add(Key.Style)
         }
         this.whole = whole
         scene = s
@@ -401,8 +455,8 @@ class DisplayLink(private val app: String, private val listener: Listener) {
                 val k = queue.firstOrNull() ?: return
                 queue.remove(k)
                 when (k) {
-                    Key.Style -> style?.let { start(1, it.second) }
-                    is Key.Symbol -> symbols[k.number]?.let { start(1, it) }
+                    Key.Style -> styles[style]?.let { start(1, it) }
+                    is Key.Symbol -> symbols[k.number]?.let { m -> start(1, m) { sentSymbols.add(k.number) } }
                     is Key.Group -> groups[k.number]?.let { m ->
                         start(1, m) { if (m[EMPTY_AT].toInt() == 0) sentGroups.remove(k.number) else sentGroups[k.number] = DisplayBytes.crc16(m) }
                     }
@@ -411,6 +465,7 @@ class DisplayLink(private val app: String, private val listener: Listener) {
                         start(1, s.message(n)) { if (n == number) { sentScene = n; sceneAt = now } }
                     }
                 }
+                if (out[1].message != null) going = k
             }
             2 -> {
                 val s = scene ?: return
@@ -449,11 +504,20 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         o.counter = o.counter + 1 and 15
         o.at += n
         if (counted) {
-            if (inFlight() == 0L) ackedAt = now
+            if (inFlight() == 0L) {
+                ackedAt = now
+                roundFrom = sent
+                roundAt = now
+            }
             sent = sent + p.size and 0xFFFFFFFFL
         }
         if (last) {
             o.message = null
+            if (c == 1) going?.let {
+                recent.addLast(it to now)
+                if (recent.size > 100) recent.removeFirst()
+                going = null
+            }
             o.done()
         }
         return p
@@ -472,7 +536,7 @@ class DisplayLink(private val app: String, private val listener: Listener) {
     private fun roomFor(c: Int): Boolean {
         val o = out[c]
         val size = min(packetSize, (if (o.at == 0) 5 else 1) + (o.message?.size ?: 0) - o.at)
-        val most = min(display?.window ?: 0, max(packetSize, (rate * QUEUE_S).toInt()))
+        val most = min(display?.window ?: 0, max(packetSize, (rate * (QUEUE_S + roundMs / 1000)).toInt()))
         return inFlight() == 0L || inFlight() + size <= most
     }
 
@@ -480,11 +544,28 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         val n = position - acked and 0xFFFFFFFFL
         // Indietro, o più avanti di quello che è partito: è un conto di prima.
         if (n == 0L || n > inFlight()) return
-        val ms = max(now - ackedAt, 5L)
-        rate += (n * 1000.0 / ms - rate) * min(1.0, ms / 500.0)
-        rate = rate.coerceIn(LEAST_RATE, MOST_RATE)
+        // Il primo conto dopo un silenzio comprende l'attesa: si misura da lì in poi, e su un tempo abbastanza lungo da non contare i pacchetti che arrivano a gruppi.
+        if (rateAt == NEVER) {
+            rateAt = now
+            rateFrom = position
+        } else if (now - rateAt >= RATE_MS) {
+            val measured = (position - rateFrom and 0xFFFFFFFFL) * 1000.0 / (now - rateAt)
+            // Se la mappa era finita il collegamento poteva portare di più.
+            if (out[2].message != null || out[3].message != null || pieces.isNotEmpty() || measured > rate) {
+                rate = (rate + (measured - rate) * min(1.0, (now - rateAt) / 500.0)).coerceIn(LEAST_RATE, MOST_RATE)
+            }
+            rateAt = now
+            rateFrom = position
+        }
+        if (roundAt != NEVER && (position - roundFrom and 0xFFFFFFFFL) in 1..0x7FFFFFFFL) {
+            // Scende subito e risale piano: un ritardo può essere un pacchetto perso.
+            val round = (now - roundAt).toDouble()
+            roundMs = if (round < roundMs) round else min(MOST_ROUND_MS, roundMs + (round - roundMs) * 0.05)
+            roundAt = NEVER
+        }
         acked = position
         ackedAt = now
+        if (inFlight() == 0L) rateAt = NEVER
     }
 
     // ------------------------------------------------------------------ firmware
@@ -543,7 +624,14 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         private const val FIRST_RATE = 20_000.0
         private const val LEAST_RATE = 500.0
         private const val MOST_RATE = 200_000.0
-        /** Quanto al massimo può aspettare una posizione dietro alla mappa. */
+        /** Quanti messaggi si rimandano almeno, quando il display ne ha perso uno. */
+        private const val LAST_ONES = 2
+        /** I simboli della mappa e dell'auto hanno un numero più basso di questo e il display non li butta mai. */
+        private const val MAP_SYMBOLS = 32
+        private const val RATE_MS = 200L
+        private const val FIRST_ROUND_MS = 100.0
+        private const val MOST_ROUND_MS = 300.0
+        /** Quanta mappa si tiene in coda oltre a quella già per strada: è quanto può aspettare una posizione. */
         private const val QUEUE_S = 0.15
         /** Una scena che ci mette di più si alleggerisce. */
         private const val MOST_S = 1.5

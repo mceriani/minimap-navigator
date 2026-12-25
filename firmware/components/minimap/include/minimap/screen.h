@@ -58,6 +58,8 @@ public:
         /** I gruppi che si vedono. */
         std::vector<uint8_t> groups;
         float zoom = 0, heading = 0, doneDm = 0;
+        /** Quanta parte del raggio del cerchio sporge dalla mappa arrivata: 0 se è tutto coperto. */
+        float bare = 0;
         World at{};
     };
     const View& view() const { return view_; }

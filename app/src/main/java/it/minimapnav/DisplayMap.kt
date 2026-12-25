@@ -25,8 +25,11 @@ class DisplayMap(val shapes: List<Shape>) {
                      /** Le frecce dei sensi unici, con la classe della loro strada. */
                      val arrows: List<Pair<String, List<LL>>> = emptyList(), val route: List<TripLine.Part> = emptyList())
 
-        /** Mette insieme quello che si vede. [heights]: "Altezza dei palazzi" accesa, cioè con le ombre. */
-        fun of(style: DisplayStyle, p: RoadPicture, extras: Extras, heights: Boolean): DisplayMap {
+        /**
+         * Mette insieme quello che si vede. [heights]: "Altezza dei palazzi" accesa, cioè con le ombre. [near]: si disegnano i palazzi e le stradine preparati
+         * dall'app; se no quelli dei dati, come fa il telefono da lontano. L'app può averli già pronti anche se è presto per mostrarli.
+         */
+        fun of(style: DisplayStyle, p: RoadPicture, extras: Extras, heights: Boolean, near: Boolean): DisplayMap {
             val out = ArrayList<Shape>()
             fun add(source: String, layer: Layer, area: Boolean, rings: List<List<LL>>, vararg tags: Pair<String, Any?>) {
                 if (rings.isEmpty() || rings[0].size < (if (area) 3 else 2)) return
@@ -50,8 +53,8 @@ class DisplayMap(val shapes: List<Shape>) {
             for (g in extras.ground.parks) ground("${MapStyle.SOURCE}/park", g)
             for (w in extras.ground.water) ground("${MapStyle.SOURCE}/water", w)
             for (r in extras.ground.rivers) add("${MapStyle.SOURCE}/waterway", Layer.GREEN, false, listOf(r))
-            for (h in p.houses.shapes.ifEmpty { extras.buildings }) add(MapStyle.HOUSE_SOURCE, Layer.BUILDINGS, true, h.rings, "render_height" to step(h.heightM))
-            if (heights) for (s in p.houses.shadows) add(MapStyle.SHADOW_SOURCE, Layer.SHADOWS, true, listOf(s))
+            for (h in if (near) p.houses.shapes else extras.buildings) add(MapStyle.HOUSE_SOURCE, Layer.BUILDINGS, true, h.rings, "render_height" to step(h.heightM))
+            if (heights && near) for (s in p.houses.shadows) add(MapStyle.SHADOW_SOURCE, Layer.SHADOWS, true, listOf(s))
 
             val s = p.shapes
             for ((r, over) in s.roads.map { it to false } + s.bridges.map { it to true }) {
@@ -60,12 +63,12 @@ class DisplayMap(val shapes: List<Shape>) {
                 // Le gallerie il telefono le prende dai dati anche da vicino.
                 if (r.tunnel) line("${MapStyle.SOURCE}/transportation", r.points, *tags)
             }
-            for (r in p.nearLanes.ifEmpty { extras.lanes }) add(MapStyle.LANE_SOURCE, if (r.private) Layer.LANES else Layer.ROADS, false, listOf(r.points), "spenta" to yes(r.quiet), "ramp" to one(r.ramp))
+            for (r in if (near) p.nearLanes else extras.lanes) add(MapStyle.LANE_SOURCE, if (r.private) Layer.LANES else Layer.ROADS, false, listOf(r.points), "spenta" to yes(r.quiet), "ramp" to one(r.ramp))
             for (r in s.passages) line(MapStyle.PASSAGE_SOURCE, r)
             for (r in s.rings + s.passing) line(MapStyle.RIDDEN_SOURCE, r.points, "tipo" to r.size, "k" to Math.round(r.wide * 16) / 16.0, "sopra" to yes(r.over))
             for (r in p.ridden) line(MapStyle.RIDDEN_SOURCE, r.points, "tipo" to r.size)
             for (i in s.islands) area(MapStyle.ISLAND_SOURCE, i, "verde" to i.green)
-            for (j in s.joints + s.gaps + p.narrowed) area(MapStyle.JOINT_SOURCE, j, "tipo" to j.size, "senza-bordo" to yes(j.bare), "sopra" to yes(j.over), "ramp" to one(j.ramp),
+            for (j in s.joints + s.gaps + p.narrowed) if (near || j.size != RoadWidths.SERVICE) area(MapStyle.JOINT_SOURCE, j, "tipo" to j.size, "senza-bordo" to yes(j.bare), "sopra" to yes(j.over), "ramp" to one(j.ramp),
                 "spenta" to yes(j.quiet), "con" to j.with.takeIf { it >= 0 })
             for (r in s.rails) line(MapStyle.RAIL_SOURCE, r)
             for (r in s.railsOver) line(MapStyle.RAIL_SOURCE, r, "sopra" to true)

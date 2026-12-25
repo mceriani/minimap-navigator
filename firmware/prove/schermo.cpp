@@ -147,11 +147,17 @@ int main() {
         } else if (what == "S") {
             const Screen::View& v = d.screen->view();
             std::cout << "s avviso=" << kNotices[v.notice] << " mappa=" << v.map << " spenta=" << v.dim << " guida=" << v.guidance << " linea=" << v.route << " grigia=" << v.greyCar
-                      << " scena=" << v.scene << " x=" << v.at.x << " y=" << v.at.y << " zoom=" << v.zoom << " fatti=" << v.doneDm << " gruppi=";
+                      << " scena=" << v.scene << " x=" << v.at.x << " y=" << v.at.y << " zoom=" << v.zoom << " fatti=" << v.doneDm << " scoperto=" << v.bare << " gruppi=";
             for (const uint8_t g : v.groups) std::cout << int(g) << ",";
             std::cout << " ricevuti=";
             for (const auto& [n, g] : s.groups()) std::cout << int(n) << ":" << g.crc << ",";
-            std::cout << " mostrata=" << s.shownScene() << " stile=" << (s.style() ? s.style()->hash : 0) << " tocco=" << int(s.touchState()) << " firmware=" << d.updater.bytes.size() << "\n";
+            std::cout << " mostrata=" << s.shownScene() << " stile=" << (s.style() ? s.style()->hash : 0) << " tocco=" << int(s.touchState()) << " firmware=" << d.updater.bytes.size() << ":" << fnv64(d.updater.bytes.data(), d.updater.bytes.size());
+            // I simboli nominati da un gruppo che non ci sono, o che ha mandato un'app di prima.
+            int missing = 0;
+            for (const auto& [n, g] : s.groups()) {
+                for (const Element& e : g.group->elements) missing += e.kind == Element::Symbol && s.groupSymbol(e.symbol) == nullptr;
+            }
+            std::cout << " simboli-mancanti=" << missing << "\n";
         }
         std::cout << "." << std::endl;
     }

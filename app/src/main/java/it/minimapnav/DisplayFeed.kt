@@ -46,9 +46,9 @@ class DisplayFeed {
         val arrows = if (MapStyle.Option.ONEWAY in options && zoom >= MapStyle.ARROW_MIN_ZOOM - 0.3)
             OneWayArrows.place(around.tiles.flatMap { it.roads }).mapNotNull { a -> OneWayArrows.outline(a, Geo.metersPerDp(view.drawnAt, view.car.lat))?.let { a.cls to it } } else emptyList()
         val style = look.display
-        val far = !view.near
-        val map = DisplayMap.of(style, picture, DisplayMap.Companion.Extras(around.ground, if (far) around.tiles.flatMap { it.buildings } else emptyList(),
-            if (far) around.tiles.flatMap { it.drawn }.filter { it.size == RoadWidths.SERVICE && !it.tunnel } else emptyList(), arrows), MapStyle.Option.HEIGHTS in options)
+        val near = view.drawnAt >= MapStyle.HOUSES_MIN_ZOOM
+        val map = DisplayMap.of(style, picture, DisplayMap.Companion.Extras(around.ground, if (near) emptyList() else around.tiles.flatMap { it.buildings },
+            if (near) emptyList() else around.tiles.flatMap { it.drawn }.filter { it.size == RoadWidths.SERVICE && !it.tunnel }, arrows), MapStyle.Option.HEIGHTS in options, near)
 
         val signs = ArrayList<DisplaySign>()
         fun icon(source: String, symbol: Int, first: Int, at: List<LL>) { style.classOf(source)?.let { cls -> at.mapTo(signs) { DisplaySign(cls, it, first, symbol) } } }

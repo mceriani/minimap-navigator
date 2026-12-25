@@ -15,6 +15,9 @@ constexpr uint32_t kUpdateTell = 32 * 1024;
 /** I pezzi arrivati dopo si aggiungono a gruppi: ogni volta il foglio va ridisegnato. */
 constexpr uint32_t kMoreMs = 700;
 constexpr size_t kPoses = 32;
+/** Oltre si buttano i più vecchi, ma mai quelli con un numero basso, che servono per tutto il viaggio: auto, semafori, bandierina. */
+constexpr size_t kSymbols = 256;
+constexpr uint16_t kFixedSymbols = 32;
 
 /** Un istante che vale "mai" è zero, quindi zero non può essere un istante. */
 uint32_t stamp(uint32_t now) { return now == 0 ? 1 : now; }
@@ -133,8 +136,13 @@ void Session::message(uint8_t channel, const Bytes& m, uint16_t crc, uint32_t no
             auto s = std::make_shared<Symbol>();
             good = read(r, *s);
             if (good) {
-                symbols_[s->number] = s;
+                const uint16_t number = s->number;
+                symbols_[number] = {std::move(s), phone_.session, ++symbolsTurn_};
                 groupsTurn_++;
+                if (symbols_.size() > kSymbols) {
+                    const auto from = symbols_.lower_bound(kFixedSymbols);
+                    if (from != symbols_.end()) symbols_.erase(std::min_element(from, symbols_.end(), [](const auto& a, const auto& b) { return a.second.turn < b.second.turn; }));
+                }
             }
             break;
         }
@@ -220,11 +228,16 @@ void Session::greet(const Hello& m, uint32_t now) {
 
 std::shared_ptr<const Symbol> Session::symbol(uint16_t number) const {
     const auto it = symbols_.find(number);
-    return it == symbols_.end() ? nullptr : it->second;
+    return it == symbols_.end() ? nullptr : it->second.symbol;
+}
+
+std::shared_ptr<const Symbol> Session::groupSymbol(uint16_t number) const {
+    const auto it = symbols_.find(number);
+    return it == symbols_.end() || it->second.session != phone_.session ? nullptr : it->second.symbol;
 }
 
 bool Session::knowsSymbols(const Group& g) const {
-    return std::all_of(g.elements.begin(), g.elements.end(), [this](const Element& e) { return e.kind != Element::Symbol || symbols_.count(e.symbol) != 0; });
+    return std::all_of(g.elements.begin(), g.elements.end(), [this](const Element& e) { return e.kind != Element::Symbol || groupSymbol(e.symbol) != nullptr; });
 }
 
 void Session::sceneArrived(SceneMessage&& m, uint32_t now) {
@@ -327,6 +340,11 @@ void Session::tick(uint32_t now) {
     if (sceneWrong_ != 0 && now - sceneWrong_ >= kAnnouncedMs && now - sceneAsked_ >= kAskAgainMs) {
         sceneAsked_ = now;
         lost(1, LostReason::Scene, now);
+    }
+    // Un gruppo a cui manca un simbolo non si può mostrare per intero, anche se è quello giusto.
+    if (now - symbolsAsked_ >= kAskAgainMs && std::any_of(groups_.begin(), groups_.end(), [this](const auto& g) { return !knowsSymbols(*g.second.group); })) {
+        symbolsAsked_ = now;
+        lost(1, LostReason::Unknown, now);
     }
     if (wanted_.number != 0 && now - pieceAt_ >= kMissingMs && now - missingAt_ >= kMissingMs) {
         const bool whole = std::all_of(wanted_.pieces.begin(), wanted_.pieces.end(), [this](const SceneMessage::Entry& e) { return pieces_.has(e.hash); });

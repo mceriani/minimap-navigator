@@ -72,8 +72,12 @@ di mappa. Nella coda del canale 0 una posizione non ancora partita viene sostitu
 Un messaggio ricomposto è `tipo (1 byte) | contenuto | CRC-16/CCITT-FALSE (2 byte)`, con il CRC calcolato su tipo e contenuto. I numeri sono little endian.
 
 **Errori.** Contatore saltato, messaggio troppo lungo, CRC sbagliato o contenuto che non torna: il messaggio si butta per intero, il canale aspetta il prossimo
-"primo pacchetto" e il display manda `PERSO` con il canale e il motivo, al massimo una volta ogni 200 ms per canale. L'app rimanda lo stato attuale di quel canale
-(sezione 6), mai il messaggio vecchio.
+"primo pacchetto" e il display manda `PERSO` con il canale e il motivo, al massimo una volta ogni 200 ms per canale. L'app rimanda com'è **adesso** quello che si è perso,
+mai il messaggio vecchio.
+
+Sul canale 1 il display non sa quale messaggio mancava: l'app rimanda gli ultimi, al massimo una volta al secondo e in coda dietro a quelli che aspettano. Serve solo a fare prima, perché ogni
+cosa ha anche un controllo suo: i gruppi e la scena con lo stato ripetuto, lo stile e i simboli con il motivo 8, che il display ripete ogni secondo finché gli mancano. Rimandare tutto a ogni
+perdita, nelle prove con molti pacchetti persi, non lasciava mai posto alla mappa.
 
 Il contatore non basta: un pacchetto perso si nota solo con quello dopo, e 16 persi di fila non si notano. Per questo ogni `POSIZIONE` ripete **che cosa il display dovrebbe avere**
 in quel momento, interfaccia e scena, e il display confronta (sezione 8, "Stato ripetuto").
@@ -88,8 +92,8 @@ non ne tiene in viaggio di più.
   si è perso qualcosa: **i byte persi risultano passati**, e la finestra non si chiude.
 - Il display manda `RICEVUTI` con il suo conto ogni 2 KB, o dopo 50 ms se è cambiato.
 - Se per 1 secondo ci sono byte in viaggio e il conto non avanza, l'app li considera persi e riparte da un messaggio intero, che riallinea il conto.
-- L'app tiene in viaggio al massimo il minore tra la finestra e quello che il collegamento porta in 150 ms, misurato da `RICEVUTI`, ma almeno un pacchetto. Una posizione aspetta
-  quindi circa 150 ms nel caso peggiore.
+- L'app tiene in viaggio al massimo il minore tra la finestra e quello che il collegamento porta in 150 ms più il tempo di andata e ritorno, misurati da `RICEVUTI`, ma almeno un pacchetto. Una
+  posizione aspetta quindi circa 150 ms nel caso peggiore. Senza contare l'andata e ritorno, con pacchetti piccoli la misura si abbasserebbe da sola.
 
 ## 4. Regole di compatibilità
 
@@ -198,8 +202,11 @@ Passo 4 (circa 10 cm) per le strade, 5 per i palazzi, 6 per il verde.
 | 6 | Area alta | altezza varint in dm, poi come l'area |
 
 Priorità: 0 si disegna per prima e tiene il posto, 255 per ultima. A pari priorità vale l'ordine di arrivo. Una scritta o un simbolo che ne toccherebbe un altro già messo non si disegna.
+Sotto 16 può stare anche sopra la linea del percorso (bandierina, semafori del percorso); gli altri simboli e tutte le scritte la lasciano libera.
 Il verso dei contorni lo sistema l'app: il display non deve indovinare che cos'è un buco. Il nastro serve alle strade che si stringono accanto a un'isola, l'area alta alla vista inclinata.
-Come dividere la mappa in pezzi lo decide l'app e può cambiare.
+Come dividere la mappa in pezzi lo decide l'app e può cambiare. Oggi toglie i punti che spostano un bordo di meno di 0,2 pixel, comincia ogni contorno sempre dallo stesso punto e divide i quadrati
+più pieni: tra una scena e l'altra cambiano poche forme e si rimandano solo i pezzi che le contengono. In autostrada e in tangenziale i dati nuovi a ogni scena si sono circa dimezzati.
+Il contorno di un prato o di un lago viaggia come linee a parte: nel pezzo l'area arriva tagliata e il bordo si disegnerebbe anche lungo il taglio.
 
 ### Stile
 
@@ -221,6 +228,7 @@ Un angolo a punta più lungo del doppio di mezza linea si taglia, come in MapLib
 
 Le passate si eseguono in ordine, dal fondo in su. L'app non le scrive a mano: le ricava dallo stile che usa sul telefono, perciò un ritocco allo stile arriva da solo anche qui.
 Sono 50-140 secondo lo stile, circa 2 KB. L'app aggiunge classi e non ne cambia mai il numero, così i pezzi già mandati restano validi.
+Uno stile nuovo parte insieme alla prima scena che lo usa: mandato prima, il display non potrebbe più finire quella in corso.
 
 ### Simbolo
 
@@ -233,6 +241,9 @@ Sono 50-140 secondo lo stile, circa 2 KB. L'app aggiunge classi e non ne cambia 
 | 2 lettera | altezza u16, centro (due i16), carattere u8, testo |
 
 Coordinate e misure in 1/1024 del lato, con lo zero al centro. Opzioni: bit 0 estremi tondi, bit 1 usa il colore di chi mostra il simbolo.
+
+**In un collegamento un numero vuol dire sempre lo stesso disegno.** Se l'app riusasse un numero e il messaggio si perdesse, resterebbe la freccia di un'altra svolta. Per lo stesso motivo un gruppo
+non usa i simboli arrivati nei collegamenti prima: aspetta quelli nuovi. I numeri sotto 32 (auto, semafori, bandierina) il display non li butta mai; degli altri tiene almeno gli ultimi 200.
 
 ### Scena
 
@@ -369,6 +380,19 @@ Fino ad allora la linea vecchia è nascosta e la mappa resta.
 L'obiettivo di 20 KB/s **è un'ipotesi prudente da verificare** con il Pixel, il display e l'autoradio insieme. Se il collegamento porta meno, l'app rinuncia nell'ordine a
 ombre, palazzi lontani e frequenza delle scene; posizione e indicazioni non ne risentono.
 
+**Misura con tutto insieme.** Il programma vero dell'app e il firmware vero, con un Bluetooth finto in mezzo, per i primi 30-50 secondi di viaggio partendo da fermi: è il momento peggiore, perché
+lo zoom cambia e la mappa si rifà quasi tutta. Stile, simboli, interfaccia, posizioni ed elenchi compresi:
+
+| Percorso | Media | Vista più pesante | Bordo della mappa in ritardo a 15 KB/s | a 10 KB/s |
+| --- | --- | --- | --- | --- |
+| Milano, 40 km/h | 5,4 KB/s | 17,7 KB | mai | mai |
+| Genova, 40 km/h | 7,9 KB/s | 25,9 KB | mai | 25% del tempo, al massimo un quinto del raggio |
+| Siena, 30 km/h | 6,2 KB/s | 22,1 KB | mai | mai |
+| Tangenziale, 90 km/h | 6,7 KB/s | 35,4 KB | 3% del tempo, un ottavo del raggio | 14%, più di metà del raggio |
+| Autostrada, 130 km/h | 6,7 KB/s | 25,0 KB | 1% del tempo, meno di un decimo | 13%, un quarto del raggio |
+
+Quindi **sotto i 15 KB/s in velocità il bordo della mappa può arrivare tardi**. Strada davanti, linea, svolta e numeri restano giusti.
+
 ## 10. Quanto costa disegnare
 
 Il P4 non ha una scheda grafica e il suo acceleratore 2D (PPA) gira le immagini solo di 90 gradi alla volta. Il disegno è già scritto (`firmware/components/minimap`) e provato su sei viste vere: il
@@ -383,7 +407,7 @@ a 360 MHz con un'istruzione per ciclo, da verificare sulla scheda, dove la memor
 | Tangenziale, 90 km/h | 50.000 | 46 milioni, 130 ms | 99 milioni, 275 ms | 8,3 milioni, 23 ms |
 | Autostrada, 130 km/h | 45.700 | 27 milioni, 75 ms | 77 milioni, 215 ms | 7,9 milioni, 22 ms |
 
-Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna la scena una volta su un **foglio** di 960x960 con il nord in alto, in sottofondo, e a ogni fotogramma lo copia
+Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna la scena una volta su un **foglio** di 1024x1024 con il nord in alto, in sottofondo, e a ogni fotogramma lo copia
 girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I tempi dell'ultima colonna sono la sola copia, su un processore: linea, scritte e interfaccia si aggiungono, e i due processori si dividono il lavoro.
 **30 fotogrammi al secondo sono un obiettivo, non una misura.**
 Il costo di un fotogramma non dipende da quanto è fitta la mappa.

@@ -40,7 +40,7 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         }
     }
 
-    /** I simboli nuovi che servono ai gruppi appena fatti: vanno mandati prima. */
+    /** I simboli che servono ai gruppi, con i nuovi già dentro: vanno mandati prima. Le frecce più vecchie si tolgono. */
     val symbols = LinkedHashMap<Int, DisplaySymbol>().apply { putAll(icons.fixed) }
 
     fun groups(s: State): List<DisplayGroup> = listOf(
@@ -185,7 +185,10 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
             return
         }
         val (n, drawn) = icons.arrow(m)
-        if (drawn != null) symbols[n] = drawn
+        if (drawn != null) {
+            symbols[n] = drawn
+            if (symbols.size > MOST_SYMBOLS) symbols.remove(symbols.keys.first(DisplayIcons::isArrow))
+        }
         list.add(DisplayElement.Icon(n, x, y, size, ink))
     }
 
@@ -250,6 +253,7 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         const val LINE = 4
         const val NOTES = 5
         const val BUTTONS = 6
+        private const val MOST_SYMBOLS = 80
         // Le azioni dei tasti.
         const val CLOSE_ROAD = 1
         const val UNDO = 2

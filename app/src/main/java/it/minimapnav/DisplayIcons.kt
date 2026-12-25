@@ -16,15 +16,16 @@ class DisplayIcons {
     val fixed: Map<Int, DisplaySymbol> = mapOf(CAR to car(), FUEL to fuel(), PARKING to parking(), LIGHT to light(), FLAG to flag(true), FLAG_SIGN to flag(false), CHECKERS to checkers())
 
     /**
-     * Il numero del disegno di [m], e il disegno se il display non ce l'ha ancora. I numeri girano: dopo [ARROWS] frecce diverse si riusa il più vecchio.
+     * Il numero del disegno di [m], e il disegno se il display non ce l'ha ancora. Un numero vuol dire sempre lo stesso disegno: se si riusasse, un messaggio
+     * perso lascerebbe sullo schermo la freccia di un'altra svolta.
      */
     fun arrow(m: Maneuver): Pair<Int, DisplaySymbol?> {
         val parts = Arrows.of(m)
         val key = parts.joinToString("|") { p -> "${p.width},${p.faint}" + p.points.joinToString("") { "%.2f,%.2f;".format(java.util.Locale.ROOT, it.first, it.second) } }
         arrows[key]?.let { return it to null }
         val n = next
-        next = if (n == FIRST_ARROW + ARROWS - 1) FIRST_ARROW else n + 1
-        arrows.values.removeAll { it == n }
+        next = if (n == LAST_ARROW) FIRST_ARROW else n + 1
+        while (arrows.size >= ARROWS) arrows.remove(arrows.keys.first())
         arrows[key] = n
         // Le strade che non si prendono sono più chiare. Tutte insieme in una parte sola non si può: dove si incrociano il colore si somma appena.
         return n to DisplaySymbol(1.0, parts.sortedBy { !it.faint }.map { p ->
@@ -42,7 +43,10 @@ class DisplayIcons {
         const val FLAG_SIGN = 6
         const val CHECKERS = 7
         private const val FIRST_ARROW = 32
+        private const val LAST_ARROW = 60_000
+        /** Quante se ne tengono a mente. */
         private const val ARROWS = 64
+        fun isArrow(number: Int) = number >= FIRST_ARROW
 
         private const val WHITE = -1
         private const val FAINT = 0x73FFFFFF

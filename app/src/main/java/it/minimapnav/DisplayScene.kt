@@ -4,6 +4,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * La mappa attorno all'auto divisa in pezzi, da mandare al display. Ogni pezzo ha per nome l'impronta del suo contenuto, quindi quelli che il display
@@ -56,6 +57,9 @@ class DisplayCutter {
         val side = 1L shl bits
         val margin = MARGIN_M * perMeter
         val far = radiusM * perMeter
+        // Da lontano 20 centimetri sono meno di un decimo di pixel.
+        val coarse = if (zoom < COARSE_ZOOM) 1 else 0
+        val slack = SLACK_PX * 2.0.pow(32 - zoom) / 512 / PIXELS_PER_DP
         val cells = HashMap<Triple<DisplayMap.Layer, Long, Long>, ArrayList<Pair<DisplayShape, Int>>>()
 
         fun away(i: Long, j: Long): Double {
@@ -66,8 +70,10 @@ class DisplayCutter {
         fun put(layer: DisplayMap.Layer, i: Long, j: Long, step: Int, s: DisplayShape) { cells.getOrPut(Triple(layer, i, j)) { ArrayList() }.add(s to step) }
 
         for (s in map.shapes) {
-            val step = STEPS.getValue(s.layer)
-            val rings = s.rings.map { r -> Ring(LongArray(r.size * 2).also { a -> r.forEachIndexed { i, p -> DisplayPoint.of(p).let { a[2 * i] = it.x; a[2 * i + 1] = it.y } } }) }
+            val step = STEPS.getValue(s.layer) + coarse
+            val rings = s.rings.map { r -> thin(LongArray(r.size * 2).also { a -> r.forEachIndexed { i, p -> DisplayPoint.of(p).let { a[2 * i] = it.x; a[2 * i + 1] = it.y } } }, s.area, slack) }
+                .filterIndexed { i, r -> i == 0 || r.size > 2 }
+            if (rings[0].size < (if (s.area) 3 else 2)) continue
             if (s.layer in WHOLE) {
                 // Una casa sta tutta in un pezzo solo: è piccola, e tagliarla costerebbe più che lasciarla intera.
                 val i = rings[0].a[0] shr bits
@@ -103,7 +109,15 @@ class DisplayCutter {
                 val p = make(DisplayPoint(i * side, j * side), l, layer, m, layer.needed && m <= seenM)
                 if (p.content.size <= longest || l.size < 2) pieces.add(p) else { add(l.subList(0, l.size / 2)); add(l.subList(l.size / 2, l.size)) }
             }
-            add(shapes)
+            // Da un calcolo all'altro cambiano poche forme, e un pezzo cambiato si rimanda tutto: se è pesante si divide ancora, finché le forme cambiate non
+            // si portano dietro solo quelle vicine.
+            fun split(l: List<Placed>, x: Long, y: Long, half: Long, deep: Int) {
+                if (deep == 0 || l.sumOf { it.weight } <= HEAVY) return add(l.map { it.shape to it.step })
+                l.groupBy { (if (it.at.x >= x + half) 1 else 0) + (if (it.at.y >= y + half) 2 else 0) }.toSortedMap().forEach { (q, part) ->
+                    split(part, x + half * (q and 1), y + half * (q shr 1), half / 2, deep - 1)
+                }
+            }
+            split(shapes.map { (s, step) -> Placed.of(s, step) }.sortedWith(compareBy({ it.shape.cls }, { it.at.x }, { it.at.y }, { it.weight })), i * side, j * side, side / 2, 4)
         }
         // Una forma sola più lunga di quello che il display accetta non si può mandare: non ce ne sono, ma se ci fosse non deve bloccare le altre.
         val good = pieces.filter { it.content.size <= longest }.distinctBy { it.hash }.sortedWith(compareBy({ !it.needed }, { it.layer }, { it.awayM }))
@@ -131,8 +145,76 @@ class DisplayCutter {
         }
     }
 
+    /** Una forma con il suo punto di riferimento, sempre lo stesso da qualunque parte il calcolo l'abbia cominciata. */
+    private class Placed(val shape: DisplayShape, val step: Int, val at: DisplayPoint, val weight: Int) {
+        companion object {
+            private val order = compareBy<DisplayPoint>({ it.x }, { it.y })
+
+            fun of(s: DisplayShape, step: Int): Placed {
+                fun flat(p: DisplayPoint) = DisplayPoint(p.x shr step, p.y shr step)
+                return when (s) {
+                    is DisplayShape.Line -> Placed(s, step, s.points[0], s.points.size)
+                    is DisplayShape.Area -> {
+                        val rings = s.rings.map { r ->
+                            val open = if (r.size > 1 && r.first() == r.last()) r.dropLast(1) else r
+                            val from = open.indices.minWithOrNull(compareBy(order) { flat(open[it]) }) ?: 0
+                            open.drop(from) + open.take(from)
+                        }
+                        Placed(DisplayShape.Area(s.cls, rings), step, rings[0][0], rings.sumOf { it.size })
+                    }
+                    is DisplayShape.Icon -> Placed(s, step, s.at, 4)
+                    is DisplayShape.Label -> Placed(s, step, s.at, 10)
+                    else -> error("una forma che non si taglia a pezzi")
+                }
+            }
+        }
+    }
+
     /** Un punto tondo lì vicino: con l'origine fissa le differenze si arrotondano sempre nello stesso modo. */
     private fun corner(p: DisplayPoint) = DisplayPoint(p.x shr 12 shl 12, p.y shr 12 shl 12)
+
+    /**
+     * Toglie i punti che stanno già sulla linea tra gli altri. Il telefono ne mette uno ogni pochi metri anche sul dritto, contati da dove comincia il calcolo: a
+     * ogni calcolo sarebbero tutti nuovi, e tutti da rimandare.
+     */
+    private fun thin(a: LongArray, closed: Boolean, slack: Double): Ring {
+        var n = a.size / 2
+        if (closed && n > 1 && a[0] == a[2 * n - 2] && a[1] == a[2 * n - 1]) n--
+        if (n < 3) return Ring(if (2 * n == a.size) a else a.copyOf(2 * n))
+        // Un contorno si comincia sempre dallo stesso punto, da qualunque parte l'abbia cominciato il calcolo.
+        val first = if (!closed) 0 else (0 until n).minWith(compareBy({ a[2 * it] }, { a[2 * it + 1] }))
+        fun x(i: Int) = a[2 * ((first + i) % n)]
+        fun y(i: Int) = a[2 * ((first + i) % n) + 1]
+        val keep = BooleanArray(n + 1)
+        val end = if (closed) n else n - 1
+        keep[0] = true
+        keep[end] = true
+        val todo = ArrayDeque(listOf(0 to end))
+        while (todo.isNotEmpty()) {
+            val (p, q) = todo.removeLast()
+            val dx = (x(q) - x(p)).toDouble()
+            val dy = (y(q) - y(p)).toDouble()
+            val d2 = dx * dx + dy * dy
+            var worst = slack * slack
+            var at = -1
+            for (i in p + 1 until q) {
+                val ex = (x(i) - x(p)).toDouble()
+                val ey = (y(i) - y(p)).toDouble()
+                val t = if (d2 == 0.0) 0.0 else ((ex * dx + ey * dy) / d2).coerceIn(0.0, 1.0)
+                val off = (ex - t * dx).let { it * it } + (ey - t * dy).let { it * it }
+                if (off > worst) {
+                    worst = off
+                    at = i
+                }
+            }
+            if (at < 0) continue
+            keep[at] = true
+            todo.add(p to at)
+            todo.add(at to q)
+        }
+        val left = (0 until n).filter { keep[it] }
+        return Ring(LongArray(2 * left.size) { k -> if (k % 2 == 0) x(left[k / 2]) else y(left[k / 2]) })
+    }
 
     private class Ring(val a: LongArray) {
         val size = a.size / 2
@@ -216,6 +298,12 @@ class DisplayCutter {
     companion object {
         /** Quanto può essere lungo un pezzo aperto: la sua lunghezza si scrive in due byte e il display lo tiene in memoria intero. */
         const val LONGEST = 30_000
+        /** Di quanti pixel del display un punto tolto può stare fuori dalla linea. */
+        private const val SLACK_PX = 0.2
+        private const val COARSE_ZOOM = 15.2
+        private const val PIXELS_PER_DP = 360.0 / 192
+        /** Punti in un pezzo, oltre i quali si divide. */
+        private const val HEAVY = 600
         /** L'elenco deve stare in un messaggio solo. */
         private const val MOST_PIECES = 850
         /** Ogni pezzo va un po' oltre il suo bordo: tagliando una strada storta, tra due pezzi non deve restare una fessura. */
@@ -225,7 +313,7 @@ class DisplayCutter {
         /** Lato dei pezzi secondo quanta mappa c'è attorno. */
         private val BITS = listOf(15 to 450.0, 16 to 1100.0, 17 to Double.MAX_VALUE)
         private val WHOLE = setOf(DisplayMap.Layer.BUILDINGS, DisplayMap.Layer.SHADOWS)
-        /** Precisione, in unità di 2^step: 4 sono circa 10 centimetri. */
+        /** Precisione da vicino, in unità di 2^step: 4 sono circa 10 centimetri. */
         private val STEPS = mapOf(DisplayMap.Layer.ROUTE to 4, DisplayMap.Layer.ROADS to 4, DisplayMap.Layer.LANES to 4, DisplayMap.Layer.SIGNS to 0, DisplayMap.Layer.GREEN to 6,
             DisplayMap.Layer.BUILDINGS to 5, DisplayMap.Layer.SHADOWS to 5)
     }

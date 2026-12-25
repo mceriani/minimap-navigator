@@ -98,6 +98,7 @@ void Screen::situation(uint32_t now) {
         }
     }
     if (!session_.greeted()) playback_.reset();
+    view_.bare = 0;
     view_.greyCar = invalidSince_ != 0;
     view_.map = everLive_ && hasMoment_ && scene_ != nullptr;
     view_.guidance = guidanceWorks(now);
@@ -117,7 +118,12 @@ void Screen::situation(uint32_t now) {
     else if (view_.map) {
         const SceneMessage& s = scene_->parts->scene;
         const float dx = static_cast<float>(static_cast<int32_t>(moment_.at.x - s.centre.x)), dy = static_cast<float>(static_cast<int32_t>(moment_.at.y - s.centre.y));
-        const bool out = std::hypot(dx, dy) > static_cast<float>(s.radiusDm) / 10 * unitsPerMeter(moment_.at);
+        const float radius = static_cast<float>(s.radiusDm) / 10 * unitsPerMeter(moment_.at);
+        const bool out = std::hypot(dx, dy) > radius;
+        const Style& style = *scene_->parts->style;
+        const float perUnit = 512 * static_cast<float>(style.pixelsPerDp) / 256 * std::exp2(moment_.zoom - 32);
+        const float ahead = (quarters(style.carY) - kMiddle) / perUnit, cs = std::cos(moment_.heading), sn = std::sin(moment_.heading);
+        view_.bare = std::max(0.0f, (std::hypot(dx + ahead * sn, dy - ahead * cs) - radius) * perUnit / kMiddle + 1);
         view_.notice = out ? View::Coming : View::None;
     } else {
         view_.notice = hasMoment_ && moment_.pose.scene != 0 ? View::Coming : View::None;
@@ -415,7 +421,7 @@ void Screen::dress(Drawing& d, const Element& e) const {
             addLabel(d, e.text, static_cast<Face>(e.face), size, {x, y}, e.mode, quarters(e.w), e.color, quarters(e.border), e.borderColor);
             break;
         case Element::Symbol:
-            if (const auto s = session_.symbol(e.symbol)) addSymbol(d, *s, {x, y}, size, static_cast<float>(e.angle) * (6.2831853f / 65536), e.color);
+            if (const auto s = session_.groupSymbol(e.symbol)) addSymbol(d, *s, {x, y}, size, static_cast<float>(e.angle) * (6.2831853f / 65536), e.color);
             break;
         case Element::Line:
             addLine(d.rings(), e.pts.data(), static_cast<int>(e.pts.size()), size / 2, (e.mode & 1) != 0);

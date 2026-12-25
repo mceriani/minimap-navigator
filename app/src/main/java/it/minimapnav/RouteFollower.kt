@@ -3,6 +3,7 @@ package it.minimapnav
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /** Una posizione del GPS. [heading] in radianti, null se il telefono non lo sa (da fermi). [timeMs] è un orologio che non torna indietro. */
 class Fix(val at: LL, val heading: Double?, val speed: Double, val accuracyM: Double, val timeMs: Long)
@@ -24,8 +25,18 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
     /** L'auto ha lasciato il percorso. Torna falso se ci rientra. */
     var off = false
         private set
-    /** Ha già toccato la linea: prima non può averla lasciata, sta ancora uscendo da un parcheggio. */
-    private var joined = false
+    /** Ha già toccato la linea. Prima non può averla lasciata: sta ancora uscendo da un parcheggio, oppure se ne va da un'altra parte. */
+    var joined = false
+        private set
+    /** Ci è stata davvero sopra: c'era già quando il percorso è arrivato, o l'ha seguito per un pezzo. Chi lo incrocia soltanto lo tocca e basta. */
+    var followed = false
+        private set
+    private var followedM = 0.0
+    private var onAt: LL? = null
+    /** Prima di toccare la linea: quanto le è arrivata vicino, e quanta strada ha fatto lontano da lì, alla velocità di chi è già uscito. */
+    private var nearestM = Double.MAX_VALUE
+    private var roamedM = 0.0
+    private var lastAt: LL? = null
     private var doubtSince = -1L
     private var backSince = -1L
     private var besideSince = -1L
@@ -36,7 +47,8 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
     private class Match(val m: Double, val aside: Double, val turned: Double)
 
     fun update(f: Fix) {
-        val dt = if (lastTime < 0) 1.0 else ((f.timeMs - lastTime) / 1000.0).coerceIn(0.0, 60.0)
+        val first = lastTime < 0
+        val dt = if (first) 1.0 else ((f.timeMs - lastTime) / 1000.0).coerceIn(0.0, 60.0)
         lastTime = f.timeMs
         // Prima si guarda qui attorno: se la strada ripassa vicino a sé stessa non si salta avanti di chilometri.
         var match = best(f, done - BACK_M, done + max(AHEAD_M, f.speed * dt * 2 + 50))
@@ -53,15 +65,22 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         val farM = if (gate && m.turned < TURNED) GATE_FAR_M else FAR_M
         if (on) {
             joined = true
+            onAt?.let { followedM += Geo.distance(it, f.at) }
+            if (first || followedM > FOLLOWED_M) followed = true
             done = m.m
             // Sulla rampa di un'uscita l'auto resta per un po' a pochi metri dalla linea: di sicuro ci sta solo se è molto vicina.
             if (m.aside < SURE_M && (!moving || m.turned < SAME_WAY)) lastOnM = max(lastOnM.takeIf { it - m.m < BACK_M } ?: 0.0, m.m)
-        } else if (!off && m.m > done && m.aside < max(farM, f.accuracyM)) done = m.m
+        } else {
+            followedM = 0.0
+            if (!off && m.m > done && m.aside < max(farM, f.accuracyM)) done = m.m
+        }
+        onAt = if (on) f.at else null
 
         if (f.accuracyM > POOR_GPS_M) return
         val far = m.aside > max(farM, 2.5 * f.accuracyM)
         val turned = moving && m.aside > max(SURE_M, f.accuracyM) && m.turned > TURNED
         val wrongWay = moving && m.turned > WRONG_WAY
+        val elsewhere = !joined && moving && elsewhere(f, m, far)
         if (!off && joined && moving && !gate && beside(f, m)) {
             if (besideSince < 0) besideSince = f.timeMs
             if (f.timeMs - besideSince >= BESIDE_MS) {
@@ -71,7 +90,7 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
             }
         } else besideSince = -1L
         if (!off) {
-            if (joined && (far || turned || wrongWay)) {
+            if (elsewhere || joined && (far || turned || wrongWay)) {
                 if (doubtSince < 0) doubtSince = f.timeMs
                 if (f.timeMs - doubtSince >= if (f.timeMs < freshUntil && far) FRESH_DOUBT_MS else if (wrongWay && !far) WRONG_WAY_MS else DOUBT_MS) {
                     off = true
@@ -95,6 +114,25 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         if (m.aside <= max(BESIDE_M, 2.5 * f.accuracyM) || !route.fastAfter(route.crossingAt(m.m))) return false
         val other = otherRoad(f.at, f.heading ?: return false) ?: return false
         return other < ON_OTHER_M && m.aside - other > BETTER_M
+    }
+
+    /**
+     * Partita da un parcheggio, l'auto non va verso la linea: ha preso un'altra uscita. Chi gira tra le corsie per uscire va piano, e può anche
+     * allontanarsi un bel po'. Le corsie non sono tra le strade di [otherRoad]: starci sopra, lontano dalla linea, vuol dire essere usciti.
+     */
+    private fun elsewhere(f: Fix, m: Match, far: Boolean): Boolean {
+        val quick = f.speed > OUTSIDE_MS
+        nearestM = min(nearestM, m.aside)
+        lastAt?.let { if (quick) roamedM += Geo.distance(it, f.at) }
+        lastAt = f.at
+        if (!far) {
+            // Con un GPS cattivo, chi segue la linea sembra lontano solo ogni tanto.
+            roamedM = 0.0
+            return false
+        }
+        if (m.aside - nearestM > max(if (quick) LEAVING_M else LEAVING_SLOW_M, 2.5 * f.accuracyM) || quick && roamedM > ROAMING_M) return true
+        val other = otherRoad(f.at, f.heading ?: return false) ?: return false
+        return other < ON_OTHER_M
     }
 
     /** Il GPS è tornato dopo una galleria. */
@@ -143,6 +181,14 @@ class RouteFollower(val route: Route, private val otherRoad: (LL, Double) -> Dou
         private const val ON_OTHER_M = 8.0
         private const val BETTER_M = 10.0
         private const val BESIDE_MS = 3000L
+        /** Metri di fila sulla linea per dire che la si segue: chi la incrocia ne fa meno. */
+        private const val FOLLOWED_M = 50.0
+        /** Tra le corsie di un parcheggio non si va più forte di così. */
+        private const val OUTSIDE_MS = 25 / 3.6
+        /** Quanto ci si può allontanare dalla linea prima di averla toccata, e quanta strada si può fare lontano da lì alla velocità di chi è già fuori. */
+        private const val LEAVING_M = 40.0
+        private const val LEAVING_SLOW_M = 150.0
+        private const val ROAMING_M = 200.0
         private const val GATE_FAR_M = 80.0
         private const val BACK_M = 40.0
         private const val AHEAD_M = 150.0

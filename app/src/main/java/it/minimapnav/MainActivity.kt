@@ -1525,7 +1525,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Solo sulla vista tonda: a tutto schermo il tasto c'è sempre. */
     private fun offerClosed() {
         val t = Journey.running()?.trip
-        if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.offRoute, t.route.number, t.now?.turn, journey.clock())
+        if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.leftRoad, t.route.number, t.now?.turn, journey.clock())
         hud.closedSide = if (hud.round) closedOffer.side else 0
     }
 

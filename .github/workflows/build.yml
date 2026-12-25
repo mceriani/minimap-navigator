@@ -34,7 +34,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact .
       - name: Pubblicazione della mappa, con un GitHub finto
-        run: python3 scripts/mappa/prova_pubblica.py
+        run: python3 scripts/mappa/prova_pubblica.py 30
       - name: Prove automatiche
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compila APK

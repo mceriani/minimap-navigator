@@ -1,5 +1,6 @@
 package it.minimapnav
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,10 +52,18 @@ data class PhoneMapState(
         waiting && wifi -> listOf("Riprendo da solo tra poco, anche con l'app chiusa. Se sei in viaggio, riprendo quando arrivi.")
         waiting -> listOf("Aspetto il Wi-Fi. Appena c'è parto da solo, anche con l'app chiusa.")
         whole -> listOf("Tutta l'Italia, dati ${ofDay()}. Occupa ${giga(bytes)}.", "Ogni notte, con il Wi-Fi, prende da sola quello che è cambiato." +
-            if (checked > 0) " Ultimo controllo: ${DateTimeFormatter.ofPattern("d MMMM, H:mm", Locale.ITALIAN).format(Instant.ofEpochMilli(checked).atZone(ZoneId.systemDefault()))}." else "")
+            if (checked > 0) " Ultimo controllo: ${DateTimeFormatter.ofPattern("d MMMM, H:mm", Locale.ITALIAN).format(Instant.ofEpochMilli(checked).atZone(ZoneId.systemDefault()))}." else "") +
+            (stale()?.let { listOf("Da $it giorni non esce una mappa nuova. Quella che hai continua a funzionare.") } ?: emptyList())
         present || wanted -> listOf("Manca ancora un pezzo. Continua da sola di notte con il Wi-Fi, oppure adesso.")
         else -> listOf("Con la mappa sul telefono strade, percorsi e ricalcoli funzionano anche senza rete, in tutta Italia. La ricerca degli indirizzi ha ancora bisogno di internet.",
             "Si scarica una volta con il Wi-Fi: ${giga(DOWNLOAD)}, e sul telefono ne occupa ${giga(ROOM)}. Poi ogni notte prende solo quello che è cambiato.")
+    }
+
+    /** Da quanti giorni sono fermi i dati, se il telefono ha guardato da poco e non c'era niente di nuovo: si è fermato chi la prepara. Altrimenti null. */
+    private fun stale(): Long? {
+        val now = System.currentTimeMillis()
+        val days = try { Duration.between(Instant.parse(data), Instant.ofEpochMilli(now)).toDays() } catch (e: DateTimeParseException) { return null }
+        return days.takeIf { it > STALE_DAYS && now - checked < 2 * 86_400_000L }
     }
 
     /** "del 24 dicembre", "dell'8 dicembre", "del 1° gennaio". */
@@ -71,6 +80,7 @@ data class PhoneMapState(
         /** Quanto pesa la mappa: misurato, e cambia poco da un mese all'altro. */
         private const val DOWNLOAD = 2_300_000_000L
         private const val ROOM = 3_900_000_000L
+        private const val STALE_DAYS = 5
         private const val STUCK = "Per ora senza internet i percorsi e i ricalcoli non funzionano: su questo telefono il calcolo ha fatto chiudere l'app più volte, e l'ho spento. " +
             "La mappa si vede lo stesso. Ci riprovo con la prossima versione dell'app."
         fun giga(b: Long): String = String.format(Locale.ITALIAN, "%.1f GB", b / 1e9)

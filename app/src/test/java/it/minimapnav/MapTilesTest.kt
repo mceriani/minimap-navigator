@@ -204,6 +204,12 @@ class MapTilesTest {
         assertEquals("Tutta l'Italia, dati dell'8 novembre 2025", whole.copy(data = "2025-11-08T10:00:00Z").short)
         assertTrue(whole.long[0], whole.long[0].endsWith("Occupa 3,9 GB."))
         assertEquals("Incompleta: continua con il Wi-Fi", s.copy(present = true).short)
+        // Se il telefono guarda ogni notte ma non esce niente, il menu lo dice. Se invece non guarda da giorni manca solo il Wi-Fi.
+        val now = System.currentTimeMillis()
+        fun ago(days: Int) = whole.copy(data = java.time.Instant.ofEpochMilli(now - days * 86_400_000L - 1000).toString())
+        assertEquals("Da 8 giorni non esce una mappa nuova. Quella che hai continua a funzionare.", ago(8).copy(checked = now - 3_600_000).long.last())
+        assertEquals(2, ago(3).copy(checked = now - 3_600_000).long.size)
+        assertEquals(2, ago(8).copy(checked = now - 3 * 86_400_000L).long.size)
         // Se il motore è spento, il menu lo dice prima di tutto il resto.
         whole.copy(stuck = true).let { assertEquals("C'è, ma i percorsi usano internet", it.short); assertTrue("non funzionano" in it.long[0]); assertEquals(3, it.long.size) }
     }

@@ -1,6 +1,6 @@
 # Protocollo tra app e display
 
-Versione 1.0, seconda bozza da approvare. Descrive come l'app Android e il firmware ESP32-P4 si parlano via Bluetooth LE.
+Versione 1.0, approvata dal controllo qualità il 25 dicembre 2026. Descrive come l'app Android e il firmware ESP32-P4 si parlano via Bluetooth LE.
 
 ## 1. Principio
 
@@ -140,7 +140,7 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x84 | TOCCO | 0 | numero u16, azione u8, gettone u32 |
 | 0x85 | MOSTRATA | 0 | scena u16 |
 | 0x86 | PERSO | 0 | canale u8, motivo u8 |
-| 0x87 | STATO | 0 | ogni 10 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32 |
+| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32 |
 | 0xA0 | FIRMWARE | 0 | parte u8, stato u8, byte già scritti u32, errore u8 (sezione 11) |
 
 I testi sono UTF-8 con la lunghezza davanti (u8).
@@ -149,7 +149,7 @@ I testi sono UTF-8 con la lunghezza davanti (u8).
 - **Motivi di PERSO:** 1 contatore saltato, 2 messaggio troppo lungo, 3 CRC, 4 contenuto non valido, 5 l'interfaccia non è quella annunciata, 6 la scena annunciata non è arrivata,
   7 memoria finita, 8 manca uno stile o un simbolo nominato da un altro messaggio (l'app rimanda lo stile e tutti i simboli).
 
-`MANCANTI` ha al massimo 1.900 pezzi (il messaggio più lungo del canale 0 è 256 byte). Una vista ne ha circa 50.
+`MANCANTI` ha al massimo 1.900 pezzi (il messaggio più lungo del canale 0 è 256 byte). Una vista ne ha circa 50 in città e, con i pezzi più piccoli, fino a 247 in autostrada: da lontano l'app fa pezzi più grandi.
 
 ### POSIZIONE
 
@@ -243,7 +243,7 @@ Una voce è `impronta u64 | livello u8`: 0 necessario, 1 può arrivare dopo. Il 
 1. L'app calcola il disegno e manda l'elenco dei pezzi, prima le strade, poi verde e acqua, poi i palazzi. Sono necessarie le strade che si vedono.
 2. Il display risponde con quelli che gli mancano. Quelli già visti li ha ancora: non si rimandano.
 3. Arrivati tutti i necessari, la scena nuova sostituisce la vecchia **in un fotogramma solo**. Gli altri possono comparire dopo.
-4. Il display manda `MOSTRATA`.
+4. Il display manda `MOSTRATA`. Se si perde vale il numero della scena mostrata che sta in `STATO`, ogni 2 secondi.
 
 Se `MANCANTI` non arriva entro 1 secondo l'app rimanda la stessa `SCENA`. Se la scena non è completa e da 1 secondo non arriva nessun pezzo, il display ripete `MANCANTI`: vale anche
 quando si è perso proprio l'ultimo.
@@ -289,7 +289,7 @@ Il campo `interfaccia` di `POSIZIONE` è l'**impronta dei gruppi che il display 
 consegnato al Bluetooth e non vuoto, dal numero più basso. Il display la calcola su quelli che ha ricevuto, compresi quelli che nel frattempo ha nascosto. Il campo `scena` è il
 numero dell'ultima mandata.
 
-Se non coincidono da 300 ms il display manda `PERSO` (motivo 5 o 6) e l'app rimanda tutti i gruppi, o la scena. Trecento millisecondi perché la posizione passa davanti alla coda e per
+Se non coincidono da 300 ms il display manda `PERSO` (motivo 5 o 6) e l'app rimanda la scena, o tutti i gruppi compresi quelli vuoti. Trecento millisecondi perché la posizione passa davanti alla coda e per
 poco è normale che annunci qualcosa che sta ancora arrivando. Così anche l'ultimo messaggio perso si scopre da solo, senza aspettare il prossimo.
 
 ### Dati vecchi
@@ -328,7 +328,9 @@ Il display controlla da solo, senza aspettare l'app. "Guida" sono i gruppi che d
 ### Collegamento e ripresa
 
 1. Il display annuncia sempre, da scollegato. L'app, durante un viaggio, tiene aperta una richiesta di collegamento e riprova da sola.
-2. A ogni collegamento le due parti azzerano i contatori e i messaggi a metà e si scambiano `SALUTO`.
+2. **Comincia l'app:** appena può ricevere le notifiche manda `SALUTO`, con una sessione nuova a ogni collegamento, e lo ripete ogni secondo finché non arriva quello del display. Prima non
+   manda altro. Il display risponde a ogni `SALUTO`; se la sessione è nuova azzera contatori, conto del flusso e messaggi a metà e **svuota tutti i gruppi**, così non ne resta
+   nessuno che l'app non conosce. Se la sessione è la stessa risponde e basta.
 3. L'app manda **sempre lo stato completo**: stile, simboli, gruppi, scena, posizione. Il display toglie "Collegamento perso" solo quando ha posizione, interfaccia e una scena
    della sessione nuova.
 4. I pezzi rimasti in memoria valgono ancora, perché il nome garantisce il contenuto: dopo una caduta breve passa quasi solo l'elenco.
@@ -382,7 +384,8 @@ a 360 MHz con un'istruzione per ciclo, da verificare sulla scheda, dove la memor
 | Autostrada, 130 km/h | 45.700 | 27 milioni, 75 ms | 77 milioni, 215 ms | 7,9 milioni, 22 ms |
 
 Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna la scena una volta su un **foglio** di 960x960 con il nord in alto, in sottofondo, e a ogni fotogramma lo copia
-girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I due processori si dividono il lavoro: l'obiettivo è **30 fotogrammi al secondo**.
+girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I tempi dell'ultima colonna sono la sola copia, su un processore: linea, scritte e interfaccia si aggiungono, e i due processori si dividono il lavoro.
+**30 fotogrammi al secondo sono un obiettivo, non una misura.**
 Il costo di un fotogramma non dipende da quanto è fitta la mappa.
 
 **Se la scheda ne fa solo 10 il protocollo non cambia.** Le posizioni arrivano comunque 10 volte al secondo e il display disegna quando può. I rimedi sono tutti nel firmware: meno colori nel

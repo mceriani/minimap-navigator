@@ -1,6 +1,6 @@
 # Protocollo tra app e display
 
-Versione 1.0, bozza da approvare. Descrive come l'app Android e il firmware ESP32-P4 si parlano via Bluetooth LE.
+Versione 1.0, seconda bozza da approvare. Descrive come l'app Android e il firmware ESP32-P4 si parlano via Bluetooth LE.
 
 ## 1. Principio
 
@@ -52,7 +52,7 @@ La posizione è un dato privato.
 
 Ogni scrittura o notifica GATT è un pacchetto: un byte di intestazione, poi i dati.
 
-| Bit | Significato |
+| Bit dell'intestazione | Significato |
 | --- | --- |
 | 7-6 | Canale |
 | 5 | Primo pacchetto di un messaggio |
@@ -72,20 +72,32 @@ di mappa. Nella coda del canale 0 una posizione non ancora partita viene sostitu
 Un messaggio ricomposto è `tipo (1 byte) | contenuto | CRC-16/CCITT-FALSE (2 byte)`, con il CRC calcolato su tipo e contenuto. I numeri sono little endian.
 
 **Errori.** Contatore saltato, messaggio troppo lungo, CRC sbagliato o contenuto che non torna: il messaggio si butta per intero, il canale aspetta il prossimo
-"primo pacchetto" e il display manda `PERSO` con il numero del canale. L'app rimanda lo stato attuale di quel canale (sezione 6), mai il messaggio vecchio.
+"primo pacchetto" e il display manda `PERSO` con il canale e il motivo, al massimo una volta ogni 200 ms per canale. L'app rimanda lo stato attuale di quel canale
+(sezione 6), mai il messaggio vecchio.
+
+Il contatore non basta: un pacchetto perso si nota solo con quello dopo, e 16 persi di fila non si notano. Per questo ogni `POSIZIONE` ripete **che cosa il display dovrebbe avere**
+in quel momento, interfaccia e scena, e il display confronta (sezione 8, "Stato ripetuto").
 
 ### Flusso
 
-Senza un limite la mappa riempirebbe le code del telefono e le posizioni resterebbero dietro. Il display comunica quanti byte di canale 2 e 3 può ricevere
-(`finestra`, 8 KB) e manda `RICEVUTI` con il totale dei byte arrivati ogni 2 KB o 50 ms. L'app tiene in viaggio al massimo il minore tra la finestra e quello che il
-collegamento sta portando in 150 ms, misurato da `RICEVUTI`, ma almeno un pacchetto. Una posizione aspetta quindi circa 150 ms nel caso peggiore.
+Senza un limite la mappa riempirebbe le code del telefono e le posizioni resterebbero dietro. Il display dichiara quanti byte dei canali 2 e 3 può ricevere (`finestra`, 8 KB) e l'app
+non ne tiene in viaggio di più.
+
+- Si contano i pacchetti dei canali 2 e 3 interi, intestazione compresa, dall'inizio del collegamento. È la **posizione nel flusso**, u32.
+- Sui canali 2 e 3 il **primo pacchetto** di ogni messaggio porta, dopo l'intestazione, la posizione nel flusso a cui comincia (u32). Il display mette lì il suo conto, anche se in mezzo
+  si è perso qualcosa: **i byte persi risultano passati**, e la finestra non si chiude.
+- Il display manda `RICEVUTI` con il suo conto ogni 2 KB, o dopo 50 ms se è cambiato.
+- Se per 1 secondo ci sono byte in viaggio e il conto non avanza, l'app li considera persi e riparte da un messaggio intero, che riallinea il conto.
+- L'app tiene in viaggio al massimo il minore tra la finestra e quello che il collegamento porta in 150 ms, misurato da `RICEVUTI`, ma almeno un pacchetto. Una posizione aspetta
+  quindi circa 150 ms nel caso peggiore.
 
 ## 4. Regole di compatibilità
 
 App e firmware si aggiornano in momenti diversi. La versione è `principale.secondaria`.
 
 - Una versione secondaria può solo **aggiungere**: messaggi, campi in fondo, tipi di elemento, di forma o di passata.
-- Chi riceve legge i campi che conosce e **salta il resto**: ogni voce di un elenco comincia con la sua lunghezza. Tipi di messaggio sconosciuti si ignorano senza errore.
+- Chi riceve legge i campi che conosce e **salta il resto**. Per poterlo fare ogni elenco dice quanto è lunga una voce: una volta sola in testa se sono tutte uguali, altrimenti davanti a
+  ognuna. Tipi di messaggio, di blocco, di passata e di elemento sconosciuti si saltano senza errore.
 - Il display dichiara le sue `capacità`. L'app non usa quello che manca e trova un ripiego: per esempio manda la vista dall'alto a un display senza vista inclinata.
 - Con versioni principali diverse il display mostra "Aggiornamento necessario". Pacchetti, forma dei messaggi, `SALUTO` e canale 3 **non cambiano mai**: l'aggiornamento
   resta sempre possibile.
@@ -105,37 +117,45 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 
 | Tipo | Nome | Canale | Contenuto |
 | --- | --- | --- | --- |
-| 0x01 | SALUTO | 0 | versione (u8 principale, u8 secondaria), sessione u32 casuale, ritardo di riproduzione u16 ms, versione dell'app (testo) |
+| 0x01 | SALUTO | 0 | principale u8, secondaria u8, sessione u32 casuale, ritardo di riproduzione u16 ms, versione dell'app (testo) |
 | 0x02 | STILE | 1 | sezione 7 |
-| 0x03 | SIMBOLO | 1 | numero u16, parti: riempimento o linea con spessore, colore, punti i16 in 1/1024 del lato |
+| 0x03 | SIMBOLO | 1 | sezione 7 |
 | 0x04 | SCENA | 1 | sezione 7 |
 | 0x05 | PEZZO | 2 | sezione 7 |
 | 0x10 | POSIZIONE | 0 | sotto |
 | 0x11 | GRUPPO | 1 | sezione 8 |
-| 0x12 | ESITO | 0 | numero del tocco u16, esito u8 (fatto, rifiutato, scaduto) |
-| 0x13 | SCHERMO | 0 | luminosità u8 da 0 a 100 |
-| 0x20-0x22 | FIRMWARE | 3 | sezione 10 |
+| 0x12 | ESITO | 0 | numero del tocco u16, esito u8: 0 fatto, 1 rifiutato, 2 gettone scaduto |
+| 0x20 | FIRMWARE INIZIO | 3 | parte u8 (0 P4, 1 C6), lunghezza u32, SHA-256 (32 byte), versione (testo) |
+| 0x21 | FIRMWARE BLOCCO | 3 | posizione u32, poi fino a 4.096 byte |
+| 0x22 | FIRMWARE FINE | 3 | niente |
+| 0x23 | FIRMWARE ANNULLA | 3 | niente |
 
 ### Dal display
 
 | Tipo | Nome | Canale | Contenuto |
 | --- | --- | --- | --- |
-| 0x81 | SALUTO | 0 | versione, accensione u32 casuale, capacità u32, larghezza u16, altezza u16, finestra u16, memoria per i pezzi u32, pezzo più grande u16, versioni di P4 e C6 (testo) |
-| 0x82 | MANCANTI | 0 | scena u16, un bit per ogni pezzo che non ha |
-| 0x83 | RICEVUTI | 0 | byte di canale 2 e 3 arrivati, u32 |
+| 0x81 | SALUTO | 0 | principale u8, secondaria u8, accensione u32 casuale, capacità u32, larghezza u16, altezza u16, finestra u16, memoria per i pezzi u32 (byte), messaggio più lungo del canale 2 u16, revisione del chip P4 u16 (per 100), versione P4 (testo), versione C6 (testo) |
+| 0x82 | MANCANTI | 0 | scena u16, numero di pezzi u16, poi un bit per pezzo nell'ordine dell'elenco, dal meno significativo: 1 = manca |
+| 0x83 | RICEVUTI | 0 | posizione nel flusso u32 |
 | 0x84 | TOCCO | 0 | numero u16, azione u8, gettone u32 |
 | 0x85 | MOSTRATA | 0 | scena u16 |
 | 0x86 | PERSO | 0 | canale u8, motivo u8 |
-| 0x87 | STATO | 0 | ogni 10 s: fotogrammi al secondo, memoria libera, errori contati, temperatura |
-| 0xA0 | FIRMWARE | 0 | stato u8, byte già scritti u32, errore u8 |
+| 0x87 | STATO | 0 | ogni 10 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32 |
+| 0xA0 | FIRMWARE | 0 | parte u8, stato u8, byte già scritti u32, errore u8 (sezione 11) |
 
 I testi sono UTF-8 con la lunghezza davanti (u8).
+
+- **Capacità:** bit 0 vista inclinata, 1 aree alte, 2 nastri, 3 si aggiorna il P4, 4 si aggiorna il C6. Gli altri bit sono zero.
+- **Motivi di PERSO:** 1 contatore saltato, 2 messaggio troppo lungo, 3 CRC, 4 contenuto non valido, 5 l'interfaccia non è quella annunciata, 6 la scena annunciata non è arrivata,
+  7 memoria finita, 8 manca uno stile o un simbolo nominato da un altro messaggio (l'app rimanda lo stile e tutti i simboli).
+
+`MANCANTI` ha al massimo 1.900 pezzi (il messaggio più lungo del canale 0 è 256 byte). Una vista ne ha circa 50.
 
 ### POSIZIONE
 
 | Campo | Tipo | Note |
 | --- | --- | --- |
-| condizioni | u8 | bit 0 posizione valida, 1 stimata (galleria), 2 simulazione, 3 in pausa |
+| condizioni | u8 | bit 0 posizione valida, 1 stimata (galleria), 2 simulazione, 3 in pausa: che cosa si vede sta nella sezione 8 |
 | istante | u32 | ms dall'inizio della sessione, orologio del telefono |
 | x, y | u32, u32 | sezione 5 |
 | direzione | u16 | 65536 = giro completo, da nord in senso orario |
@@ -145,8 +165,11 @@ I testi sono UTF-8 con la lunghezza davanti (u8).
 | fatti | u32 | dm dall'inizio della linea |
 | colorata fino a | u32 | dm |
 | inclinazione | u8 | gradi, 0 = dall'alto |
+| scena | u16 | numero dell'ultima `SCENA` mandata, 0 = nessuna |
+| interfaccia | u16 | impronta dei gruppi mandati (sezione 8) |
+| luminosità | u8 | da 0 a 100; 255 = la decide il display |
 
-30 byte (34 con intestazione e CRC), 10 volte al secondo in viaggio e 2 da fermi. Il display la mostra con 150 ms di ritardo e passa da una all'altra in modo continuo: rotazione, zoom e
+35 byte (39 con intestazione, tipo e CRC), 10 volte al secondo in viaggio e 2 da fermi. Il display la mostra con 150 ms di ritardo e passa da una all'altra in modo continuo: rotazione, zoom e
 accorciamento della linea sono fluidi al ritmo dello schermo, anche se un pacchetto arriva tardi. L'app compensa quei 150 ms spostando in avanti la posizione.
 
 ## 7. Mappa
@@ -159,73 +182,147 @@ rotto si riconosce.
 `impronta u64 | codifica u8 (0 così com'è, 1 deflate) | lunghezza vera u16 | contenuto`
 
 Il contenuto comincia con l'origine (`x u32, y u32`) e prosegue a blocchi:
-`classe u8 | tipo u8 | passo u8 | lunghezza varint | numero di forme varint | forme`. I punti sono `svarint`, differenze dal punto prima in unità di 2^passo; passo 4
-(circa 10 cm) per le strade, 5 per i palazzi, 6 per il verde.
+`lunghezza varint | classe u8 | tipo u8 | passo u8 | numero di forme varint | forme`. La lunghezza conta quello che segue: un blocco di tipo sconosciuto si salta.
+
+I **punti** sono due `svarint`, x e y: la differenza dal punto prima in unità di 2^passo. Il primo di ogni forma parte dall'ultimo della forma prima, il primo del blocco dall'origine.
+Passo 4 (circa 10 cm) per le strade, 5 per i palazzi, 6 per il verde.
 
 | Tipo | Forma | Dati |
 | --- | --- | --- |
-| 0 | Linea | punti |
-| 1 | Area | contorni, buchi compresi (regola pari-dispari) |
-| 2 | Punti con simbolo | simbolo u16, angolo u8, priorità u8, punto |
-| 3 | Linea misurata | punti, e per ognuno i dm dall'inizio del percorso |
-| 4 | Nastro | punti, e per ognuno la larghezza a sinistra e a destra in dm |
-| 5 | Scritta | testo, priorità u8, punto |
-| 6 | Area alta | altezza in dm, contorni |
+| 0 | Linea | numero di punti varint, punti |
+| 1 | Area | numero di contorni varint, e per ognuno numero di punti varint e punti. **Orario = pieno, antiorario = buco**, guardando con il nord in alto. L'ultimo punto non ripete il primo |
+| 2 | Punto con simbolo | punto, simbolo u16, angolo u8 (256 = giro, 0 = dritto sullo schermo), priorità u8 |
+| 3 | Linea misurata | numero di punti varint, e per ognuno il punto e uno svarint: i dm dal punto prima, il primo dall'inizio del percorso |
+| 4 | Nastro | numero di punti varint, e per ognuno il punto e due varint: quanto è largo a sinistra e a destra, in dm |
+| 5 | Scritta | punto, priorità u8, testo |
+| 6 | Area alta | altezza varint in dm, poi come l'area |
 
-Il nastro serve alle strade che si stringono accanto a un'isola, l'area alta alla vista inclinata. Come dividere la mappa in pezzi lo decide l'app e può cambiare.
+Priorità: 0 si disegna per prima e tiene il posto, 255 per ultima. A pari priorità vale l'ordine di arrivo. Una scritta o un simbolo che ne toccherebbe un altro già messo non si disegna.
+Il verso dei contorni lo sistema l'app: il display non deve indovinare che cos'è un buco. Il nastro serve alle strade che si stringono accanto a un'isola, l'area alta alla vista inclinata.
+Come dividere la mappa in pezzi lo decide l'app e può cambiare.
 
 ### Stile
 
-`impronta u64 | pixel per dp u16 (1/256) | sfondo RGB | tabelle | passate`
+`impronta u64 | pixel per dp u16 (1/256) | sfondo RGB | auto x i16, y i16 (quarti di pixel), simbolo u16 | numero di tabelle u8 | lunghezza di una tabella u8 | tabelle | numero di passate u16 | passate`
 
-- **Tabella:** larghezza in 1/256 di dp a ogni zoom intero da 12 a 18; in mezzo si va in linea retta, come fa MapLibre.
-- **Passata:** `lunghezza u8 | classe u8 | tipo u8 | opzioni u8 | colore RGBA | tabella u8 | zoom minimo u8 | zoom massimo u8` (zoom in 1/8, contati da 8).
-  Tipi: riempi, traccia, velo su tutto, simboli, scritte. Opzioni: estremi tondi, solo la parte di percorso ancora da fare, tratteggio, si spegne sotto le scritte.
+- **Tabella:** 7 numeri u16, la larghezza in 1/256 di dp agli zoom interi da 12 a 18; in mezzo si va in linea retta, come fa MapLibre.
+- **Passata:** `lunghezza u8 | classe u8 | tipo u8 | opzioni u8 | colore RGB | opacità u8 | zoom minimo u8 | zoom massimo u8 | altri campi del tipo` (zoom in 1/16, contati da 8).
 
-Le passate si eseguono in ordine, dal fondo in su. Sono gli stessi livelli dello stile di MapLibre che usa l'app: circa 60, meno di 1 KB.
+| Tipo di passata | Vale per | Altri campi |
+| --- | --- | --- |
+| 0 riempi | aree | |
+| 1 traccia | linee, contorno delle aree, nastri | tabella u8 (i nastri non la usano) |
+| 2 velo | tutto lo schermo, la classe non conta | |
+| 3 simboli | punti con simbolo | grandezza u16 (1/256 di quella del simbolo) |
+| 4 scritte | scritte | altezza u16 (1/16 di dp), colore del bordo RGB, spessore del bordo u8 (1/16 di dp), carattere u8 |
+
+Opzioni: bit 0 estremi tondi; bit 1-2 angoli (0 tondi, 1 a punta, 2 tagliati); bit 3 solo la parte di percorso ancora da fare; bit 4 si spegne sotto l'interfaccia; bit 5 tratteggio.
+Un angolo a punta più lungo del doppio di mezza linea si taglia, come in MapLibre.
+
+Le passate si eseguono in ordine, dal fondo in su. L'app non le scrive a mano: le ricava dallo stile che usa sul telefono, perciò un ritocco allo stile arriva da solo anche qui.
+Sono 50-140 secondo lo stile, circa 2 KB. L'app aggiunge classi e non ne cambia mai il numero, così i pezzi già mandati restano validi.
+
+### Simbolo
+
+`numero u16 | lato u16 (1/16 di dp) | numero di parti u8 | parti`. Una parte: `lunghezza varint | tipo u8 | colore RGB | opacità u8 | opzioni u8 | dati`.
+
+| Tipo | Dati |
+| --- | --- |
+| 0 area | come l'area di un pezzo, passo 0 |
+| 1 linea | spessore u16, poi come la linea di un pezzo, passo 0 |
+| 2 lettera | altezza u16, centro (due i16), carattere u8, testo |
+
+Coordinate e misure in 1/1024 del lato, con lo zero al centro. Opzioni: bit 0 estremi tondi, bit 1 usa il colore di chi mostra il simbolo.
 
 ### Scena
 
-`numero u16 | zoom di riferimento u16 | percorso u16 | stile u64 | elenco di (impronta u64, necessario u8)`
+`numero u16 | zoom di riferimento u16 | percorso u16 | stile u64 | centro x u32, y u32 | raggio u32 (dm) | numero di pezzi u16 | lunghezza di una voce u8 | voci`
 
-1. L'app calcola il disegno e manda l'elenco dei pezzi, prima le strade, poi verde e acqua, poi i palazzi.
+Una voce è `impronta u64 | livello u8`: 0 necessario, 1 può arrivare dopo. Il numero della scena non è mai 0. Centro e raggio dicono dove la mappa è completa.
+
+1. L'app calcola il disegno e manda l'elenco dei pezzi, prima le strade, poi verde e acqua, poi i palazzi. Sono necessarie le strade che si vedono.
 2. Il display risponde con quelli che gli mancano. Quelli già visti li ha ancora: non si rimandano.
-3. Arrivati tutti i necessari, la scena nuova sostituisce la vecchia **in un fotogramma solo**. I palazzi possono comparire dopo.
-4. Il display manda `MOSTRATA`. Fino ad allora, o per 3 secondi, l'app non manda un'altra scena, a meno che cambi il percorso.
+3. Arrivati tutti i necessari, la scena nuova sostituisce la vecchia **in un fotogramma solo**. Gli altri possono comparire dopo.
+4. Il display manda `MOSTRATA`.
+
+Se `MANCANTI` non arriva entro 1 secondo l'app rimanda la stessa `SCENA`. Se la scena non è completa e da 1 secondo non arriva nessun pezzo, il display ripete `MANCANTI`: vale anche
+quando si è perso proprio l'ultimo.
 
 Raccordi e bordi sono calcolati per uno zoom preciso, quello di riferimento. Il display prende le larghezze a quello zoom e scala tutto insieme: anche se la scena
 nuova tarda, strade e raccordi combaciano. L'app la rifà ogni 0,1 livelli di zoom, come già fa sul telefono, e alla sostituzione una strada cambia di circa un pixel.
 
-I pezzi fuori dall'elenco restano in memoria finché c'è posto e poi si tolgono dal meno usato.
+I pezzi fuori dall'elenco restano in memoria finché c'è posto e poi si tolgono dal meno usato, mai quelli della scena mostrata o di quella in arrivo.
+
+**Collegamento lento.** Una scena deve sempre arrivare in fondo, altrimenti la mappa non cambierebbe mai:
+
+- L'app **non ne comincia un'altra finché quella in corso non è `MOSTRATA`**. Fanno eccezione il percorso che cambia e l'auto che sta per uscire dal cerchio della scena in corso.
+- Quando ne comincia un'altra toglie dalla coda i pezzi che la nuova non usa e finisce quello a metà. Quelli già arrivati restano validi: il lavoro fatto non si perde.
+- Prima di mandarla confronta i byte che mancano con la portata misurata. Se ci vogliono più di 1,5 secondi rinuncia nell'ordine a ombre, palazzi, verde, strade private, e poi manda solo
+  le strade in un cerchio più piccolo.
 
 ## 8. Interfaccia
 
 Tutto quello che sta sopra la mappa è diviso in **gruppi** (indicazione, numeri in basso, riga del viaggio, avvisi, tasti). `GRUPPO` sostituisce un gruppo intero:
 
-`gruppo u8 | opzioni u8 | durata u16 (1/10 s) | vale fino a u32 (dm del percorso) | percorso u16 | elementi`
+`gruppo u8 | opzioni u8 | durata u16 (1/10 s, 0 = sempre) | vale fino a u32 (dm del percorso, 0 = sempre) | percorso u16 (0 = qualsiasi) | numero di elementi u8 | elementi`
 
-Elementi, ognuno con la sua lunghezza davanti: riquadro arrotondato, testo (carattere, grandezza, colore, bordo, larghezza massima), simbolo, linea, arco, zona da toccare.
-Le posizioni sono in quarti di pixel su un cerchio di 720. Un riquadro può chiedere alla mappa di non metterci sotto nomi e icone.
+Opzioni: bit 0 dipende dalla posizione (si nasconde con i dati vecchi). Un gruppo con zero elementi è vuoto. I gruppi si disegnano dal numero più basso al più alto.
+
+Un elemento è `lunghezza varint | tipo u8 | campi`. Posizioni e misure sono i16 in quarti di pixel su un cerchio di 720; i colori sono RGB e opacità (4 byte).
+
+| Tipo | Elemento | Campi |
+| --- | --- | --- |
+| 0 | Riquadro | x, y, larghezza, altezza, raggio degli angoli, colore, spessore del bordo, colore del bordo |
+| 1 | Testo | x, y della base, allineamento u8 (0 sinistra, 1 centro, 2 destra), carattere u8 (0 normale, 1 medio, 2 grassetto), altezza, larghezza massima (0 = nessuna), colore, spessore del bordo, colore del bordo, testo |
+| 2 | Simbolo | numero u16, x, y del centro, lato, angolo u16, colore |
+| 3 | Linea | spessore, opzioni u8 (bit 0 estremi tondi), colore, numero di punti u8, punti |
+| 4 | Arco | x, y del centro, raggio, inizio e ampiezza (i16, 1/64 di grado, 0 = destra e poi in basso), spessore, opzioni u8, colore |
+| 5 | Zona da toccare | x, y, larghezza, altezza, azione u8 (1 strada chiusa, 2 annulla), gettone u32 |
+| 6 | Zona libera | x, y, larghezza, altezza: lì sotto la mappa non mette nomi, icone e frecce |
+
+Un testo più lungo della larghezza massima si stringe fino all'80% e poi si accorcia con i puntini. Le scritte dell'interfaccia le compone l'app; il firmware ha di suo solo quelle che
+servono quando l'app non c'è: attesa, codice di abbinamento, collegamento perso, aggiornamento.
+
+### Stato ripetuto
+
+Il campo `interfaccia` di `POSIZIONE` è l'**impronta dei gruppi che il display dovrebbe avere**: il CRC-16 della fila `gruppo u8 | CRC del suo ultimo messaggio u16`, per ogni gruppo già
+consegnato al Bluetooth e non vuoto, dal numero più basso. Il display la calcola su quelli che ha ricevuto, compresi quelli che nel frattempo ha nascosto. Il campo `scena` è il
+numero dell'ultima mandata.
+
+Se non coincidono da 300 ms il display manda `PERSO` (motivo 5 o 6) e l'app rimanda tutti i gruppi, o la scena. Trecento millisecondi perché la posizione passa davanti alla coda e per
+poco è normale che annunci qualcosa che sta ancora arrivando. Così anche l'ultimo messaggio perso si scopre da solo, senza aspettare il prossimo.
 
 ### Dati vecchi
 
-Il display controlla da solo, senza aspettare l'app:
+Il display controlla da solo, senza aspettare l'app. "Guida" sono i gruppi che dipendono dalla posizione: indicazione, velocità, numeri del viaggio, tasti.
 
 | Situazione | Che cosa fa |
 | --- | --- |
 | Nessuna posizione da 1 s | L'auto si ferma dov'è (fino a lì prosegue alla stessa velocità) |
-| Da 2,5 s, o collegamento caduto | Spariscono indicazione, velocità e tasti; la mappa si spegne a metà; "Collegamento perso" |
+| Da 2,5 s, o collegamento caduto | La guida sparisce, la mappa si spegne a metà, "Collegamento perso" |
 | Da 30 s | Mappa e percorso cancellati, schermata di attesa |
+| Interfaccia diversa da quella annunciata da 1 s | La guida sparisce finché non coincide: meglio nessuna distanza che una vecchia |
 | Auto oltre il punto "vale fino a" | Il gruppo sparisce: una svolta superata non resta mai |
 | Percorso del gruppo o della scena diverso da quello della posizione | Non si mostrano né l'indicazione né la linea |
 | Durata scaduta | Il gruppo sparisce |
+| **Posizione non valida** (GPS perso) | L'auto resta sull'ultimo punto ma grigia, e la mappa è ferma. Dopo 2,5 s la guida sparisce, anche se le posizioni continuano ad arrivare. L'avviso "GPS perso" lo manda l'app in un gruppo che non dipende dalla posizione |
+| **Posizione stimata** (galleria) | Come una valida: l'app ha già i suoi limiti di tempo e di strada, e quando non si fida più la dichiara non valida |
+| **In pausa** | L'auto sta ferma e la guida resta, anche con due posizioni al secondo: è ferma anche la situazione |
+| **Simulazione** | Come una valida. Che è finta lo scrive l'app |
+| **Auto fuori dal cerchio della scena** | La mappa mostra quello che ha, sul colore del terreno, con "Mappa in arrivo". Indicazione, distanza e velocità restano: sono buone |
+| Scena in ritardo ma auto dentro il cerchio | Resta la scena di prima, ingrandita o girata quanto serve |
 
 ### Tocchi
 
-- Una zona da toccare ha un'**azione** (strada chiusa, annulla) e un **gettone** scelto dall'app, che cambia ogni volta che il tasto cambia significato.
+- Una zona da toccare ha un'**azione** e un **gettone** scelto dall'app, che cambia ogni volta che il tasto cambia significato.
+- Un tocco vale quando il dito **si appoggia e si alza** sulla stessa zona. Una zona con un gettone nuovo non risponde per 1 secondo, come già nell'app, e finché il dito non si è alzato almeno una volta: così un dito che
+  rimbalza su "Strada chiusa" non preme "Annulla", che compare nello stesso posto.
 - Al tocco il tasto si accende subito e il display manda `TOCCO` con un numero progressivo, ripetendolo ogni 300 ms fino a `ESITO`, per 3 secondi al massimo.
-- L'app esegue ogni numero **una volta sola** e risponde uguale alle ripetizioni. Un gettone non più valido dà "scaduto": non si chiude una strada per un tasto di prima.
-- La conferma visibile è il gruppo nuovo mandato dall'app ("Strada chiusa segnalata", con "Annulla"). Senza risposta il display scrive "Non inviato, riprova".
+- L'app esegue ogni tocco **una volta sola** e risponde uguale alle ripetizioni. Il tocco si riconosce da **accensione del display e numero insieme**: dopo un riavvio i numeri ripartono, ma
+  l'accensione è un'altra. Se il collegamento cade, il display rinuncia al tocco e non lo ripete in quello dopo.
+- Un gettone non più valido dà "scaduto": non si chiude una strada per un tasto di prima.
+- La conferma visibile è il gruppo nuovo mandato dall'app ("Strada chiusa segnalata", con "Annulla"). Senza risposta il display scrive "Nessuna risposta dal telefono": non dice che la
+  strada non è stata chiusa, perché può essersi persa solo la risposta. Quando il collegamento torna, l'interfaccia dell'app dice com'è andata.
 - Le regole di "strada chiusa" restano tutte nell'app.
 
 ### Collegamento e ripresa
@@ -237,6 +334,9 @@ Il display controlla da solo, senza aspettare l'app:
 4. I pezzi rimasti in memoria valgono ancora, perché il nome garantisce il contenuto: dopo una caduta breve passa quasi solo l'elenco.
 
 Vale lo stesso per telefono riavviato, app chiusa e display riacceso: cambia solo quanti pezzi mancano.
+
+Se il telefono ha dimenticato l'abbinamento, il display rifiuta il collegamento e l'app spiega che cosa fare: tenere premuto "Collega un altro telefono" sul display e riscrivere il codice.
+Nell'app servono i permessi `BLUETOOTH_SCAN` e `BLUETOOTH_CONNECT` e, per il servizio in primo piano, il tipo `connectedDevice` accanto a `location`.
 
 ## 9. Quanti dati servono
 
@@ -252,7 +352,8 @@ Vista intera e media sono compresse e la media comprende le impronte; pezzi di c
 | Tangenziale di Milano, 90 km/h, 5 km | 18,5 / 26,6 KB | 2,0 KB/s | 11,1 KB/s |
 | Autostrada, 130 km/h, 9 km | 5,7 / 22,6 KB | 1,1 KB/s | 7,7 KB/s |
 
-A questi si aggiungono circa 0,4 KB/s di posizioni e, stimati, 0,5 KB/s di interfaccia.
+A questi si aggiungono circa 0,4 KB/s di posizioni, l'elenco intero dei pezzi rimandato a ogni scena (da 0,16 KB/s a Milano a 0,41 sulla tangenziale) e, stimati e non misurati, 0,5 KB/s di
+interfaccia, nomi delle vie, frecce e icone.
 
 **Ricalcolo**, a parità di posto e zoom: a Milano passano 4,3-6,1 KB nuovi (metà della vista), a Genova 5,3-12,4 KB, più circa 0,4 KB di elenco. A 20 KB/s sono 0,2-0,6 s.
 Fino ad allora la linea vecchia è nascosta e la mappa resta.
@@ -266,17 +367,51 @@ Fino ad allora la linea vecchia è nascosta e la mappa resta.
 L'obiettivo di 20 KB/s **è un'ipotesi prudente da verificare** con il Pixel, il display e l'autoradio insieme. Se il collegamento porta meno, l'app rinuncia nell'ordine a
 ombre, palazzi lontani e frequenza delle scene; posizione e indicazioni non ne risentono.
 
-## 10. Aggiornamento del firmware
+## 10. Quanto costa disegnare
 
-L'app contiene il firmware e lo manda al display via Bluetooth: `INIZIO` (P4 o C6, lunghezza, SHA-256, versione), `BLOCCO` (posizione u32, fino a 4 KB), `FINE`.
+Il P4 non ha una scheda grafica e il suo acceleratore 2D (PPA) gira le immagini solo di 90 gradi alla volta. Il disegno è già scritto (`firmware/components/minimap`) e provato su sei viste vere: il
+risultato coincide con quello di MapLibre sul telefono. Istruzioni contate eseguendo il programma compilato per il processore della scheda in un emulatore; i tempi sono una **stima**
+a 360 MHz con un'istruzione per ciclo, da verificare sulla scheda, dove la memoria esterna può rallentare.
+
+| Scena vera | Contorni | Ridisegnare tutto a ogni fotogramma | Foglio più grande, da rifare con la scena | Fotogramma copiato dal foglio |
+| --- | --- | --- | --- | --- |
+| Milano, 40 km/h | 25.600 punti | 32 milioni, 90 ms | 96 milioni, 270 ms | 8,8 milioni, 25 ms |
+| Genova, 40 km/h | 47.600 | 50 milioni, 140 ms | 107 milioni, 300 ms | 7,9 milioni, 22 ms |
+| Siena, stile con bagliori | 61.600 | 75 milioni, 210 ms | 138 milioni, 385 ms | 9,3 milioni, 26 ms |
+| Tangenziale, 90 km/h | 50.000 | 46 milioni, 130 ms | 99 milioni, 275 ms | 8,3 milioni, 23 ms |
+| Autostrada, 130 km/h | 45.700 | 27 milioni, 75 ms | 77 milioni, 215 ms | 7,9 milioni, 22 ms |
+
+Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna la scena una volta su un **foglio** di 960x960 con il nord in alto, in sottofondo, e a ogni fotogramma lo copia
+girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I due processori si dividono il lavoro: l'obiettivo è **30 fotogrammi al secondo**.
+Il costo di un fotogramma non dipende da quanto è fitta la mappa.
+
+**Se la scheda ne fa solo 10 il protocollo non cambia.** Le posizioni arrivano comunque 10 volte al secondo e il display disegna quando può. I rimedi sono tutti nel firmware: meno colori nel
+foglio (16 bit), istruzioni vettoriali del P4, copia a metà righe mentre si gira in fretta.
+
+## 11. Aggiornamento del firmware
+
+L'app contiene il firmware e lo manda al display via Bluetooth: `INIZIO`, tanti `BLOCCO` in ordine, `FINE`.
+
+| Stato | Significato |
+| --- | --- |
+| 0 pronto | Risposta a `INIZIO`, con i byte già scritti: se la SHA-256 è la stessa di un invio interrotto si riprende da lì |
+| 1 in corso | Ogni 32 KB |
+| 2 verificato | Risposta a `FINE`: la SHA-256 torna, il display si riavvia |
+| 3 errore | 1 spazio, 2 scrittura, 3 SHA-256, 4 chip sbagliato, 5 blocco fuori posto, 6 non ora |
 
 - Solo da fermi e dopo una conferma sul telefono.
-- Il display scrive nella copia non in uso e risponde con i byte già scritti: dopo una caduta si riprende da lì.
-- Riavvia solo se lo SHA-256 torna. Se la versione nuova non completa un `SALUTO` con il telefono entro tre accensioni, torna da sola a quella di prima.
+- Il display scrive nella copia non in uso. Quella buona resta intatta fino alla fine.
+- Le revisioni del P4 prima e dopo la 3.0 vogliono firmware diversi: `SALUTO` dice quale c'è, l'app contiene tutti e due e il display rifiuta quello sbagliato.
+- La versione nuova è **in prova** finché non completa un `SALUTO`. Torna quella di prima se si blocca o si riavvia da sola 3 volte, oppure se un telefono si collega 3 volte senza che il `SALUTO` riesca.
+  Accensioni senza telefono non contano, nemmeno se sono cento.
+- **C6.** Sulla scheda i piedini per riscrivere un C6 rotto (IO9 e seriale) arrivano solo a un connettore, non al P4: il display **non può ripararlo da solo**. Perciò: il C6 si aggiorna solo
+  se serve davvero (ESP-Hosted 3 del P4 parla anche con le versioni prima); scrive nella sua seconda copia; se il P4 non riesce a parlargli entro 60 s dal riavvio, lo riavvia
+  e il C6 torna alla copia di prima. Quest'ultimo passaggio dipende dal programma di avvio del C6 e va provato sulla scheda: **finché non è provato il display non dichiara la capacità 4** e il C6
+  non si aggiorna via Bluetooth.
 
 La **prima** installazione passa dal cavo USB-C.
 
-## 11. Che cosa è già previsto
+## 12. Che cosa è già previsto
 
 | Funzione | Dove |
 | --- | --- |
@@ -288,9 +423,9 @@ La **prima** installazione passa dal cavo USB-C.
 | Stili nuovi, tolti o modificati | `STILE` |
 | Barre colorate sul bordo | Elemento arco |
 
-## 12. Che cosa va ancora verificato
+## 13. Che cosa va ancora verificato
 
 - Con la scheda vera: portata reale con il Pixel, convivenza con l'audio dell'autoradio, stabilità di ESP-Hosted, versione del firmware del C6 di fabbrica, revisione del chip P4,
-  fluidità del disegno, tocco, luminosità al sole.
+  tempi del disegno, tocco, luminosità al sole, ritorno alla versione di prima del C6.
 - Con il telefono vero: abbinamento con codice, ripresa a schermo spento, Protezione avanzata.
 - Codifica e decodifica si provano prima al computer: gli stessi messaggi d'esempio, byte per byte, in Kotlin e in C++, più messaggi rotti e casuali.

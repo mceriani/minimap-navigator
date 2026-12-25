@@ -4,8 +4,8 @@ package it.minimapnav
  * La mappa attorno all'auto, pronta per il display: le stesse forme che il telefono dà a MapLibre, ognuna con la sua classe ([DisplayStyle]).
  */
 class DisplayMap(val shapes: List<Shape>) {
-    /** Che cosa conta di più se il collegamento è lento: prima le strade, poi il resto. */
-    enum class Layer { ROADS, GREEN, BUILDINGS }
+    /** Nell'ordine in cui si mandano. La linea del viaggio e le strade servono per mostrare la mappa, il resto può comparire dopo. */
+    enum class Layer(val needed: Boolean) { ROUTE(true), ROADS(true), LANES(true), SIGNS(false), GREEN(false), BUILDINGS(false), SHADOWS(false) }
 
     /**
      * Una forma. Le linee hanno un elemento solo. Le aree uno o più contorni: quelli in senso orario sono pieni, gli altri sono buchi. Il display non
@@ -36,8 +36,10 @@ class DisplayMap(val shapes: List<Shape>) {
             fun ground(source: String, rings: List<List<LL>>, vararg tags: Pair<String, Any?>) {
                 val parts = rings.filter { it.size > 2 }.ifEmpty { return }
                 val turn = clockwise(parts[0])
-                val cls = style.classOf(source, tags.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()) ?: return
-                out.add(Shape(cls, Layer.GREEN, true, if (turn) parts else parts.map { it.reversed() }))
+                val known = tags.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+                style.classOf(source, known, DisplayStyle.Part.INSIDE)?.let { cls -> out.add(Shape(cls, Layer.GREEN, true, if (turn) parts else parts.map { it.reversed() })) }
+                // Un prato è grande e nei pezzi arriva tagliato: il suo contorno va a parte, se no si disegnerebbe anche lungo i tagli.
+                style.classOf(source, known, DisplayStyle.Part.EDGE)?.let { cls -> parts.forEach { out.add(Shape(cls, Layer.GREEN, false, listOf(it + it.take(2)))) } }
             }
             fun yes(b: Boolean): Any? = if (b) true else null
             fun one(b: Boolean): Any? = if (b) 1 else null
@@ -49,7 +51,7 @@ class DisplayMap(val shapes: List<Shape>) {
             for (w in extras.ground.water) ground("${MapStyle.SOURCE}/water", w)
             for (r in extras.ground.rivers) add("${MapStyle.SOURCE}/waterway", Layer.GREEN, false, listOf(r))
             for (h in p.houses.shapes.ifEmpty { extras.buildings }) add(MapStyle.HOUSE_SOURCE, Layer.BUILDINGS, true, h.rings, "render_height" to step(h.heightM))
-            if (heights) for (s in p.houses.shadows) add(MapStyle.SHADOW_SOURCE, Layer.BUILDINGS, true, listOf(s))
+            if (heights) for (s in p.houses.shadows) add(MapStyle.SHADOW_SOURCE, Layer.SHADOWS, true, listOf(s))
 
             val s = p.shapes
             for ((r, over) in s.roads.map { it to false } + s.bridges.map { it to true }) {
@@ -58,7 +60,7 @@ class DisplayMap(val shapes: List<Shape>) {
                 // Le gallerie il telefono le prende dai dati anche da vicino.
                 if (r.tunnel) line("${MapStyle.SOURCE}/transportation", r.points, *tags)
             }
-            for (r in p.nearLanes.ifEmpty { extras.lanes }) line(MapStyle.LANE_SOURCE, r.points, "spenta" to yes(r.quiet), "ramp" to one(r.ramp))
+            for (r in p.nearLanes.ifEmpty { extras.lanes }) add(MapStyle.LANE_SOURCE, if (r.private) Layer.LANES else Layer.ROADS, false, listOf(r.points), "spenta" to yes(r.quiet), "ramp" to one(r.ramp))
             for (r in s.passages) line(MapStyle.PASSAGE_SOURCE, r)
             for (r in s.rings + s.passing) line(MapStyle.RIDDEN_SOURCE, r.points, "tipo" to r.size, "k" to Math.round(r.wide * 16) / 16.0, "sopra" to yes(r.over))
             for (r in p.ridden) line(MapStyle.RIDDEN_SOURCE, r.points, "tipo" to r.size)

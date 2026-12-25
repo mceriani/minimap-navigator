@@ -23,7 +23,11 @@ class DisplayStyle(style: String, private val s: RadarStyle, private val focus: 
      * la grandezza sta in [size]. [caps]: estremità tonde.
      */
     data class Pass(val cls: Int, val kind: Kind, val color: Int, val opacity: Double, val widths: List<Double> = emptyList(), val caps: Boolean = false,
-                    val join: Join = Join.MITER, val minZoom: Double = 0.0, val icon: String = "", val size: Double = 0.0, val halo: Int = 0, val haloWidth: Double = 0.0)
+                    val join: Join = Join.MITER, val minZoom: Double = 0.0, val icon: String = "", val size: Double = 0.0, val halo: Int = 0, val haloWidth: Double = 0.0,
+                    /** Solo la parte di percorso ancora da fare. */
+                    val ahead: Boolean = false,
+                    /** Si spegne sotto le scritte dell'app: una freccia tagliata a metà da un riquadro non si capisce. */
+                    val yields: Boolean = false)
 
     private class Layer(val id: String, val type: String, val source: String, val filter: JSONArray?, val paint: JSONObject, val layout: JSONObject, val minZoom: Double)
 
@@ -47,11 +51,14 @@ class DisplayStyle(style: String, private val s: RadarStyle, private val focus: 
     }
 
     private val classes = LinkedHashMap<List<Drawn>, Int>()
-    private val known = HashMap<Pair<String, Map<String, Any>>, Int?>()
+    private val known = HashMap<Triple<String, Map<String, Any>, Part>, Int?>()
+
+    /** Quali passaggi vuole una forma: tutti, solo quelli che riempiono o solo quelli che tracciano il contorno. */
+    enum class Part { ALL, INSIDE, EDGE }
 
     /** La classe di una forma della sorgente [source] con le proprietà [tags], o null se questo stile non la disegna. */
-    fun classOf(source: String, tags: Map<String, Any> = emptyMap()): Int? = known.getOrPut(source to tags) {
-        val drawn = layers.indices.mapNotNull { i -> draw(i, layers[i], source, tags) }
+    fun classOf(source: String, tags: Map<String, Any> = emptyMap(), part: Part = Part.ALL): Int? = known.getOrPut(Triple(source, tags, part)) {
+        val drawn = layers.indices.mapNotNull { i -> draw(i, layers[i], source, tags) }.filter { part == Part.ALL || (it.pass.kind == Kind.LINE) == (part == Part.EDGE) }
         if (drawn.isEmpty()) null else classes.getOrPut(drawn) { classes.size }
     }
 
@@ -72,9 +79,10 @@ class DisplayStyle(style: String, private val s: RadarStyle, private val focus: 
         val dim = l.id.startsWith(MapStyle.DIM_ISLANDS)
         if (dim && !focus) return null
         val pass = when (l.type) {
-            "fill" -> Pass(0, Kind.FILL, tint("fill-color"), if (dim) 1.0 else at(l.paint, "fill-opacity", MAX, 1.0), minZoom = l.minZoom)
+            "fill" -> Pass(0, Kind.FILL, tint("fill-color"), if (dim) 1.0 else at(l.paint, "fill-opacity", MAX, 1.0), minZoom = l.minZoom,
+                yields = l.source == MapStyle.ARROW_SOURCE)
             "line" -> Pass(0, Kind.LINE, tint("line-color"), if (dim) 1.0 else at(l.paint, "line-opacity", MAX, 1.0), ZOOMS.map { at(l.paint, "line-width", it, 1.0) },
-                l.layout.optString("line-cap") == "round", Join.valueOf(l.layout.optString("line-join", "miter").uppercase()), l.minZoom)
+                l.layout.optString("line-cap") == "round", Join.valueOf(l.layout.optString("line-join", "miter").uppercase()), l.minZoom, ahead = l.source == MapStyle.ROUTE_SOURCE)
             "symbol" -> if (l.layout.has("text-field")) Pass(0, Kind.TEXT, tint("text-color"), if (focus) MapStyle.FOCUS_TEXT.toDouble() else 1.0, minZoom = l.minZoom,
                 size = at(l.layout, "text-size", MAX, 16.0), halo = if (l.paint.has("text-halo-color")) tint("text-halo-color") else 0, haloWidth = at(l.paint, "text-halo-width", MAX, 0.0))
             else {

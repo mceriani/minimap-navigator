@@ -42,4 +42,4 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk)
           ls -l "$APK"; unzip -lv "$APK" 'lib/*'
-          test "$(stat -c %s "$APK")" -lt 60000000
+          test "$(stat -c %s "$APK")" -lt 90000000

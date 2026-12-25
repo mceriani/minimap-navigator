@@ -114,8 +114,8 @@ class MapJob : JobService() {
         /** Un viaggio ha fermato l'aggiornamento. */
         @Volatile private var stopped = false
         private val running = java.util.concurrent.atomic.AtomicBoolean()
-        /** La mappa nuova esce nella notte: a quest'ora c'è. */
-        private val AT = LocalTime.of(4, 0)
+        /** La mappa nuova esce tra le 2 e le 4 e mezza, a seconda dell'ora legale e di quanto fa aspettare GitHub: a quest'ora c'è. */
+        private val AT = LocalTime.of(5, 30)
 
         private fun prefs(c: Context) = c.getSharedPreferences("mappa", Context.MODE_PRIVATE)
 

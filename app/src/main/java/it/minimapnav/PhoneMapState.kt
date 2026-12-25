@@ -67,7 +67,7 @@ data class PhoneMapState(
     companion object {
         /** Quanto pesa la mappa: misurato, e cambia poco da un mese all'altro. */
         private const val DOWNLOAD = 2_300_000_000L
-        private const val ROOM = 4_000_000_000L
+        private const val ROOM = 3_900_000_000L
         fun giga(b: Long): String = String.format(Locale.ITALIAN, "%.1f GB", b / 1e9)
     }
 }

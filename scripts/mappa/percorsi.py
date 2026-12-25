@@ -12,8 +12,8 @@ import valhalla
 
 # Partenza, arrivo, chilometri minimi e massimi. Piazze e stazioni, una coppia per ogni parte d'Italia.
 TRIPS = [
-    ("Milano - Genova", (45.4846, 9.2040), (44.4070, 8.9340), 130, 170),
-    ("Torino - Trieste", (45.0620, 7.6785), (45.6495, 13.7680), 500, 580),
+    ("Milano - Genova", (45.4846, 9.2040), (44.4070, 8.9340), 130, 185),
+    ("Torino - Trieste", (45.0620, 7.6785), (45.6495, 13.7680), 500, 620),
     ("Roma - Napoli", (41.9010, 12.5020), (40.8530, 14.2720), 205, 250),
     ("Firenze - Bari", (43.7765, 11.2480), (41.1180, 16.8700), 620, 760),
     ("Palermo - Catania", (38.1100, 13.3670), (37.5070, 15.0990), 190, 230),

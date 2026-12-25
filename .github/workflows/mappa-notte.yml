@@ -47,15 +47,33 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
           df -h /
+      - name: I dati di ieri
+        # Così ogni notte si scaricano solo i cambi, e non il pianeta intero. La domenica no: vedi dati.sh. Se manca, si fa senza.
+        if: ${{ !inputs.da_capo }}
+        run: |
+          [ "$(date -u +%u)" != 7 ] || exit 0
+          RUN=$(gh api "repos/$GH_REPO/actions/artifacts?name=italia-osm&per_page=20" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | sort_by(.created_at) | last | .workflow_run.id // empty') || exit 0
+          [ -z "$RUN" ] || gh run download "$RUN" --name italia-osm --dir ieri || rm -rf ieri
+          ls -la ieri || true
       - name: Prepara la mappa
         run: |
           PRIMA=$(scripts/mappa/pubblica.sh prima "$DA_CAPO")
           # Il token serve solo per pubblicare: qui girano programmi di altri.
+          [ ! -f ieri/italia.osm.pbf ] || export IERI=$PWD/ieri/italia.osm.pbf
           env -u GH_TOKEN scripts/mappa/prepara.sh lavoro uscita $PRIMA
         env:
           DA_CAPO: ${{ inputs.da_capo && 'da-capo' || '' }}
       - name: Pubblica
         run: scripts/mappa/pubblica.sh pubblica uscita
+      - name: Conserva i dati per domani
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: italia-osm
+          path: lavoro/italia.osm.pbf
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: warn
       - name: Resta acceso
         # GitHub spegne gli orari dei repository pubblici fermi da 60 giorni: riaccenderlo ogni notte dovrebbe
         # azzerare il conto, ma GitHub non lo promette. Se si spegne lo stesso, nel menu dell'app si vede la data ferma.

@@ -1,7 +1,8 @@
 name: Prova della mappa d'Italia
 
 # Prepara la mappa intera per più giorni di fila, con dati veri, e misura quanto dura, quanto pesa e quanto cambia. Non pubblica niente.
-# Parte solo se il messaggio del commit contiene "[mappa]".
+# Parte solo se il messaggio del commit contiene "[mappa]": prepara la mappa come farà la notte. Con anche "[quattro giorni]" ne prepara invece quattro
+# di giorni passati, per misurare le differenze: circa due ore e mezza.
 on:
   push:
     branches-ignore: [main]
@@ -32,7 +33,18 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
           df -h / /mnt
+      - name: Come di notte
+        if: ${{ !contains(github.event.head_commit.message, '[quattro giorni]') }}
+        run: |
+          scripts/mappa/prepara.sh lavoro uscita
+          echo "$SECONDS secondi, $(ls uscita | wc -l) file"
+          python3 - <<'FINE'
+          import json
+          z = json.load(open("uscita/indice-1.json"))["basi"][-1]["zone"]
+          print(f'{len(z)} zone, da scaricare {sum(x["peso"] for x in z) / 1e9:.2f} GB, sul telefono {sum(x["spazio"] for x in z) / 1e9:.2f} GB')
+          FINE
       - name: Le strade di quattro giorni di fila
+        if: contains(github.event.head_commit.message, '[quattro giorni]')
         run: |
           mkdir giorni; B=https://download.geofabrik.de/europe
           # Geofabrik chiude il collegamento a molti server in affitto: se non risponde subito, si parte dal pianeta intero della settimana scorsa.
@@ -48,6 +60,7 @@ jobs:
           fi
           ls -la giorni; df -h /
       - name: Un giorno dopo l'altro
+        if: contains(github.event.head_commit.message, '[quattro giorni]')
         run: |
           mkdir -p pubblicata; PRIMA=
           for f in giorni/*.osm.pbf; do

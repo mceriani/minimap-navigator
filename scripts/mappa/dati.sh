@@ -3,12 +3,15 @@
 #
 # Parte dal ritaglio già pronto di Geofabrik o di OpenStreetMap Francia, chi risponde prima. Tutti e due a volte non rispondono, o danno un file di
 # giorni prima: quello che manca si aggiunge con i cambi giorno per giorno della copia ufficiale di OpenStreetMap, e se non risponde nessuno dei due
-# si ritaglia l'Italia dal pianeta intero (circa 20 minuti in più).
+# si ritaglia l'Italia dal pianeta intero (circa 20 minuti in più, e 96 GB da scaricare).
+#
+# IERI: il file uscito da qui un'altra notte. Se c'è si parte da quello, senza scaricare altro che i cambi. Una volta alla settimana è meglio farne a
+# meno: di una strada che entra in Italia mancherebbero i punti che ieri stavano fuori.
 set -euo pipefail
 OUT=$(realpath -m "$1")
 QUI=$(cd "$(dirname "$0")" && pwd)
 B=https://osm-planet-eu-central-1.s3.dualstack.eu-central-1.amazonaws.com
-FONTI=${FONTI:-https://download.geofabrik.de/europe/italy-latest.osm.pbf https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf}
+FONTI="${IERI:+file://$IERI }${FONTI:-https://download.geofabrik.de/europe/italy-latest.osm.pbf https://download.openstreetmap.fr/extracts/europe/italy-latest.osm.pbf}"
 T=$(mktemp -d "$OUT.XXXX"); trap 'rm -rf "$T"' EXIT; cd "$T"
 get() { curl -sSfL --retry "${3:-8}" --retry-delay 10 --retry-all-errors --connect-timeout 20 -o "$2" "$1"; }
 

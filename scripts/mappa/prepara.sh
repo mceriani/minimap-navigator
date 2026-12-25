@@ -68,13 +68,16 @@ roads() {
   # Un processo solo: con più processi i pezzi vengono ogni volta un po' diversi, e le differenze da scaricare diventano grandi.
   "$VALHALLA/valhalla_build_admins" -c valhalla.json "$PBF"
   # Le velocità medie sono diverse per regione: se nei dati manca un confine, i minuti di viaggio vengono sbagliati senza nessun errore.
-  "$PY" - confini.sqlite "${REGIONI:-20}" <<'FINE'
+  "$PY" - confini.sqlite "${REGIONI:-si}" <<'FINE'
 import sqlite3, sys
+# I codici ISO 3166-2 delle venti regioni. Il conto non basta: vicino al confine ci sono anche Tirolo, Ticino e gli altri.
+REGIONS = {"21", "23", "25", "32", "34", "36", "42", "45", "52", "55", "57", "62", "65", "67", "72", "75", "77", "78", "82", "88"}
 rows = sqlite3.connect(sys.argv[1]).execute("select admin_level, iso_code, name from admins").fetchall()
-states, regions = [r for r in rows if r[0] == 2 and r[1] == "IT"], {r[1] for r in rows if r[0] == 4 and r[1]}
-print(f"confini: Italia {'intera' if states else 'MANCA'}, {len(regions)} regioni")
-if int(sys.argv[2]) and (not states or len(regions) < int(sys.argv[2])):
-    sys.exit(f"mancano dei confini: {sorted(rows)}")
+italy = any(r[0] == 2 and r[1] == "IT" for r in rows)
+missing = REGIONS - {r[1] for r in rows if r[0] == 4}
+print(f"confini: Italia {'intera' if italy else 'MANCA'}, {len(REGIONS) - len(missing)} regioni su {len(REGIONS)}")
+if sys.argv[2] != "0" and (missing or not italy):
+    sys.exit(f"mancano dei confini: {sorted(missing)}; ci sono {sorted(rows)}")
 FINE
   "$VALHALLA/valhalla_build_tiles" -c valhalla.json "$PBF"
 }

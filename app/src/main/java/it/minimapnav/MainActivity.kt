@@ -1575,7 +1575,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         return what to when {
             failed == Why.NO_ANSWER -> when {
                 isOnline() -> "Il servizio non risponde: riprovo da solo"
-                PhoneMap.engine.outside -> "La mappa sul telefono qui non basta: serve internet"
+                PhoneMap.engine.outside -> "La mappa sul telefono non arriva fin lì: serve internet"
                 else -> "Manca internet: riprovo da solo"
             }
             j.wanted == Ask.CLOSED && closing.isNotEmpty() -> "Evito $closing"

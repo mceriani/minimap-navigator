@@ -37,6 +37,11 @@ class PhoneEngine(private val data: MapData, private val settings: () -> String,
             throw RouteFailure(Why.NO_ANSWER, "motore: ${e.message}")
         } catch (e: LinkageError) {
             throw RouteFailure(Why.NO_ANSWER, "motore: ${e.javaClass.simpleName}")
+        } catch (e: ReflectiveOperationException) {
+            throw RouteFailure(Why.NO_ANSWER, "motore: ${e.javaClass.simpleName}")
+        } catch (e: RuntimeException) {
+            // Non si è aperto: percorsi dalla rete.
+            throw RouteFailure(Why.NO_ANSWER, "motore: ${e.javaClass.simpleName}")
         } finally {
             trace.delete()
         }

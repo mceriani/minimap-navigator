@@ -695,10 +695,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private fun ownRoads(style: Style, own: Boolean) {
         if ((ownStyle === style) == own) return
         ownStyle = if (own) style else null
-        val far = MapStyle.farRoads(style.layers.map { it.id }) + MapStyle.FAR_LANES + MapStyle.FAR_HOUSES
-        fun upTo(zoom: Double) { for (id in far) style.getLayer(id)?.maxZoom = zoom.toFloat() }
-        if (own) mapView.postDelayed({ if (map?.style === style && ownStyle === style) upTo(MapStyle.HOUSES_MIN_ZOOM) }, HOUSES_READY_MS)
-        else upTo(MapStyle.MAX_ZOOM)
+        val from = MapStyle.farRoads(style.layers.map { it.id }).map { it to MapStyle.ROADS_MIN_ZOOM } +
+            MapStyle.FAR_LANES.map { it to MapStyle.LANES_MIN_ZOOM } + MapStyle.FAR_HOUSES.map { it to MapStyle.HOUSES_MIN_ZOOM }
+        fun hide(on: Boolean) { for ((id, zoom) in from) style.getLayer(id)?.maxZoom = (if (on) zoom else MapStyle.MAX_ZOOM).toFloat() }
+        if (own) mapView.postDelayed({ if (map?.style === style && ownStyle === style) hide(true) }, HOUSES_READY_MS) else hide(false)
     }
 
     /** I semafori d'Italia, letti la prima volta fuori dal thread che disegna. */

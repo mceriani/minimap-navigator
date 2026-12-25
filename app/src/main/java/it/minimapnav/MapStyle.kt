@@ -82,6 +82,13 @@ object MapStyle {
     fun farRoads(layers: Collection<String>): List<String> = layers.filter { it + NEAR in layers }
     /** Da più lontano le ombre sono lunghe un punto o due: non si vedono, e in centro a Milano sono migliaia. */
     const val HOUSES_MIN_ZOOM = 15.0
+    /**
+     * Da qui in su le strade le disegna l'app, a tutte le velocità: a 130 all'ora la vista tonda è a 14. Le strade dei dati stanno al loro posto,
+     * mentre bordi, ponti e isole seguono quelle dell'app, che si possono scostare (vedi [RoadLines]): insieme il disegno si spezza.
+     */
+    const val ROADS_MIN_ZOOM = 13.5
+    /** Le stradine invece si vedono solo da qui: da più lontano sono righe sottili che confondono. */
+    const val LANES_MIN_ZOOM = 14.0
     /** Oltre l'ingrandimento più grande: un livello che arriva fin qui si vede sempre. */
     const val MAX_ZOOM = 24.0
     /** I passaggi corti sotto le case, che si disegnano come il resto della stradina. */
@@ -248,16 +255,16 @@ object MapStyle {
         val quietLane = ex("has", "spenta")
         val serviceRim = obj("line-color" to hex(s.roadOutline), "line-width" to width(RoadWidths.SERVICE) { RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE })
         put("servizio-bordo", "line", SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to lanes(QUIET, true)), ROUND, openService, 14.0, "transportation")
-        put("stradine-bordo", "line", LANE_SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to lanes(quietLane, true)), ROUND, minzoom = HOUSES_MIN_ZOOM)
+        put("stradine-bordo", "line", LANE_SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to lanes(quietLane, true)), ROUND, minzoom = LANES_MIN_ZOOM)
         val narrowed = ex("==", get("tipo"), RoadWidths.SERVICE)
         put("raccordi-servizio-bordo", "line", JOINT_SOURCE, obj("line-color" to hex(s.roadOutline),
-            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE }.toTypedArray())), obj("line-join" to "round"), narrowed, HOUSES_MIN_ZOOM)
+            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadWidths.SERVICE_EDGE }.toTypedArray())), obj("line-join" to "round"), narrowed, LANES_MIN_ZOOM)
         put("passaggi-bordo", "line", PASSAGE_SOURCE, serviceRim, ROUND, minzoom = 14.0)
 
         /** Le strade dei dati e, da vicino, quelle dell'app: disegnate uguali e una sopra l'altra nello stesso ordine. */
         fun both(id: String, paint: JSONObject, layout: JSONObject, filter: JSONArray) {
             put(id, "line", SOURCE, paint, layout, filter, sourceLayer = "transportation")
-            put(id + NEAR, "line", ROAD_SOURCE, paint, layout, filter, HOUSES_MIN_ZOOM)
+            put(id + NEAR, "line", ROAD_SOURCE, paint, layout, filter, ROADS_MIN_ZOOM)
         }
         // Prima tutti i bordi, poi le strade sopra: così gli incroci restano aperti. Negli stili che brillano dentro il bordo ci sono dei gradini
         // di tinta piena, dal buio al colore della strada: una sfumatura trasparente lascerebbe macchie nelle curve strette.
@@ -281,14 +288,14 @@ object MapStyle {
         // Le stradine sopra i bordi delle strade più grandi e sotto le strade: dove sboccano il bordo si apre, come tra tutte le altre.
         /** Tra due stradine: sotto di loro, che la coprono dove si sovrappongono. Dove invece una si stringe, sopra. */
         fun narrow(id: String, over: Boolean) = put(id, "fill", JOINT_SOURCE, obj("fill-color" to ex("case", ex("has", "spenta"), hex(quiet), hex(s.service))),
-            filter = ex("all", narrowed, if (over) ex("has", "sopra") else ex("!", ex("has", "sopra"))), minzoom = HOUSES_MIN_ZOOM)
+            filter = ex("all", narrowed, if (over) ex("has", "sopra") else ex("!", ex("has", "sopra"))), minzoom = LANES_MIN_ZOOM)
         narrow("spazi-servizio", false)
         val servicePaint = obj("line-color" to hex(s.service), "line-width" to width(RoadWidths.SERVICE))
         // Quelle spente sotto le altre: dove una comincia, la strada vera resta intera.
         fun laneFill(thin: JSONArray) = obj("line-color" to ex("case", thin, hex(quiet), hex(s.service)), "line-width" to lanes(thin, false))
         fun order(thin: JSONArray) = obj("line-cap" to "round", "line-join" to "round", "line-sort-key" to ex("case", thin, 0, 1))
         put("servizio", "line", SOURCE, laneFill(QUIET), order(QUIET), openService, 14.0, "transportation")
-        put("stradine", "line", LANE_SOURCE, laneFill(quietLane), order(quietLane), minzoom = HOUSES_MIN_ZOOM)
+        put("stradine", "line", LANE_SOURCE, laneFill(quietLane), order(quietLane), minzoom = LANES_MIN_ZOOM)
         narrow("raccordi-servizio", true)
         put("passaggi", "line", PASSAGE_SOURCE, servicePaint, ROUND, minzoom = 14.0)
         /**
@@ -329,7 +336,7 @@ object MapStyle {
         // Da vicino solo i pezzi che attraversano un'altra strada (vedi RoadShapes.bridges), prima le rampe.
         if (bridges) for (last in booleanArrayOf(false, true)) for (g in groups)
             put(g.id + (if (last) "" else "-rampa") + "-ponte" + NEAR, "line", ROAD_SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), obj("line-cap" to "butt", "line-join" to "round"),
-                ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"), if (last) ex("!", ramp) else ramp), HOUSES_MIN_ZOOM)
+                ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"), if (last) ex("!", ramp) else ramp), ROADS_MIN_ZOOM)
         // La strada che si percorre ha il colore suo ma la larghezza di una principale, e sta sopra le altre.
         border(RoadShapes.RIDDEN)
         // Dove il viaggio comincia e finisce la sua strada torna alla larghezza di prima: sopra le altre, come lei.

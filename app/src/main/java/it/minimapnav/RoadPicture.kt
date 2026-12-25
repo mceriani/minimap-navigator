@@ -41,7 +41,9 @@ class RoadPicture private constructor(private val from: View,
         private val wider = 2.0.pow((zoom - toZoom).coerceIn(0.0, MAX_WIDER))
         /** Un margine per la strada che si fa prima del prossimo calcolo. */
         val reachM = (halfM + radiusM * MARGIN) * wider + 20
-        /** true se da qui, o da dove si sta andando, si vedono palazzi e stradine. */
+        /** true se da qui, o da dove si sta andando, le strade le disegna l'app. */
+        val roads = maxOf(zoom, toZoom) >= MapStyle.ROADS_MIN_ZOOM - NEAR_MARGIN
+        /** Lo stesso per i palazzi. */
         val near = maxOf(zoom, toZoom) >= MapStyle.HOUSES_MIN_ZOOM - NEAR_MARGIN
         val gapsM = min(GAPS_MAX_M, reachM)
 
@@ -49,7 +51,8 @@ class RoadPicture private constructor(private val from: View,
         /** true se [p] si vede, o si potrebbe vedere prima del prossimo calcolo. */
         fun sees(p: LL) = away(p) < reachM * 1.1
         /** true se tutto quello che si vede da qui sta in quello che si è preparato per [before], comprese le strade un po' più in là. */
-        fun inside(before: View) = round == before.round && away(before.middle) + halfM <= before.reachM * RoadShapes.FAR_REACH && (zoom < MapStyle.HOUSES_MIN_ZOOM || before.near)
+        fun inside(before: View) = round == before.round && away(before.middle) + halfM <= before.reachM * RoadShapes.FAR_REACH && (zoom < MapStyle.ROADS_MIN_ZOOM || before.roads) &&
+            (zoom < MapStyle.HOUSES_MIN_ZOOM || before.near)
         /** I riquadri che si vedono. */
         fun tiles() = Geo.tilesAround(middle, halfM)
     }
@@ -92,7 +95,8 @@ class RoadPicture private constructor(private val from: View,
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
             val start = line?.let { behind(it, done, view, before) } ?: 0.0
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
-            val lines = RoadLines.of(lanes.roads, view.middle, view.reachM * RoadShapes.FAR_REACH, view.drawnAt, line?.sharp(start, stop).orEmpty())
+            val lines = if (!view.roads) RoadLines.still(lanes.roads)
+                else RoadLines.of(lanes.roads, view.middle, view.reachM * RoadShapes.FAR_REACH, view.drawnAt, line?.sharp(start, stop).orEmpty())
             val roads = lines.roads
             val shown = line?.let(lines::onto)
             val ridden = shown?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
@@ -105,7 +109,7 @@ class RoadPicture private constructor(private val from: View,
                 val icons = seen(l)
                 return Places(step, icons.zip(RoadShapes(view.car.lat).offTheRoad(icons, roads, ridden, lights, Parkings.range(step), view.car.lat, was?.at.orEmpty())).toMap())
             }
-            val near = if (!view.near) emptyList() else roads.filter { r ->
+            val near = if (!view.roads) emptyList() else roads.filter { r ->
                 r.size == RoadWidths.SERVICE && !r.tunnel && (minor || !r.private) && r.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M }
             }
             val (nearLanes, narrowed) = RoadShapes(view.car.lat).lanes(near, roads, view.drawnAt)

@@ -11,7 +11,9 @@ import kotlin.math.pow
  */
 class RoadPicture private constructor(private val from: View,
                                       /** La linea del viaggio, e da che metro è segnata come strada percorsa. */
-                                      private val line: TripLine?, private val start: Double,
+                                      private val line: TripLine?,
+                                      /** La stessa linea come si disegna, spostata insieme alla sua strada (vedi [RoadLines]). */
+                                      val shown: TripLine?, private val start: Double,
                                       val shapes: RoadShapes.Shapes, val ridden: List<RoadShapes.Ridden>,
                                       private val lanes: Lanes,
                                       /** Le stradine da disegnare qui attorno, che lo stile da solo non sa dividere (vedi [Lanes]). */
@@ -87,13 +89,15 @@ class RoadPicture private constructor(private val from: View,
         fun of(view: View, tiles: Collection<RoadTile>, line: TripLine?, done: Double, endM: Double, minor: Boolean,
                parkings: List<Parking>, fuels: List<LL>, lights: List<Pair<LL, Boolean>>, buildings: Boolean = false, before: RoadPicture? = null): RoadPicture {
             val lanes = Lanes.of(tiles.toSet(), before?.lanes) { p -> before?.from?.sees(p) == true }
-            val roads = lanes.roads
             // La strada percorsa ha la stessa larghezza anche dietro l'auto, finché si vede.
             val start = line?.let { behind(it, done, view, before) } ?: 0.0
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
-            val ridden = line?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
+            val lines = RoadLines.of(lanes.roads, view.middle, view.reachM * RoadShapes.FAR_REACH, view.drawnAt, line?.sharp(start, stop).orEmpty())
+            val roads = lines.roads
+            val shown = line?.let(lines::onto)
+            val ridden = shown?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
             val shapes = RoadShapes(view.car.lat).build(roads, tiles.flatMap { it.greens }, view.middle, view.drawnAt, view.reachM, view.gapsM,
-                line?.between(start, stop).orEmpty(), ridden, line?.sharp(start, stop).orEmpty(), before?.shapes?.slits) { minor || !it.private }
+                shown?.between(start, stop).orEmpty(), ridden, shown?.sharp(start, stop).orEmpty(), before?.shapes?.slits, lines.between, lines.islands) { minor || !it.private }
             fun seen(l: List<LL>) = l.filter { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 }
             // Il posto di un'icona vale per tutto il mezzo livello di zoom: calcolato su quello esatto, si sposterebbe di continuo.
             fun aside(l: List<LL>, was: Places?): Places {
@@ -105,8 +109,8 @@ class RoadPicture private constructor(private val from: View,
                 r.size == RoadWidths.SERVICE && !r.tunnel && (minor || !r.private) && r.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M }
             }
             val (nearLanes, narrowed) = RoadShapes(view.car.lat).lanes(near, roads, view.drawnAt)
-            return RoadPicture(view, line, start, shapes, ridden, lanes, nearLanes, narrowed,
-                if (buildings && view.near) Houses.of(view, tiles.toSet(), roads, line, minor, before?.houses) else Houses.NONE,
+            return RoadPicture(view, line, shown, start, shapes, ridden, lanes, nearLanes, narrowed,
+                if (buildings && view.near) Houses.of(view, tiles.toSet(), roads, shown, minor, before?.houses) else Houses.NONE,
                 aside(fuels, before?.fuelPlaces), aside(parkings.map { it.at }, before?.parkingPlaces))
         }
 

@@ -16,6 +16,8 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
                 /** Una via dove non può entrare chiunque: privata, o chiusa alle auto. */
                 val closed: Boolean = false) {
     fun along(points: List<LL>, quiet: Boolean = this.quiet, size: Int = this.size) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
+    /** La stessa strada, a senso unico. */
+    fun oneWay() = DrawnRoad(points, size, true, ramp, tunnel, private, bridge, quiet, layer, closed)
     /** La stessa strada, fuori dalla galleria. */
     fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed)
     /** Uguale per due pezzi che possono essere la stessa strada. */

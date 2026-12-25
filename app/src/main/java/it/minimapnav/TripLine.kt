@@ -12,7 +12,9 @@ import kotlin.math.min
  * La linea del viaggio come si disegna: la strada dei dati con gli angoli arrotondati, e per ogni tratto la grandezza della strada sotto,
  * che ne decide il colore. I metri sono quelli del percorso di partenza, così indicazioni e disegno vanno insieme.
  */
-class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null) {
+class TripLine private constructor(path: List<LL>, roads: List<DrawnRoad>, before: TripLine?, move: ((LL, LL) -> LL?)?) {
+    constructor(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null) : this(path, roads, before, null)
+
     /** Un tratto della linea. [size] è la grandezza della strada (vedi [RoadWidths]); per il bagliore ha i decimali. */
     class Part(val points: List<LL>, val size: Double)
     private class Span(val from: Double, val to: Double, val size: Double)
@@ -20,7 +22,8 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
     val length = DemoRoute.length(path)
     private val n = max(1, ceil(length).toInt())
     private val step = length / n
-    private val sharp: List<LL> = DemoRoute.steps(path, step).map { it.first }.take(n).plus(path.takeLast(1))
+    private val plain: List<LL> = DemoRoute.steps(path, step).map { it.first }.take(n).plus(path.takeLast(1))
+    private val sharp: List<LL> = if (move == null) plain else shifted(plain, move)
     private val line: List<LL> = soften(sharp)
     private val keep = corners(line)
 
@@ -36,6 +39,26 @@ class TripLine(path: List<LL>, roads: List<DrawnRoad>, before: TripLine? = null)
     }
     private val spans = spans()
     private val glow = glow()
+
+    private val from = path
+
+    /** La stessa linea, con gli stessi metri, spostata punto per punto: [by] dice di quanto, dal punto e da quello dopo, o niente se lì non c'è una strada. */
+    fun moved(by: (LL, LL) -> LL?): TripLine = TripLine(from, emptyList(), this, by)
+
+    /** Dove la strada non si trova si passa piano da uno spostamento all'altro. */
+    private fun shifted(l: List<LL>, by: (LL, LL) -> LL?): List<LL> {
+        val d = l.indices.map { i -> if (l.size < 2) null else by(l[i], if (i < l.size - 1) l[i + 1] else LL(2 * l[i].lat - l[i - 1].lat, 2 * l[i].lon - l[i - 1].lon)) }
+        val known = d.indices.filter { d[it] != null }
+        if (known.isEmpty()) return l
+        var k = 0
+        return l.indices.map { i ->
+            while (k < known.size - 1 && known[k + 1] <= i) k++
+            val a = known[k]
+            val b = known[min(k + 1, known.size - 1)]
+            val t = if (i <= a || a == b) 0.0 else ((i - a).toDouble() / (b - a)).coerceIn(0.0, 1.0)
+            LL(l[i].lat + d[a]!!.lat + (d[b]!!.lat - d[a]!!.lat) * t, l[i].lon + d[a]!!.lon + (d[b]!!.lon - d[a]!!.lon) * t)
+        }
+    }
 
     /** Dove si è a [m] metri dall'inizio. */
     fun at(m: Double): LL {

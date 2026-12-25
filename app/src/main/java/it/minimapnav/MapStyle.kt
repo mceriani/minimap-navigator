@@ -189,7 +189,8 @@ object MapStyle {
             put("verde", "fill", SOURCE, obj("fill-color" to hex(s.park)), filter = grass, sourceLayer = "landcover")
             put("parchi", "fill", SOURCE, obj("fill-color" to hex(s.park)), sourceLayer = "park")
         }
-        put("acqua", "fill", SOURCE, obj("fill-color" to hex(s.water)), sourceLayer = "water")
+        // Le vasche che si riempiono solo quando piove sono quasi sempre un prato: disegnate come laghi ingannerebbero.
+        put("acqua", "fill", SOURCE, obj("fill-color" to hex(s.water)), filter = ex("!=", get("intermittent"), 1), sourceLayer = "water")
         put("fiumi", "line", SOURCE, obj("line-color" to hex(s.water), "line-width" to byZoom(12 to 1.5, 16 to 6, 18 to 14)), ROUND, sourceLayer = "waterway")
         if (buildings) {
             // Sopra prati e acqua, che se no li taglierebbero, e sotto tutte le strade.
@@ -434,6 +435,8 @@ object MapStyle {
             when (id) {
                 ROUTE_SOURCE, RIDDEN_SOURCE -> o.put("tolerance", 0.05)
                 JOINT_SOURCE, ISLAND_SOURCE -> o.put("tolerance", 0.03)
+                // Senza, la mappa toglie da sola quasi tutti i punti delle curve, che tornano pezzi dritti.
+                ROAD_SOURCE, RAIL_SOURCE, BORDER_SOURCE -> o.put("tolerance", 0.05)
             }
             sources.put(id, o)
         }

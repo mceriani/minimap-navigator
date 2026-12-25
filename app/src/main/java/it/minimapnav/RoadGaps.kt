@@ -62,6 +62,18 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         strip(ax, ay, bx, by, half - slack, flatA, flatB) { k, d -> near(k, d, type, less.toFloat()) }
     }
 
+    private val kept = BitSet()
+
+    /** Lungo questa riga resta terreno, anche se è stretto: finché non c'è una strada sopra. */
+    fun keep(ax: Double, ay: Double, bx: Double, by: Double) {
+        val steps = max(1, ceil(hypot(bx - ax, by - ay) / cell * 2).toInt())
+        for (i in 0..steps) {
+            val x = floor((ax + (bx - ax) * i / steps) / cell).toInt() - x0
+            val y = floor((ay + (by - ay) * i / steps) / cell).toInt() - y0
+            if (x in 0 until n && y in 0 until n) kept.set(y * n + x)
+        }
+    }
+
     /** Dove segnare che spazi si riempiono in questa griglia. */
     fun memory() = Memory(middleX, middleY, reachM)
 
@@ -148,6 +160,8 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         val deep = (-cell * 2 - under).toFloat()
         each { k -> seed[k] = if (away[k] >= core) k else NONE }
         forgetNarrow(needed, before, now)
+        var saved = kept.nextSetBit(0)
+        while (saved >= 0) { if (away[saved] > 0) seed[saved] = saved; saved = kept.nextSetBit(saved + 1) }
         // Quanto dista la cella dal suo seme migliore, tenuto da parte: si confronta otto volte per cella.
         val far = grid.over
         each { k -> far[k] = if (seed[k] == k) 0f else Float.MAX_VALUE }

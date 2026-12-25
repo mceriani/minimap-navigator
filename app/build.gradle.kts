@@ -34,7 +34,7 @@ android {
     }
 
     // Serve per togliere dalla libreria di Valhalla i dati per chi la sviluppa: senza, l'app peserebbe 130 MB in più.
-    System.getenv("ANDROID_NDK_LATEST_HOME")?.let { ndkPath = it }
+    System.getenv("ANDROID_NDK_LATEST_HOME")?.let { ndkVersion = file(it).name }
 
     // La chiave vera non sta in questo repository: chi firma l'app da installare ne passa il file con FIRMA_FILE e la password con
     // FIRMA_PASSWORD. Senza, cioè sull'emulatore e sul computer, si usa la chiave di prova che Android crea da solo.

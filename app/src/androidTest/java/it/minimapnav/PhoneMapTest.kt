@@ -85,7 +85,7 @@ class PhoneMapTest {
             val same = r?.getString("geometry") == t.getString("linea")
             say("${t.getString("nome")}: telefono $m m $s s, computer ${t.getDouble("metri")} m ${t.getDouble("secondi")} s, stessa linea: $same")
             if (r == null || !same || Math.abs(m!! - t.getDouble("metri")) > 1 || Math.abs(s!! - t.getDouble("secondi")) > 1) bad++
-            else Route.parse(answer, 1).let { assertTrue(it.plan.isNotEmpty()) }
+            else assertTrue(Route.parse(answer, 1)!!.plan.isNotEmpty())
         }
         native.close()
         assertEquals("percorsi diversi", 0, bad)

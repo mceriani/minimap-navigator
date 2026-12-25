@@ -103,6 +103,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val RING_MAX_M = 700.0
         /** Il raggio che deve restare visibile di un'isola, in punti dello schermo. */
         private const val ISLAND_DP = 3.5
+        /** Lo stesso per le isole tra le stradine, che non si allargano. */
+        private const val SEEN_DP = 0.5
         /** Il giro più lungo attorno a un'isola: quelle più grandi si vedono da sole. */
         private const val ISLAND_ROUND_M = 240.0
         /** Quanto deve essere grande davvero un'isola, come raggio: sotto è solo il modo in cui i dati uniscono due linee. */
@@ -165,7 +167,10 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val rings = roads.map { it.half || ring(it, kx) }
             val shaped = roads.mapIndexed { i, r -> if (rings[i] == r.half) r else r.oneWay() }
             val alleys = far.filter { !it.tunnel && near(it) }
-            val curves = welded(curved(shaped, kx), shaped, alleys.map { r -> r.points.map { P(it.lon * kx, it.lat * KY) } }, alleys)
+            val straight = alleys.map { r -> r.points.map { P(it.lon * kx, it.lat * KY) } }
+            val curves = welded(curved(shaped, kx), shaped, straight, alleys)
+            // Anche tra loro: se una comincia a metà dell'altra, senza un punto in comune lo spazio che chiudono non si riconosce.
+            val joined = welded(straight, alleys, emptyList(), emptyList())
 
             // Le stradine si attaccano alle altre: se la strada si scosta, il loro capo la segue.
             val nodes = HashMap<Long, ArrayList<Node>>()
@@ -196,7 +201,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             }
             for ((i, l) in curves.withIndex()) if (closed(l)) l.toMutableList().let { rail -> for (p in l) rounds[node(p.x, p.y, level(shaped[i]))] = rail }
             val paths = shaped.mapIndexed { i, r -> path(r, curves[i]) }
-            val lanes = alleys.associateWith { r -> path(r, r.points.map { P(it.lon * kx, it.lat * KY) }) }
+            val lanes = alleys.withIndex().associate { (i, r) -> r to path(r, joined[i]) }
             round(paths, rounds)
             val under = HashMap<Long, ArrayList<P>>()
             for (p in DemoRoute.steps(trip, STEP_M)) P(p.first.lon * kx, p.first.lat * KY).let { under.getOrPut(key(floor(it.x / CELL_M).toInt(), floor(it.y / CELL_M).toInt())) { ArrayList() }.add(it) }
@@ -210,7 +215,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 // Una strada che il viaggio attraversa soltanto non è la sua.
                 for (i in p.nodes.indices) if (p.ridden[i] && listOf(i - 1, i + 1).none { p.ridden.getOrElse(it) { false } }) p.ridden[i] = false
             }
-            val (between, islands) = divide(paths, RoadWidths.ridden.at(zoom) * mpd / 2, nodes.values.flatten() + paths.flatMap { it.nodes } + lanes.values.flatMap { it.nodes }, GAP_DP * mpd, ISLAND_DP * mpd)
+            val (between, islands) = divide(paths, RoadWidths.ridden.at(zoom) * mpd / 2, nodes.values.flatten() + paths.flatMap { it.nodes } + lanes.values.flatMap { it.nodes }, GAP_DP * mpd, ISLAND_DP * mpd, lanes.values, SEEN_DP * mpd)
 
             val moved = HashMap<Long, ArrayList<Step>>()
             fun points(p: Path, from: List<LL>): List<LL> = if (p.nodes.all { abs(it.x + it.dx - it.dataX) + abs(it.y + it.dy - it.dataY) < 0.02 } && from.size == p.nodes.size) from else
@@ -354,7 +359,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private fun cosine(a: P, p: P, b: P) = ((p.x - a.x) * (b.x - p.x) + (p.y - a.y) * (b.y - p.y)) / (dist(a, p) * dist(p, b)).coerceAtLeast(1e-9)
 
         /** Scosta le carreggiate che corrono affiancate, finché tra una e l'altra non c'è [gap]. Restituisce le mezzerie tra quelle divise. */
-        private fun divide(paths: List<Path>, trip: Double, all: Collection<Node>, gap: Double, island: Double): Pair<List<List<P>>, List<List<P>>> {
+        private fun divide(paths: List<Path>, trip: Double, all: Collection<Node>, gap: Double, island: Double, alleys: Collection<Path>, seen: Double): Pair<List<List<P>>, List<List<P>>> {
             class Seg(val path: Path, val order: Int, val i: Int, val a: Node, val b: Node) { val half = path.half(i, trip) }
             class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int)
             val cells = HashMap<Long, ArrayList<Seg>>()
@@ -606,7 +611,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 }
                 out
             }.filter { it.size > 1 }
-            return Pair(lines, islands.filter { !crossing(it.center) }.flatMap { it.rows(it.room * ISLAND_SEEN) })
+            // Le isole tra le stradine: nessuno si sposta per loro, ma se lo spazio c'è resta terreno anche lì.
+            val small = islands(paths + alleys, trip, seen, alleys.toSet())
+            return Pair(lines, (islands.filter { !crossing(it.center) } + small).flatMap { it.rows(it.room * ISLAND_SEEN) })
         }
 
         /**
@@ -717,8 +724,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         }
 
         /** Le isole piccole: si va attorno a ogni spazio chiuso dalle strade girando sempre dalla stessa parte. */
-        private fun islands(paths: List<Path>, trip: Double, least: Double): List<Island> {
-            class Way(val from: Node, val end: Node, val to: Node, val half: Double, val real: Double, val angle: Double, val fixed: Boolean)
+        private fun islands(paths: List<Path>, trip: Double, least: Double, alleys: Set<Path> = emptySet()): List<Island> {
+            class Way(val from: Node, val end: Node, val to: Node, val half: Double, val real: Double, val angle: Double, val fixed: Boolean, val alley: Boolean)
             val ways = HashMap<Node, ArrayList<Way>>()
             for (p in paths) {
                 val real = if (p.road.half || p.road.ramp) 2.5 + p.road.size * 1.25 else 3.5 + p.road.size * 2.0
@@ -728,8 +735,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     val a = p.nodes[i]; val b = p.nodes[i + 1]
                     if (a === b) continue
                     val h = p.half(i, trip)
-                    ways.getOrPut(a.site) { ArrayList(2) }.add(Way(a, b, b.site, h, real, atan2(b.y - a.y, b.x - a.x), fixed))
-                    ways.getOrPut(b.site) { ArrayList(2) }.add(Way(b, a, a.site, h, real, atan2(a.y - b.y, a.x - b.x), fixed))
+                    ways.getOrPut(a.site) { ArrayList(2) }.add(Way(a, b, b.site, h, real, atan2(b.y - a.y, b.x - a.x), fixed, p in alleys))
+                    ways.getOrPut(b.site) { ArrayList(2) }.add(Way(b, a, a.site, h, real, atan2(a.y - b.y, a.x - b.x), fixed, p in alleys))
                 }
             }
             for (l in ways.values) if (l.size > 2) l.sortBy { it.angle }
@@ -751,6 +758,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 }
                 if (long > ISLAND_ROUND_M) continue
                 done.addAll(sides)
+                if (alleys.isNotEmpty() && sides.none { it.alley }) continue
                 var area = 0.0
                 for (i in nodes.indices) { val a = nodes[i]; val b = nodes[(i + 1) % nodes.size]; area += (a.x - start.x) * (b.y - start.y) - (b.x - start.x) * (a.y - start.y) }
                 if (area < 20) continue
@@ -784,10 +792,18 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 }
                 val real = best(false) { it.real }.second
                 if (real < ISLAND_REAL_M) continue
+                val around = ArrayList<Pair<Node, Double>>(); val fixed = ArrayList<Boolean>()
+                if (alleys.isNotEmpty()) {
+                    // Qui si guarda solo se se ne vede un pezzo, con le strade larghe come sono disegnate.
+                    val (at, free) = best(false) { it.half }
+                    if (free < least) continue
+                    for ((i, s) in sides.withIndex()) { around.add(s.from to 0.0); if (s.end !== sides[(i + 1) % sides.size].from) around.add(s.end to 0.0) }
+                    out.add(Island(at, free, around, BooleanArray(around.size)))
+                    continue
+                }
                 room = max(least, real * ISLAND_PART)
                 if (best(false) { it.half }.second >= room) continue
                 val c = best(true) { it.half }.first
-                val around = ArrayList<Pair<Node, Double>>(); val fixed = ArrayList<Boolean>()
                 for ((i, s) in sides.withIndex()) {
                     around.add(s.from to s.half + room); fixed.add(s.fixed)
                     if (s.end !== sides[(i + 1) % sides.size].from) { around.add(s.end to s.half + room); fixed.add(s.fixed) }

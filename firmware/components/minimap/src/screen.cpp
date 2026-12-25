@@ -109,7 +109,8 @@ void Screen::situation(uint32_t now) {
         view_.at = moment_.at;
     }
 
-    if (!code_.empty()) view_.notice = View::Code;
+    if (!fault_.empty()) view_.notice = View::Fault;
+    else if (!code_.empty()) view_.notice = View::Code;
     else if (session_.updateSize() != 0) view_.notice = View::Updating;
     else if (session_.wrongVersion()) view_.notice = View::WrongVersion;
     else if (view_.dim) view_.notice = View::Lost;
@@ -524,7 +525,8 @@ void Screen::notice(uint32_t now) {
         case View::Lost: text = "Collegamento perso"; break;
         case View::Coming: text = "Mappa in arrivo"; break;
         case View::NoAnswer: text = "Nessuna risposta dal telefono"; break;
-        case View::Updating: text = "Aggiornamento " + std::to_string(session_.updateDone() / std::max(1u, session_.updateSize() / 100)) + "%"; break;
+        case View::Fault: text = fault_; break;
+        case View::Updating: text = "Aggiornamento " + std::to_string(session_.updateDone() / std::max<uint32_t>(1, session_.updateSize() / 100)) + "%"; break;
     }
     const bool forget = view_.notice == View::Waiting && paired && !session_.connected();
     const std::string key = std::to_string(view_.notice) + text + (forget ? "+" : "");
@@ -534,7 +536,7 @@ void Screen::notice(uint32_t now) {
         if (view_.notice == View::Code) {
             addLabel(d, "Codice da scrivere sul telefono", Face::Medium, 30, {kMiddle, 300}, 1, 600, kSoft, 0, kInk);
             addLabel(d, text, Face::Bold, 110, {kMiddle, 420}, 1, 640, kWhite, 0, kInk);
-        } else if (view_.notice == View::Waiting || view_.notice == View::Updating || view_.notice == View::WrongVersion) {
+        } else if (view_.notice == View::Waiting || view_.notice == View::Updating || view_.notice == View::WrongVersion || view_.notice == View::Fault) {
             addLabel(d, "Minimap", Face::Bold, 64, {kMiddle, 330}, 1, 600, kWhite, 0, kInk);
             addLabel(d, text, Face::Medium, 32, {kMiddle, 400}, 1, 600, kSoft, 0, kInk);
             if (view_.notice == View::Updating) addLabel(d, "Non spegnere", Face::Medium, 28, {kMiddle, 450}, 1, 600, kSoft, 0, kInk);

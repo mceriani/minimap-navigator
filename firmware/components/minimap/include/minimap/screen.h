@@ -32,6 +32,8 @@ public:
     void finger(bool down, float x, float y, uint32_t now);
     /** Il codice da scrivere sul telefono per collegarsi, o vuoto. */
     void pairing(const std::string& code) { code_ = code; }
+    /** Un guasto del display che non passa da solo, o vuoto. */
+    void fault(const std::string& what) { fault_ = what; }
     /** Chiamata quando si tiene premuto "Collega un altro telefono". */
     std::function<void()> onForgetPhone;
     /** C'è già un telefono abbinato: si può cambiare. */
@@ -52,7 +54,7 @@ public:
     /** Che cosa si sta mostrando, per le prove. */
     struct View {
         /** Che cosa dice lo schermo sulla sua situazione. */
-        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating } notice = Waiting;
+        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating, Fault } notice = Waiting;
         bool map = false, dim = false, guidance = false, route = false, greyCar = false;
         uint16_t scene = 0;
         /** I gruppi che si vedono. */
@@ -116,7 +118,7 @@ private:
     uint32_t invalidSince_ = 0;
     bool hasMoment_ = false;
     Moment moment_{};
-    std::string code_;
+    std::string code_, fault_;
 
     // --- Mappa: la scena che si vede, e quella che si prepara
     std::shared_ptr<const MapScene> scene_;

@@ -151,7 +151,7 @@ inline void Raster::sweep(Run run) {
 
 void Raster::fill(Rgb color, int alpha, uint32_t* pixels) {
     const int full = alpha + (alpha >> 7);
-    sweep([=](int row, int from, int to, int cover) {
+    sweep([=, this](int row, int from, int to, int cover) {
         uint32_t* p = pixels + static_cast<size_t>(row) * width_ + from;
         const uint32_t part = static_cast<uint32_t>(cover * full) >> 8;
         if (to - from == 1) {
@@ -173,7 +173,7 @@ void Raster::cover(Rgb color, int alpha, uint32_t* pixels) const {
 }
 
 void Raster::mask(uint8_t* out) {
-    sweep([=](int row, int from, int to, int cover) {
+    sweep([=, this](int row, int from, int to, int cover) {
         const int end = std::min(to, width_);
         if (from < end) std::memset(out + static_cast<size_t>(row) * width_ + from, std::min(cover, 255), static_cast<size_t>(end - from));
     });

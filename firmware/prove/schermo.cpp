@@ -80,7 +80,7 @@ struct Device {
     }
 };
 
-const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento"};
+const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento", "guasto"};
 
 }  // namespace
 

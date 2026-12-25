@@ -78,6 +78,8 @@ public:
     /** Il collegamento c'è ed è cifrato. [most]: il pacchetto più lungo che si può mandare. */
     void connect(size_t most, uint32_t now);
     void disconnect();
+    /** La versione del firmware del chip della radio, che si sa solo quando risponde. */
+    void radioVersion(const std::string& v) { config_.hello.c6 = v; }
     void packetSize(size_t most) { most_ = most; }
     void packet(const uint8_t* p, size_t n, uint32_t now);
     /** Da chiamare spesso, almeno ogni 20 ms. */

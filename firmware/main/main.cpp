@@ -1,0 +1,297 @@
+/**
+ * Il firmware del display: mette insieme la scheda, il Bluetooth e lo schermo di components/minimap.
+ *   nucleo 1  "schermo"  legge il Bluetooth e il dito, prepara il fotogramma e ne disegna le strisce
+ *   nucleo 0  "strisce"  disegna l'altra metà delle strisce
+ *   nucleo 0  "mappa"    prepara il foglio della mappa nel tempo che avanza
+ */
+#include <algorithm>
+#include <atomic>
+#include <deque>
+#include <memory>
+#include <mutex>
+
+#include "board.h"
+#include "esp_app_desc.h"
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "minimap/screen.h"
+#include "nvs_flash.h"
+#include "radio.h"
+#include "updater.h"
+
+using namespace minimap;
+
+namespace {
+const char* const TAG = "minimap";
+constexpr int kRows = 24;
+/** 30 fotogrammi al secondo quando qualcosa si muove, 10 quando è tutto fermo. */
+constexpr uint32_t kFrameMs = 33, kStillMs = 100;
+/** Quanti byte arrivati dal telefono possono aspettare un fotogramma. Il telefono ne manda al massimo una finestra, 8 KB, senza risposta. */
+constexpr size_t kMostWaiting = 64 * 1024;
+constexpr uint32_t kRestartAfterMs = 500;
+constexpr int kStack = 12 * 1024;
+
+uint32_t millis() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+/** Quello che succede nel Bluetooth, in ordine, da leggere tra un fotogramma e l'altro. */
+class Mailbox {
+public:
+    struct Event {
+        enum Kind : uint8_t { Connected, Disconnected, Longest, Packet } kind;
+        size_t most = 0;
+        Bytes packet;
+    };
+    void put(Event&& e) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        // Meglio perdere un pacchetto che la memoria: il display si accorge del buco e lo richiede.
+        if (e.kind == Event::Packet && waiting_ + e.packet.size() > kMostWaiting) {
+            dropped++;
+            return;
+        }
+        waiting_ += e.packet.size();
+        events_.push_back(std::move(e));
+    }
+    bool take(Event& e) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (events_.empty()) return false;
+        e = std::move(events_.front());
+        events_.pop_front();
+        waiting_ -= e.packet.size();
+        return true;
+    }
+    void code(const std::string& c) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        code_ = c;
+    }
+    std::string code() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return code_;
+    }
+    std::atomic<uint16_t> dropped{0};
+
+private:
+    std::mutex mutex_;
+    std::deque<Event> events_;
+    size_t waiting_ = 0;
+    std::string code_;
+};
+
+/** Disegna un fotogramma con tutti e due i nuclei: ognuno prende la prossima striscia libera. */
+class Painter {
+public:
+    explicit Painter(const Screen& screen) : screen_(screen) {
+        for (Worker& w : workers_) {
+            w.raster = std::make_unique<Raster>(board::kSide, kRows);
+            w.pixels = static_cast<uint32_t*>(heap_caps_aligned_alloc(64, board::kSide * kRows * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+            if (w.pixels == nullptr) abort();
+        }
+        xTaskCreatePinnedToCore([](void* me) { static_cast<Painter*>(me)->help(); }, "strisce", kStack, this, 5, &helper_, 0);
+    }
+    void paint(uint8_t* image) {
+        image_ = image;
+        next_ = 0;
+        caller_ = xTaskGetCurrentTaskHandle();
+        xTaskNotifyGive(helper_);
+        strips(workers_[0]);
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    }
+
+private:
+    struct Worker {
+        std::unique_ptr<Raster> raster;
+        uint32_t* pixels;
+    };
+    void help() {
+        while (true) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            strips(workers_[1]);
+            xTaskNotifyGive(caller_);
+        }
+    }
+    void strips(Worker& w) {
+        for (int y = next_.fetch_add(kRows); y < board::kSide; y = next_.fetch_add(kRows)) {
+            const int rows = std::min(kRows, board::kSide - y);
+            w.raster->strip(y, rows);
+            screen_.draw(*w.raster, w.pixels);
+            pack(w.pixels, reinterpret_cast<uint32_t*>(image_ + y * board::kSide * board::kPixelBytes), rows * board::kSide);
+        }
+    }
+    /** Da 4 byte per pixel a 3: quattro pixel stanno in tre parole. */
+    static void pack(const uint32_t* from, uint32_t* to, int count) {
+        for (int i = 0; i < count; i += 4, from += 4, to += 3) {
+            const uint32_t a = from[0], b = from[1], c = from[2], d = from[3];
+            to[0] = (a & 0xffffff) | b << 24;
+            to[1] = (b >> 8 & 0xffff) | c << 16;
+            to[2] = (c >> 16 & 0xff) | d << 8;
+        }
+    }
+
+    const Screen& screen_;
+    Worker workers_[2];
+    uint8_t* image_ = nullptr;
+    std::atomic<int> next_{0};
+    TaskHandle_t helper_ = nullptr, caller_ = nullptr;
+};
+
+Mailbox mailbox;
+std::unique_ptr<FlashUpdater> updater;
+std::unique_ptr<Screen> screen;
+std::unique_ptr<Painter> painter;
+std::atomic<bool> radioWorks{true};
+std::atomic<uint8_t> framesPerSecond{0};
+std::atomic<uint32_t> slowestMap{0};
+
+void readMail(uint32_t now) {
+    Session& s = screen->session();
+    Mailbox::Event e;
+    while (mailbox.take(e)) {
+        switch (e.kind) {
+            case Mailbox::Event::Connected:
+                trial::phoneConnected();
+                s.radioVersion(radio::version());
+                s.connect(e.most, now);
+                break;
+            case Mailbox::Event::Disconnected:
+                s.disconnect();
+                trial::phoneGone();
+                break;
+            case Mailbox::Event::Longest:
+                s.packetSize(e.most);
+                break;
+            case Mailbox::Event::Packet:
+                s.packet(e.packet.data(), e.packet.size(), now);
+                break;
+        }
+    }
+    if (s.greeted()) trial::passed();
+}
+
+void screenTask(void*) {
+    ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
+    uint32_t drawnAt = millis() - kStillMs, countedAt = drawnAt, doneAt = 0, longest = 0;
+    int frames = 0;
+    while (true) {
+        esp_task_wdt_reset();
+        const uint32_t now = millis();
+        readMail(now);
+        screen->pairing(mailbox.code());
+        screen->paired = radio::paired();
+        screen->fault(radioWorks ? "" : "Il Bluetooth non risponde. Stacca e riattacca la corrente.");
+        float x = 0, y = 0;
+        const bool down = board::finger(x, y);
+        screen->finger(down, x, y, now);
+        screen->session().tick(now);
+        screen->plan(now);
+        board::light(screen->brightness());
+
+        if (screen->lively() || down || now - drawnAt >= kStillMs) {
+            drawnAt = now;
+            painter->paint(board::image());
+            board::show();
+            frames++;
+            longest = std::max(longest, millis() - now);
+        }
+        if (now - countedAt >= 10'000) {
+            framesPerSecond = static_cast<uint8_t>(frames * 1000 / (now - countedAt));
+            ESP_LOGI(TAG, "%d fotogrammi al secondo, il più lento %u ms, mappa più lenta %u ms, %d gradi, liberi %u + %u KB, persi %u", framesPerSecond.load(), static_cast<unsigned>(longest),
+                     static_cast<unsigned>(slowestMap.exchange(0)), board::celsius(), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), mailbox.dropped.load());
+            countedAt = now;
+            frames = 0;
+            longest = 0;
+        }
+        if (updater->done()) {
+            // Il telefono deve fare in tempo a ricevere la conferma.
+            if (doneAt == 0) doneAt = now;
+            else if (now - doneAt >= kRestartAfterMs) esp_restart();
+        }
+        // Si lascia sempre un quarto del tempo libero: serve a chi prepara la mappa, se no ne arriverebbe una nuova in ritardo.
+        const uint32_t took = millis() - now;
+        vTaskDelay(pdMS_TO_TICKS(std::max({took < kFrameMs ? kFrameMs - took : 0, took / 3, uint32_t{1}})));
+    }
+}
+
+void mapTask(void*) {
+    ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
+    while (true) {
+        esp_task_wdt_reset();
+        const uint32_t from = millis();
+        if (screen->build()) slowestMap = std::max(slowestMap.load(), millis() - from);
+        else vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+void openStorage() {
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        // Si perde l'abbinamento con il telefono, ma il display parte.
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        e = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(e);
+}
+
+/** Quante volte di fila la radio non ha risposto. Resta anche riavviando, non staccando la corrente. */
+RTC_NOINIT_ATTR uint32_t radioFailures, radioFailuresCheck;
+constexpr uint32_t kCheck = 0x5a17c6e1;
+
+void startRadio() {
+    if ((radioFailures ^ kCheck) != radioFailuresCheck) radioFailures = 0;
+    const bool works = radio::start({
+        .connected = [](size_t most) { mailbox.put({Mailbox::Event::Connected, most, {}}); },
+        .disconnected = [] { mailbox.put({Mailbox::Event::Disconnected, 0, {}}); },
+        .longest = [](size_t most) { mailbox.put({Mailbox::Event::Longest, most, {}}); },
+        .packet = [](Bytes&& b) { mailbox.put({Mailbox::Event::Packet, 0, std::move(b)}); },
+        .code = [](const std::string& c) { mailbox.code(c); },
+    });
+    radioFailures = works ? 0 : radioFailures + 1;
+    radioFailuresCheck = radioFailures ^ kCheck;
+    if (works) return;
+    // Riavviando si riavvia anche il C6. Un firmware in prova, se non basta, torna a quello di prima.
+    if (radioFailures <= trial::kTries) esp_restart();
+    radioWorks = false;
+}
+}  // namespace
+
+extern "C" void app_main() {
+    openStorage();
+    trial::start();
+    board::start();
+    ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
+
+    // Quello che il disegno tocca di continuo sta nella memoria veloce del chip, i fogli e i pezzi di mappa in quella grande.
+    heap_caps_malloc_extmem_enable(SIZE_MAX);
+    uint32_t* sheets[2];
+    for (uint32_t*& s : sheets) {
+        s = static_cast<uint32_t*>(heap_caps_aligned_alloc(128, Screen::kSheet * Screen::kSheet * sizeof(uint32_t), MALLOC_CAP_SPIRAM));
+        if (s == nullptr) abort();
+    }
+    updater = std::make_unique<FlashUpdater>(board::revision());
+    SessionConfig c;
+    c.hello = {esp_random(), 0b1100, board::kSide, board::kSide, 8192, 4 * 1024 * 1024, 32767, board::revision(), esp_app_get_description()->version, ""};
+    c.send = radio::send;
+    c.status = [] {
+        return Status{0,
+                      framesPerSecond,
+                      static_cast<int8_t>(board::celsius()),
+                      static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
+                      mailbox.dropped,
+                      static_cast<uint32_t>(esp_timer_get_time() / 1'000'000)};
+    };
+    c.updater = updater.get();
+    screen = std::make_unique<Screen>(std::move(c), sheets);
+    screen->onForgetPhone = radio::forget;
+    painter = std::make_unique<Painter>(*screen);
+    heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+
+    xTaskCreatePinnedToCore(screenTask, "schermo", kStack, nullptr, 5, nullptr, 1);
+    xTaskCreatePinnedToCore(mapTask, "mappa", kStack, nullptr, 2, nullptr, 0);
+    startRadio();
+}

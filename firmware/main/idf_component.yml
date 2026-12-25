@@ -1,0 +1,6 @@
+# Versioni fisse: quelle provate. dependencies.lock tiene anche quelle dei componenti che si portano dietro.
+dependencies:
+  idf: '>=5.5.5,<5.6'
+  espressif/esp_hosted: 3.1.0
+  espressif/esp_lcd_jd9365: ^2.0.0
+  espressif/esp_lcd_touch_gt911: ^1

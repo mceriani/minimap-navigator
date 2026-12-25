@@ -47,8 +47,12 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
     inner class Live internal constructor(val version: String, val data: String, val roads: File, val tiles: TileShelf, val zones: Set<Pair<Int, Int>>?, private val missing: Set<Pair<Int, Int>>) {
         val whole get() = zones == null
 
-        /** Il riquadro di zoom 14 dove sta [p] tocca il confine: di là la mappa è vuota. Null se quel posto qui non c'è. */
-        fun border(p: LL): Boolean? = Geo.tile(p).let { (x, y) -> tiles.border(PieceId.tile(14, x, y).key) }
+        /** true se vicino a [p] passa il confine: di là la mappa è vuota. Null se in quel posto qui non c'è niente. */
+        fun border(p: LL): Boolean? {
+            val near = Geo.tile(p).let { (x, y) -> (-1..1).flatMap { dx -> (-1..1).map { dy -> tiles.border(PieceId.tile(14, x + dx, y + dy).key) } } }
+            // I posti senza niente da disegnare, come il mare, non hanno riquadri: per questo si guarda anche lì attorno.
+            return if (near.all { it == null }) null else near.any { it == true }
+        }
 
         /** Si può partire da [p] o arrivarci: ci sono anche le strade piccole lì attorno. Le grandi ci sono sempre. */
         fun covers(p: LL): Boolean = border(p) != null &&
@@ -275,6 +279,17 @@ class MapData(val dir: File, private val free: () -> Long = { dir.usableSpace },
     /** Lascia solo l'aggiornamento a metà che porta a [version]. */
     fun dropUnfinished(version: String) =
         dir.listFiles { f -> f.name.endsWith(UNFINISHED) && f.name != "strade-$version$UNFINISHED" }.orEmpty().forEach { it.deleteRecursively() }
+
+    /** Quanto occupa tutto. */
+    fun size() = size(dir)
+
+    /** Butta via tutto. Aspetta che finisca chi la sta usando; un aggiornamento in corso si ferma da solo, perché non trova più i file. */
+    fun clear() {
+        close()
+        dir.deleteRecursively()
+        dir.mkdirs()
+        broken = false
+    }
 
     override fun close() = lock.write {
         live?.tiles?.close()

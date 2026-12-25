@@ -9,13 +9,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: mappa-prova
-  cancel-in-progress: true
-
 jobs:
   italia:
     if: contains(github.event.head_commit.message, '[mappa]')
+    # Dentro il lavoro, non fuori: altrimenti ogni push, anche senza "[mappa]", fermerebbe la prova che sta andando.
+    concurrency:
+      group: mappa-italia
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

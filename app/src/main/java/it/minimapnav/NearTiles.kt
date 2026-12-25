@@ -174,13 +174,16 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         private fun workers(n: Int) =
             ThreadPoolExecutor(n, n, 0, TimeUnit.SECONDS, LinkedBlockingQueue(), ThreadPoolExecutor.DiscardPolicy())
 
-        private fun download(url: String): Pair<Int, ByteArray> {
+        fun download(url: String): Pair<Int, ByteArray> = download(url, 15_000, 30_000)
+
+        /** Scarica [url], aspettando il collegamento al massimo [connectMs] e ogni pezzo al massimo [readMs]. */
+        fun download(url: String, connectMs: Int, readMs: Int): Pair<Int, ByteArray> {
             val c = URL(url).openConnection() as HttpURLConnection
             c.setRequestProperty("User-Agent", "MinimapNavigator (Android)")
             // Compresso pesa un terzo, e resta compresso anche su disco: lo apre chi lo legge.
             c.setRequestProperty("Accept-Encoding", "gzip")
-            c.connectTimeout = 15_000
-            c.readTimeout = 30_000
+            c.connectTimeout = connectMs
+            c.readTimeout = readMs
             try {
                 val code = c.responseCode
                 return code to if (code == 200) c.inputStream.use { it.readBytes() } else ByteArray(0)

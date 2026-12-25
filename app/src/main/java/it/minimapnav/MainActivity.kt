@@ -115,7 +115,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
-    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
+    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL, PhoneMap.tiles::fetch) }
     private val nearTiles by nearTilesMade
     private val routeSearch = Executors.newSingleThreadExecutor()
     /** Solo per [routeSearch]. */
@@ -180,6 +180,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Lo schermo resta acceso mentre l'app è aperta (in auto non deve spegnersi).
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         MapLibre.getInstance(this)
+        PhoneMap.install(this)
+        MapJob.schedule(this)
 
         mapView = MapView(this)
         hud = HudView(this)
@@ -289,6 +291,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         tolls = tolls,
         voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
         look = look(),
+        phoneMap = PhoneMap.state(),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -302,6 +305,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         override fun setTolls(on: Boolean) = this@MainActivity.setTolls(on)
         override fun openVoice() = voicePanel.open()
         override fun showLicenses() = this@MainActivity.showLicenses()
+        override fun downloadMap() = MapJob.start(this@MainActivity)
+        override fun stopDownload() = MapJob.stop(this@MainActivity)
+        override fun removeMap() {
+            AlertDialog.Builder(this@MainActivity).setMessage("Tolgo la mappa dal telefono? Senza rete non ci saranno più né strade né percorsi.")
+                .setPositiveButton("Togli") { _, _ -> PhoneMap.remove() }.setNegativeButton("Annulla", null).show()
+        }
         override fun setLook(look: MapLook) = this@MainActivity.setLook(look)
     }
 
@@ -964,7 +973,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     override fun onLocationChanged(loc: Location) {
-        lastReal = Journey.fix(loc)
+        lastReal = Journey.fix(loc).also { PhoneMap.near = it.at }
         // Durante la simulazione, e finché c'è scritto "Arrivato!", la mappa non segue il GPS vero.
         if (demo != null || journey.simulated || SystemClock.elapsedRealtime() < holdUntil) return
         dropOldPending()
@@ -1564,7 +1573,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             else -> return null
         }
         return what to when {
-            failed == Why.NO_ANSWER -> if (isOnline()) "Il servizio non risponde: riprovo da solo" else "Manca internet: riprovo da solo"
+            failed == Why.NO_ANSWER -> when {
+                isOnline() -> "Il servizio non risponde: riprovo da solo"
+                PhoneMap.engine.outside -> "La mappa sul telefono qui non basta: serve internet"
+                else -> "Manca internet: riprovo da solo"
+            }
             j.wanted == Ask.CLOSED && closing.isNotEmpty() -> "Evito $closing"
             else -> ""
         }

@@ -14,6 +14,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
+/** I riquadri in un file solo, scritto tutto insieme: quello che SQLite fa sul telefono, senza SQLite. */
+class FileShelf(private val f: File) : TileShelf {
+    private class Tile(val border: Boolean, val data: ByteArray)
+    private var tiles = HashMap<Long, Tile>()
+    override var version = ""
+        private set
+
+    init {
+        if (f.exists()) f.inputStream().let(::reader).use { s ->
+            version = s.readUTF()
+            repeat(s.readInt()) { tiles[s.readLong()] = Tile(s.readBoolean(), ByteArray(s.readInt()).also(s::readFully)) }
+        } else save(version, tiles)
+    }
+
+    private fun reader(s: InputStream) = java.io.DataInputStream(s.buffered())
+
+    private fun save(v: String, t: Map<Long, Tile>) {
+        val part = File(f.path + ".nuovo")
+        java.io.DataOutputStream(part.outputStream().buffered()).use { s ->
+            s.writeUTF(v)
+            s.writeInt(t.size)
+            for ((k, x) in t) { s.writeLong(k); s.writeBoolean(x.border); s.writeInt(x.data.size); s.write(x.data) }
+        }
+        part.renameTo(f)
+    }
+
+    val keys get() = tiles.keys.toSet()
+    override fun get(key: Long) = tiles[key]?.data
+    override fun border(key: Long) = tiles[key]?.border
+    override fun edit(version: String?, work: (TileShelf.Editor) -> Unit) {
+        val t = HashMap(tiles)
+        work(object : TileShelf.Editor {
+            override fun put(key: Long, border: Boolean, data: ByteArray) { t[key] = Tile(border, data) }
+            override fun remove(key: Long) { t.remove(key) }
+        })
+        save(version ?: this.version, t)
+        tiles = t
+        if (version != null) this.version = version
+    }
+    override fun close() {}
+}
+
 /** Aggiornare la mappa sul telefono, con la mappa finta di scripts/mappa/prova_pacchi.py: quattro versioni in cinque giorni. */
 class MapDataTest {
     private val dir: File = Files.createTempDirectory("mappa").toFile()
@@ -24,48 +66,6 @@ class MapDataTest {
     private val last = "20260105"
 
     @After fun clean() { dir.deleteRecursively() }
-
-    /** I riquadri in un file solo, scritto tutto insieme: quello che SQLite fa sul telefono, senza SQLite. */
-    private class FileShelf(private val f: File) : TileShelf {
-        private class Tile(val border: Boolean, val data: ByteArray)
-        private var tiles = HashMap<Long, Tile>()
-        override var version = ""
-            private set
-
-        init {
-            if (f.exists()) f.inputStream().let(::reader).use { s ->
-                version = s.readUTF()
-                repeat(s.readInt()) { tiles[s.readLong()] = Tile(s.readBoolean(), ByteArray(s.readInt()).also(s::readFully)) }
-            } else save(version, tiles)
-        }
-
-        private fun reader(s: InputStream) = java.io.DataInputStream(s.buffered())
-
-        private fun save(v: String, t: Map<Long, Tile>) {
-            val part = File(f.path + ".nuovo")
-            java.io.DataOutputStream(part.outputStream().buffered()).use { s ->
-                s.writeUTF(v)
-                s.writeInt(t.size)
-                for ((k, x) in t) { s.writeLong(k); s.writeBoolean(x.border); s.writeInt(x.data.size); s.write(x.data) }
-            }
-            part.renameTo(f)
-        }
-
-        val keys get() = tiles.keys.toSet()
-        override fun get(key: Long) = tiles[key]?.data
-        override fun border(key: Long) = tiles[key]?.border
-        override fun edit(version: String?, work: (TileShelf.Editor) -> Unit) {
-            val t = HashMap(tiles)
-            work(object : TileShelf.Editor {
-                override fun put(key: Long, border: Boolean, data: ByteArray) { t[key] = Tile(border, data) }
-                override fun remove(key: Long) { t.remove(key) }
-            })
-            save(version ?: this.version, t)
-            tiles = t
-            if (version != null) this.version = version
-        }
-        override fun close() {}
-    }
 
     /** La cartella pubblicata il giorno [day]. Conta i byte presi, e può smettere di rispondere dopo [limit]. */
     private inner class Published(private val day: String, var limit: Long = Long.MAX_VALUE, private val missing: Set<String> = emptySet()) : MapSource {

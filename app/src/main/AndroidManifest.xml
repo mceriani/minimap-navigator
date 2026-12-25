@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Solo per l'avviso "Viaggio in corso": senza, il viaggio va lo stesso. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- La mappa sul telefono si aggiorna da sola, anche dopo aver riacceso il telefono. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <!-- Niente copie di sicurezza: le impostazioni conterranno la chiave Google di chi usa l'app. -->
     <application
@@ -33,5 +36,9 @@
             android:name=".JourneyService"
             android:exported="false"
             android:foregroundServiceType="location" />
+        <service
+            android:name=".MapJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

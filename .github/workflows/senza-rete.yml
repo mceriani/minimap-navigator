@@ -1,0 +1,90 @@
+name: Prova senza rete
+
+# Costruisce una mappa piccola (la Liguria), la fa scaricare e aggiornare a un telefono Android simulato, poi spegne la rete: mappa e
+# percorsi devono funzionare lo stesso. Non pubblica niente. Parte solo se il messaggio del commit contiene "[senza rete]".
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+env:
+  # 10.0.2.2 è questo computer visto dall'emulatore. Ai percorsi e alla ricerca non risponde nessuno.
+  PROVA_MAPPA: http://10.0.2.2:8004
+  PROVA_PERCORSI: http://10.0.2.2:8002/route
+  PROVA_RICERCA: http://10.0.2.2:8003/api/
+
+jobs:
+  mappa:
+    if: contains(github.event.head_commit.message, '[senza rete]')
+    concurrency:
+      group: senza-rete
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - run: sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
+      - run: scripts/mappa/liguria-di-prova.sh "$RUNNER_TEMP/lavoro" pubblicata
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mappa-liguria
+          path: pubblicata/
+          retention-days: 3
+
+  emulatore:
+    needs: mappa
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - run: gh run download "$GITHUB_RUN_ID" --name mappa-liguria --dir pubblicata
+      - name: Compila
+        run: |
+          ./gradlew --no-daemon assembleRelease assembleDebug assembleDebugAndroidTest
+          ls -la app/build/outputs/apk/*/*.apk; unzip -lv app/build/outputs/apk/release/app-release.apk | grep "\.so"
+      - name: Libera spazio su disco
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Abilita KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: -dns-server 8.8.8.8 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          disk-size: 6000M
+          cores: 4
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          script: bash scripts/prova-senza-rete.sh pubblicata
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: senza-rete
+          path: schermate/
+          retention-days: 7

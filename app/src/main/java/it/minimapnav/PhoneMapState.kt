@@ -1,0 +1,65 @@
+package it.minimapnav
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
+
+/** La mappa sul telefono come la racconta il menu. */
+data class PhoneMapState(
+    /** Ce n'è una, anche se incompleta. */
+    val present: Boolean = false,
+    /** C'è tutta l'Italia. */
+    val whole: Boolean = false,
+    /** Di quando sono i dati, "2026-12-24T21:20:00Z". */
+    val data: String = "",
+    val bytes: Long = 0,
+    /** Si sta scaricando o aggiornando. */
+    val working: Boolean = false,
+    /** L'ha appena chiesto chi usa l'app, e Android non l'ha ancora fatta partire: di solito manca il Wi-Fi. */
+    val waiting: Boolean = false,
+    /** La si vuole: se non c'è tutta, continua da sola. */
+    val wanted: Boolean = false,
+    /** Quanto è stato scaricato, in percento, e se è la mappa intera o solo le differenze. */
+    val percent: Int = 0,
+    val updating: Boolean = false,
+    /** Quando si è guardato l'ultima volta se ce n'è una nuova, in millisecondi dal 1970. */
+    val checked: Long = 0,
+    val trouble: String = "",
+) {
+    /** Una riga per la voce del menu. */
+    val short: String get() = when {
+        working && updating -> "La sto aggiornando"
+        working -> "Scaricata al $percent%"
+        waiting -> "Aspetto il Wi-Fi"
+        whole -> "Tutta l'Italia, dati del ${day()}"
+        present || wanted -> "Incompleta: continua con il Wi-Fi"
+        else -> "Non c'è: percorsi e mappa usano internet"
+    }
+
+    /** Le frasi della pagina. */
+    val long: List<String> get() = when {
+        working && updating -> listOf("Sto prendendo quello che è cambiato. La mappa di prima si usa fino alla fine.")
+        working -> listOf("Scaricata al $percent%.", "Puoi usare altre app: va avanti da sola. Se parti per un viaggio si ferma, e riprende dopo.")
+        waiting -> listOf("Aspetto il Wi-Fi. Appena c'è parto da solo, anche con l'app chiusa.")
+        whole -> listOf("Tutta l'Italia, dati del ${day()}. Occupa ${giga(bytes)}.", "Ogni notte, con il Wi-Fi, prende da sola quello che è cambiato." +
+            if (checked > 0) " Ultimo controllo: ${DateTimeFormatter.ofPattern("d MMMM, H:mm", Locale.ITALIAN).format(Instant.ofEpochMilli(checked).atZone(ZoneId.systemDefault()))}." else "")
+        present || wanted -> listOf("Manca ancora un pezzo. Continua da sola di notte con il Wi-Fi, oppure adesso.")
+        else -> listOf("Con la mappa sul telefono strade, percorsi e ricalcoli funzionano anche senza rete, in tutta Italia. La ricerca degli indirizzi ha ancora bisogno di internet.",
+            "Si scarica una volta con il Wi-Fi: ${giga(DOWNLOAD)}, e sul telefono ne occupa ${giga(ROOM)}. Poi ogni notte prende solo quello che è cambiato.")
+    }
+
+    private fun day(): String = try {
+        val d = Instant.parse(data).atZone(ZoneId.of("Europe/Rome")).toLocalDate()
+        d.format(DateTimeFormatter.ofPattern(if (d.year == LocalDate.now().year) "d MMMM" else "d MMMM yyyy", Locale.ITALIAN))
+    } catch (e: DateTimeParseException) { "?" }
+
+    companion object {
+        /** Quanto pesa la mappa: misurato, e cambia poco da un mese all'altro. */
+        private const val DOWNLOAD = 2_300_000_000L
+        private const val ROOM = 4_000_000_000L
+        fun giga(b: Long): String = String.format(Locale.ITALIAN, "%.1f GB", b / 1e9)
+    }
+}

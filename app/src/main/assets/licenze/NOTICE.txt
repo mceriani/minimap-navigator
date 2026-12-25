@@ -14,4 +14,11 @@ PROGRAMMI
   licenza Apache 2.0. OkHttp contiene l'elenco pubblico dei suffissi internet (https://publicsuffix.org), licenza MPL 2.0
 - Le librerie dentro il motore di MapLibre (FreeType, HarfBuzz, Boost, RapidJSON, earcut, protozero e altre), ognuna con la
   sua licenza. Questo programma usa in parte il lavoro di The FreeType Project (https://freetype.org)
-- Qui sotto ci sono i testi completi, come li pubblica MapLibre (in inglese)
+- Valhalla 3.9.2, che calcola i percorsi sul telefono: © Valhalla contributors, Mapillary AB e Mapzen, licenza MIT
+  https://github.com/valhalla/valhalla
+- Valhalla Mobile 0.6.6, che porta Valhalla su Android: © Rallista, licenza MIT. Contiene anche Boost, Protocol Buffers, Abseil,
+  RapidJSON, LZ4 e altre librerie, ognuna con la sua licenza libera
+  https://github.com/Rallista/valhalla-mobile
+- La mappa scaricata sul telefono è preparata con Valhalla e Planetiler (https://github.com/onthegomap/planetiler), dai dati di OpenStreetMap
+- Noto Sans, i caratteri delle scritte sulla mappa: © The Noto Project Authors, licenza SIL Open Font 1.1
+- Qui sotto ci sono i testi completi (in inglese)

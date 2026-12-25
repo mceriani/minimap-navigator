@@ -1,0 +1,115 @@
+package it.minimapnav
+
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** I riquadri da disegnare: dal telefono, dalla rete vicino al confine, e come prima se non c'è una mappa. */
+class MapTilesTest {
+    private val dir: File = Files.createTempDirectory("riquadri").toFile()
+    private val published = File("src/test/resources/mappa-prova")
+    private val genoa = Geo.tile(LL(44.41, 8.93))
+    /** Tocca il confine finto. */
+    private val bari = Geo.tile(LL(41.12, 16.87))
+    private val paris = Geo.tile(LL(48.85, 2.35))
+    private val asked = ArrayList<String>()
+    private var online = true
+    private var code = 200
+
+    @After fun clean() { dir.deleteRecursively() }
+
+    private fun map(until: Int = Int.MAX_VALUE) = MapData(File(dir, "mappa")) { FileShelf(it) }.also { d ->
+        val source = MapSource { name, from -> from to File(published, if (name == MapIndex.NAME) "indice-20260102.json" else name).inputStream() }
+        try { MapUpdate(d, source, near = { LL(44.41, 8.93) }, stopped = { d.arrivedZones().size >= until }).run() } catch (e: MapUpdate.Stopped) { }
+    }
+
+    private fun tiles(d: MapData?) = MapTiles({ d }, { url ->
+        asked.add(url)
+        if (!online) throw IOException("niente rete")
+        if (url == MapStyle.SOURCE_URL) 200 to """{"tiles":["https://tiles.openfreemap.org/planet/20261220_x/{z}/{x}/{y}.pbf"]}""".toByteArray() else code to "rete".toByteArray()
+    }, { if (it == "0-255") "lettere".toByteArray() else null }, File(dir, "indirizzo.txt"))
+
+    private fun url(t: TileId, z: Int = 14, v: String = "telefono-20260102") = "https://tiles.openfreemap.org/planet/$v/$z/${t.first}/${t.second}.pbf"
+
+    @Test fun senzaMappaRispondeLaRete() {
+        val t = tiles(null)
+        assertNull(t.answer(MapStyle.SOURCE_URL))
+        assertNull(t.answer(url(genoa, v = "20261220_x")))
+        assertNull(t.answer("https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/19968-20223.pbf"))
+        assertEquals(0, asked.size)
+        assertEquals("rete", String(t.fetch(url(genoa, v = "20261220_x")).second))
+    }
+
+    @Test fun iRiquadriDelTelefonoNonChiedonoNiente() = map().use { d ->
+        online = false
+        val t = tiles(d)
+        val source = JSONObject(String(t.answer(MapStyle.SOURCE_URL)!!.body))
+        assertEquals("https://tiles.openfreemap.org/planet/telefono-20260102/{z}/{x}/{y}.pbf", source.getJSONArray("tiles").getString(0))
+        assertEquals(14, source.getInt("maxzoom"))
+        val want = d.withMap { it!!.tiles.get(PieceId.tile(14, genoa.first, genoa.second).key) }
+        assertArrayEquals(want, t.answer(url(genoa))!!.body)
+        // Una mappa già aperta può avere ancora l'indirizzo della rete.
+        assertArrayEquals(want, t.answer(url(genoa, v = "20261220_x"))!!.body)
+        assertEquals("lettere", String(t.answer("https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf")!!.body))
+        assertEquals(0, asked.size)
+        // Caratteri rari senza rete: vuoti, altrimenti sparirebbe tutto il riquadro.
+        t.answer("https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/19968-20223.pbf")!!.let { assertEquals(200, it.code); assertEquals(0, it.body.size) }
+    }
+
+    @Test fun alConfineVinceLaRete() = map().use { d ->
+        val t = tiles(d)
+        assertEquals("rete", String(t.answer(url(bari))!!.body))
+        assertEquals(listOf(MapStyle.SOURCE_URL, "https://tiles.openfreemap.org/planet/20261220_x/14/${bari.first}/${bari.second}.pbf"), asked)
+        val mine = d.withMap { it!!.tiles.get(PieceId.tile(14, bari.first, bari.second).key) }
+        // Se la rete non va, o risponde male, resta quello del telefono, ma per poco.
+        code = 503
+        assertArrayEquals(mine, t.answer(url(bari))!!.body)
+        online = false
+        t.answer(url(bari))!!.let { assertArrayEquals(mine, it.body); assertTrue(it.seconds < 100) }
+    }
+
+    @Test fun allEsteroSoloLaRete() = map().use { d ->
+        val t = tiles(d)
+        assertEquals("rete", String(t.answer(url(paris))!!.body))
+        online = false
+        try { t.answer(url(paris)); fail() } catch (e: IOException) { }
+        // Lo stesso indirizzo di prima, senza richiederlo ogni volta.
+        assertEquals(1, asked.count { it == MapStyle.SOURCE_URL })
+    }
+
+    @Test fun unPostoVuotoDentroLaMappaEVuoto() = map().use { d ->
+        // Il riquadro grande di zoom 8 è tutto dentro: se manca uno di quelli dettagliati, lì non c'è niente da disegnare.
+        val inside = d.withMap { it!!.tiles.border(PieceId.tile(8, genoa.first shr 6, genoa.second shr 6).key) }
+        assertEquals(false, inside)
+        assertEquals(204, tiles(d).answer(url(genoa.first + 1 to genoa.second))!!.code)
+        assertEquals(0, asked.size)
+    }
+
+    @Test fun conLaMappaAMetaIlRestoArrivaDallaRete() = map(until = 2).use { d ->
+        val t = tiles(d)
+        assertArrayEquals(d.withMap { it!!.tiles.get(PieceId.tile(14, genoa.first, genoa.second).key) }, t.answer(url(genoa))!!.body)
+        assertEquals("rete", String(t.answer(url(genoa.first + 1 to genoa.second))!!.body))
+        assertFalse(d.withMap { it!!.whole })
+    }
+
+    @Test fun ilMenuDiceComeSta() {
+        val s = PhoneMapState()
+        assertTrue(s.short.startsWith("Non c'è"))
+        assertEquals("Scaricata al 35%", s.copy(working = true, percent = 35).short)
+        assertEquals("Aspetto il Wi-Fi", s.copy(waiting = true).short)
+        // I dati delle 23:30 UTC in Italia sono già del giorno dopo.
+        val whole = s.copy(present = true, whole = true, data = "2025-12-24T23:30:00Z", bytes = 3_940_000_000)
+        assertEquals("Tutta l'Italia, dati del 25 dicembre 2025", whole.short)
+        assertTrue(whole.long[0], whole.long[0].endsWith("Occupa 3,9 GB."))
+        assertEquals("Incompleta: continua con il Wi-Fi", s.copy(present = true).short)
+    }
+}

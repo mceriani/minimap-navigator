@@ -1,0 +1,162 @@
+package it.minimapnav
+
+import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.concurrent.Executors
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+/** Chi calcola il percorso, con e senza rete, con la mappa finta di scripts/mappa/prova_pacchi.py. */
+class TripEngineTest {
+    private val dir: File = Files.createTempDirectory("motore").toFile()
+    private val published = File("src/test/resources/mappa-prova")
+    private val genoa = LL(44.41, 8.93)
+    private val near = LL(44.42, 8.94)
+    /** Questo riquadro della mappa finta tocca il confine. */
+    private val bari = LL(41.12, 16.87)
+    private val paris = LL(48.85, 2.35)
+
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    private var asked = 0
+    private var delayMs = 0L
+    private var netAnswer = 200 to answer(1_000, 100)
+    private var phoneAnswer = answer(1_000, 200)
+    private val opened = ArrayList<File>()
+    private var closed = 0
+
+    private fun answer(m: Int, s: Int) = """{"code":"Ok","routes":[{"distance":$m,"duration":$s}],"waypoints":[]}"""
+
+    @Before fun start() {
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/route") { x ->
+            asked++
+            x.requestBody.readBytes()
+            Thread.sleep(delayMs)
+            val b = netAnswer.second.toByteArray()
+            try { x.sendResponseHeaders(netAnswer.first, b.size.toLong()); x.responseBody.write(b) } catch (e: java.io.IOException) { }
+            x.close()
+        }
+        server.start()
+    }
+
+    @After fun stop() { server.stop(0); dir.deleteRecursively() }
+
+    private val url get() = "http://127.0.0.1:${server.address.port}/route"
+    private val nowhere = "http://127.0.0.1:1/route"
+
+    private fun map(day: String = "20260102", until: Int = Int.MAX_VALUE) = MapData(File(dir, "mappa")) { FileShelf(it) }.also { d ->
+        val source = MapSource { name, from -> from to File(published, if (name == MapIndex.NAME) "indice-$day.json" else name).inputStream() }
+        try { MapUpdate(d, source, near = { genoa }, stopped = { d.arrivedZones().size >= until }).run() } catch (e: MapUpdate.Stopped) { }
+    }
+
+    private fun phone(d: MapData, app: String = "1") = PhoneEngine(d, { """{"mjolnir":{"tile_dir":""}}""" }, File(dir, "valhalla.json"), File(dir, "calcolo"), app) { f ->
+        opened.add(File(org.json.JSONObject(f.readText()).getJSONObject("mjolnir").getString("tile_dir")))
+        assertTrue(opened.last().isDirectory)
+        object : Valhalla {
+            override fun route(request: String) = phoneAnswer
+            override fun close() { closed++ }
+        }
+    }
+
+    private fun engine(d: MapData, url: String = this.url, wait: Long = 2_000) = TripEngine(phone(d), OnlineEngine(url, 0), { d }, wait)
+    private fun trip(to: LL, vararg avoid: Avoid) = RouteRequest(genoa, null, to, avoid = avoid.toList())
+
+    @Test fun dentroLaMappaCalcolaIlTelefono() = map().use { d ->
+        val e = engine(d)
+        assertEquals(phoneAnswer, e.route(trip(near)))
+        assertTrue(e.fromPhone)
+        assertFalse(e.outside)
+        assertEquals(0, asked)
+    }
+
+    @Test fun seIlTelefonoNonTrovaSiChiedeAllaRete() = map().use { d ->
+        phoneAnswer = """{"code":442,"message":"No path could be found for input"}"""
+        val e = engine(d)
+        assertEquals(netAnswer.second, e.route(trip(near)))
+        assertFalse(e.fromPhone)
+        // Senza rete si dice che la strada non c'è, non che manca internet.
+        try { engine(d, nowhere).route(trip(near)); fail() } catch (f: RouteFailure) { assertEquals(Why.NO_ROUTE, f.why) }
+    }
+
+    @Test fun vicinoAlConfineVinceLaReteSeRispondeInFretta() = map().use { d ->
+        assertEquals(netAnswer.second, engine(d).route(trip(bari)))
+        delayMs = 3_000
+        val e = engine(d, wait = 300)
+        val start = System.nanoTime()
+        assertEquals(phoneAnswer, e.route(trip(bari)))
+        assertTrue(e.fromPhone)
+        assertTrue((System.nanoTime() - start) / 1e6 < 2_000)
+        assertEquals(phoneAnswer, engine(d, nowhere).route(trip(bari)))
+    }
+
+    @Test fun allEsteroServeLaRete() = map().use { d ->
+        val e = engine(d)
+        assertEquals(netAnswer.second, e.route(trip(paris)))
+        assertTrue(e.outside)
+        assertEquals(0, opened.size)
+        val off = engine(d, nowhere)
+        try { off.route(trip(paris)); fail() } catch (f: RouteFailure) { assertEquals(Why.NO_ANSWER, f.why) }
+        assertTrue(off.outside)
+    }
+
+    @Test fun conLaMappaCominciataSoloLeZoneCheCiSono() = map(until = 2).use { d ->
+        // Genova c'è, Bari no.
+        assertEquals(phoneAnswer, engine(d, nowhere).route(trip(near)))
+        assertEquals(netAnswer.second, engine(d).route(trip(near)))
+        val off = engine(d, nowhere)
+        try { off.route(trip(bari)); fail() } catch (f: RouteFailure) { assertTrue(off.outside) }
+    }
+
+    @Test fun senzaMappaTuttoComePrima() {
+        val e = TripEngine({ throw AssertionError() }, OnlineEngine(url, 0), { null })
+        assertEquals(netAnswer.second, e.route(trip(near)))
+        assertFalse(e.outside)
+    }
+
+    @Test fun unaStradaTroppoLungaSiConfrontaConLaRete() = map("20260105").use { d ->
+        // Riquadro nella mappa e lontano dal confine, a 10 km: 60 km di strada sono troppi.
+        val to = LL(44.5, 8.93)
+        phoneAnswer = answer(60_000, 4_000)
+        netAnswer = 200 to answer(20_000, 1_500)
+        assertEquals(netAnswer.second, engine(d).route(trip(to)))
+        netAnswer = 200 to answer(70_000, 5_000)
+        assertEquals(phoneAnswer, engine(d).route(trip(to)))
+        assertEquals(2, asked)
+        assertEquals(phoneAnswer, engine(d, nowhere).route(trip(to)))
+        // Con una strada chiusa il giro lungo è quello che ci si aspetta.
+        assertEquals(phoneAnswer, engine(d).route(trip(to, Avoid(listOf(genoa, near), 1000.0))))
+        assertEquals(2, asked)
+    }
+
+    @Test fun conLaMappaNuovaSiRiapreIlMotore() = map("20260101").use { d ->
+        val e = phone(d)
+        e.route(trip(near)); e.route(trip(near))
+        assertEquals(1, opened.size)
+        MapUpdate(d, { name, from -> from to File(published, if (name == MapIndex.NAME) "indice-20260102.json" else name).inputStream() }).run()
+        e.route(trip(near))
+        assertEquals(2, opened.size)
+        assertEquals("strade-20260102", opened.last().name)
+        assertEquals(1, closed)
+    }
+
+    @Test fun dopoDueBlocchiSiUsaLaRete() = map().use { d ->
+        val trace = File(dir, "calcolo")
+        // L'app che muore durante il calcolo lascia il segno; la volta dopo riprova.
+        trace.writeText("1 20260102 1")
+        assertEquals(phoneAnswer, engine(d).route(trip(near)))
+        assertFalse(trace.exists())
+        trace.writeText("1 20260102 2")
+        assertTrue(phone(d).stuck)
+        assertEquals(netAnswer.second, engine(d).route(trip(near)))
+        // Una versione nuova dell'app ci riprova.
+        assertFalse(phone(d, "2").stuck)
+        assertEquals(phoneAnswer, phone(d, "2").route(trip(near)))
+    }
+}

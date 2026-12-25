@@ -29,11 +29,10 @@ import kotlin.math.max
  */
 class Journey private constructor(private val app: Context) : NavigationListener, LocationListener {
     private val main = Handler(Looper.getMainLooper())
-    private val engine = OnlineEngine(BuildConfig.ROUTES)
+    private val engine get() = PhoneMap.engine
     private val asking = Executors.newSingleThreadExecutor()
     private val helper = Executors.newSingleThreadExecutor()
     private val latest = AtomicInteger()
-    private val lights by lazy { TrafficLights(app.assets.open("semafori.bin").use { it.readBytes() }) }
     /** I semafori dell'ultimo percorso arrivato: contarli su un viaggio lungo prende tempo, quindi si fa mentre lo si legge. */
     private var counted: Pair<List<LL>, List<Double>>? = null
     /** Le strade della mappa attorno a un punto. Le ha lo schermo, finché c'è: a schermo spento ci si accorge un po' più tardi di un'uscita sbagliata. */
@@ -132,6 +131,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     fun start(to: Place, tolls: Boolean, from: Fix, simulated: Boolean = false) {
         stop()
         place = to
+        PhoneMap.traveling = true
         lastFix = from
         movedAt = now()
         if (simulated) {
@@ -153,6 +153,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
     fun stop() {
         if (place == null) return
         place = null
+        PhoneMap.traveling = false
+        MapJob.resume(app)
         trip = null
         arrived = false
         car = null
@@ -235,8 +237,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     private var arrivedAt = 0L
 
     private fun interrupt() {
-        val old = engine.open ?: return
-        helper.execute { old.disconnect() }
+        if (engine.busy) helper.execute { engine.interrupt() }
     }
 
     @Deprecated("Deprecated in Java")
@@ -266,7 +267,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
                 Log.e(TAG, "percorso illeggibile: ${e.javaClass.simpleName}")
                 null
             }
-            val on = route?.let { TrafficLights.onLongRoute(it.points, lights::near) }.orEmpty()
+            val on = route?.let { TrafficLights.onLongRoute(it.points, PhoneMap.lights()::near) }.orEmpty()
             val speeds = route?.takeIf { simulated }?.let(SimulatedCar::Pace)
             main.post {
                 if (latest.get() != id) return@post

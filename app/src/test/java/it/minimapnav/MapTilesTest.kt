@@ -75,8 +75,11 @@ class MapTilesTest {
         assertArrayEquals(mine, t.answer(url(bari))!!.body)
         online = false
         t.answer(url(bari))!!.let { assertArrayEquals(mine, it.body); assertTrue(it.seconds < 100) }
-        // Ha appena fallito: si ricorda, e non si richiede a ogni riquadro.
+        // Un errore solo può capitare. Dopo tre di fila non si richiede a ogni riquadro.
+        val two = asked.size
+        assertArrayEquals(mine, t.answer(url(bari))!!.body)
         val before = asked.size
+        assertTrue(before > two)
         assertArrayEquals(mine, t.answer(url(bari))!!.body)
         assertEquals(before, asked.size)
     }

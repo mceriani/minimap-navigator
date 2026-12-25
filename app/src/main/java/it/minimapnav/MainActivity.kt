@@ -398,8 +398,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Stile, posto e riquadri dell'ultimo calcolo delle frecce dei sensi unici. */
     private var arrowsStyle: Style? = null
     private var arrowsAround = LL(0.0, 0.0)
-    /** I riquadri usati, non il loro nome: vicino al confine uno a metà può diventare intero. */
-    private var arrowsTiles = emptySet<RoadTile>()
+    /** Con il nome e con il riquadro: vicino al confine uno a metà può diventare intero, e due vuoti sono lo stesso oggetto. */
+    private var arrowsTiles = emptyMap<TileId, RoadTile>()
     private val arrowSearch = Executors.newSingleThreadExecutor()
 
     private var tilesAsked = 0L
@@ -429,7 +429,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val here = LL(lat, lon)
         val tiles = nearTiles.get(Geo.tilesAround(here, ARROWS_M))
         val moved = arrowsStyle !== style || Geo.distance(lat, lon, arrowsAround.lat, arrowsAround.lon) >= ARROWS_EVERY_M
-        if (tiles.isEmpty() || !moved && tiles.values.toSet() == arrowsTiles) return
+        if (tiles.isEmpty() || !moved && tiles == arrowsTiles) return
         arrowsBusy = true
         arrowSearch.execute {
             val t0 = System.nanoTime()
@@ -442,7 +442,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 arrowsBusy = false
                 arrowsStyle = style
                 arrowsAround = here
-                arrowsTiles = tiles.values.toSet()
+                arrowsTiles = tiles
                 placed = arrows
                 arrowsZoom = 0.0
             }
@@ -529,7 +529,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var parkingsShown = emptySet<LL>()
     private var parkingsAround = LL(0.0, 0.0)
     private var parkingsStep = 0.0
-    private var parkingsTiles = emptySet<RoadTile>()
+    private var parkingsTiles = emptyMap<TileId, RoadTile>()
     private var parkingsRead = 0L
 
     /** Rimette i parcheggi, uno per zona, quando l'auto si è spostata, quando arrivano riquadri nuovi e quando cambia lo zoom. */
@@ -542,9 +542,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (!moved && step == parkingsStep && now - parkingsRead < 1000) return
         parkingsRead = now
         val tiles = nearTiles.get(Geo.tilesAround(here, NEAR_M))
-        if (!moved && step == parkingsStep && tiles.values.toSet() == parkingsTiles) return
-        if (tiles.values.toSet() != parkingsTiles) parkings = tiles.values.flatMap { it.parkings }
-        parkingsTiles = tiles.values.toSet()
+        if (!moved && step == parkingsStep && tiles == parkingsTiles) return
+        if (tiles != parkingsTiles) parkings = tiles.values.flatMap { it.parkings }
+        parkingsTiles = tiles
         parkingsAround = here
         parkingsStep = step
         val shown = Parkings.pick(parkings, step, parkingsShown)
@@ -563,7 +563,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var pictureBusy = false
     /** true quando è cambiato qualcosa (riquadri, viaggio, semafori, opzioni) e va rifatta anche da fermi. */
     private var pictureOld = true
-    private var pictureTiles = emptySet<RoadTile>()
+    private var pictureTiles = emptyMap<TileId, RoadTile>()
     private var pictureTrip: ShownTrip? = null
     private var pictureMinor = true
     private var pictureBuildings = false
@@ -589,11 +589,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val minor = MapStyle.Option.MINOR_ROADS in options
         val buildings = MapStyle.Option.BUILDINGS in options && detail != MapStyle.Detail.MIN
         val heights = buildings && MapStyle.Option.HEIGHTS in options
-        if (tiles.isEmpty() || !pictureOld && tiles.values.toSet() == pictureTiles && trip === pictureTrip && minor == pictureMinor && buildings == pictureBuildings && heights == pictureHeights && picture?.made?.covers(view) == true) return
+        if (tiles.isEmpty() || !pictureOld && tiles == pictureTiles && trip === pictureTrip && minor == pictureMinor && buildings == pictureBuildings && heights == pictureHeights && picture?.made?.covers(view) == true) return
         pictureBusy = true
         pictureOld = false
         pictureAt = now
-        pictureTiles = tiles.values.toSet()
+        pictureTiles = tiles
         pictureTrip = trip
         pictureMinor = minor
         pictureBuildings = buildings
@@ -1599,7 +1599,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private inner class LiveDrive : Ride {
         private var shown: LiveTrip? = null
         private var making: Any? = null
-        private var tilesUsed = emptySet<RoadTile>()
+        private var tilesUsed = emptyMap<TileId, RoadTile>()
         private var checked = 0L
         private val glide = Glide()
         private var glideOn: Route? = null
@@ -1685,10 +1685,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (!stale && now - checked < 1000) return
             checked = now
             val tiles = nearTiles.get(Geo.tilesAround(t.at, NEAR_M))
-            if (!stale && tiles.values.toSet() == tilesUsed) return
+            if (!stale && tiles == tilesUsed) return
             val mine = Any()
             making = mine
-            tilesUsed = tiles.values.toSet()
+            tilesUsed = tiles
             val lights = journey.routeLights
             routeSearch.execute {
                 val made = LiveTrip(t.route, t.done, ringsAround.of(tiles.values), tiles.values.flatMap { it.drawn }, lights)

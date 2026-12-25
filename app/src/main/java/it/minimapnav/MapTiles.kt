@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -18,7 +19,7 @@ import org.json.JSONObject
  *
  * Vicino al confine il riquadro sul telefono è vuoto dall'altra parte: lì la rete ha la precedenza, ma solo se è svelta. Dopo [waitMs]
  * si disegna quello del telefono, e per un minuto la rete non si aspetta più: in montagna un collegamento muto non deve fermare la mappa.
- * Quello che arriva in ritardo si tiene, e chi richiede il riquadro lo trova intero. Se la rete dà errore, per un minuto non la si chiama nemmeno.
+ * Quello che arriva in ritardo si tiene, e chi richiede il riquadro lo trova intero. Dopo [ERRORS] errori di fila, per un minuto non la si chiama nemmeno.
  *
  * [net] scarica un indirizzo (codice, contenuto), [letters] dà i caratteri che stanno nell'app, [known] tiene l'ultimo indirizzo vero dei riquadri.
  */
@@ -29,7 +30,8 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
 
     /** Fino a quando non si aspetta la rete, perché è lenta. */
     @Volatile private var quietUntil = Long.MIN_VALUE
-    /** Fino a quando non la si chiama per i riquadri di confine, perché ha dato errore. */
+    /** Quanti errori di fila ha dato per i riquadri di confine, e fino a quando non la si chiama. */
+    private val errors = AtomicInteger()
     @Volatile private var brokenUntil = Long.MIN_VALUE
     /** Fino a quando non si richiede l'indirizzo dei riquadri. */
     @Volatile private var noAddressUntil = Long.MIN_VALUE
@@ -45,6 +47,7 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
     /** La rete è tornata: si riprova subito. */
     fun online() {
         returns++
+        errors.set(0)
         quietUntil = Long.MIN_VALUE
         brokenUntil = Long.MIN_VALUE
         noAddressUntil = Long.MIN_VALUE
@@ -87,7 +90,10 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         try {
             val a = try { fromNet(url, mine, z, x, y) } catch (e: Exception) { null }
             val good = a?.takeIf { it.code == 200 || it.code == 204 }
-            if (good != null) synchronized(late) { late[key] = good } else if (asked == returns) brokenUntil = clock() + QUIET_S * 1000
+            if (good != null) {
+                errors.set(0)
+                synchronized(late) { late[key] = good }
+            } else if (asked == returns && errors.incrementAndGet() >= ERRORS) brokenUntil = clock() + QUIET_S * 1000
             return good
         } finally {
             coming.remove(key)
@@ -158,6 +164,7 @@ class MapTiles(private val data: () -> MapData?, private val net: (String) -> Pa
         private const val DAY = 86_400
         private const val QUIET_S = 60
         private const val SOON_S = 5
+        private const val ERRORS = 3
         /** Quanti riquadri in ritardo tenere (circa 200 KB l'uno in città), e quanti chiederne insieme. */
         private const val LATE = 24
         private const val COMING = 16

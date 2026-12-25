@@ -37,14 +37,22 @@ struct Camera {
 };
 
 /**
- * Una scena già ridotta a contorni colorati, dal fondo in su. Prepararla costa, ma si fa una volta per scena; a ogni fotogramma si girano solo i
- * punti.
+ * Un disegno già ridotto a contorni colorati, dal fondo in su. Prepararlo costa, ma si fa solo quando cambia; a ogni fotogramma si spostano i punti.
  */
 class Drawing {
 public:
+    void clear(Rgb background = 0);
+
+    /** Qui si aggiungono i contorni; poi [paint] colora quelli aggiunti dall'ultima volta. */
+    Rings& rings() { return rings_; }
+    void paint(Rgb color, uint8_t alpha);
+    /** Copre tutto quello che c'è sotto. */
+    void veil(Rgb color, uint8_t alpha);
+
     void build(Rgb background, const std::vector<Pass>& passes, const std::vector<Shape>& shapes);
 
     size_t points() const { return rings_.pts.size(); }
+    bool empty() const { return ops_.empty(); }
     Rgb background() const { return background_; }
 
 private:
@@ -66,6 +74,7 @@ private:
 class Frame {
 public:
     void place(const Drawing& d, const Camera& c, int width, int height);
+    /** Disegna sopra quello che c'è già. Lo sfondo lo mette chi chiama, vedi [Raster::clear]. */
     void draw(Raster& r, uint32_t* pixels) const;
 
 private:

@@ -59,7 +59,10 @@ public:
     /** Colora quello che c'è dentro i lati dati finora, e li dimentica. [pixels] è la striscia, 0x00RRGGBB. [alpha] da 0 a 255. */
     void fill(Rgb color, int alpha, uint32_t* pixels);
 
-    /** Colora tutta la striscia. */
+    /** Riempie tutta la striscia. */
+    void clear(Rgb color, uint32_t* pixels) const;
+
+    /** Colora tutta la striscia, sopra quello che c'è. */
     void cover(Rgb color, int alpha, uint32_t* pixels) const;
 
     /** Come [fill], ma scrive quanto è coperto ogni pixel, da 0 a 255: serve per le lettere. */

@@ -5,36 +5,46 @@
 
 namespace minimap {
 
-void Drawing::build(Rgb background, const std::vector<Pass>& passes, const std::vector<Shape>& shapes) {
+void Drawing::clear(Rgb background) {
     background_ = background;
     rings_.clear();
     ops_.clear();
+}
+
+void Drawing::paint(Rgb color, uint8_t alpha) {
+    const uint32_t end = static_cast<uint32_t>(rings_.ends.size());
+    if (end == (ops_.empty() ? 0 : ops_.back().end)) return;
+    // Due passaggi di fila dello stesso colore sono una forma sola: si riempie una volta, e tra i due non può restare un filo.
+    if (!ops_.empty() && !ops_.back().veil && ops_.back().color == color && ops_.back().alpha == 255 && alpha == 255) ops_.back().end = end;
+    else ops_.push_back({color, alpha, false, end});
+}
+
+void Drawing::veil(Rgb color, uint8_t alpha) { ops_.push_back({color, alpha, true, static_cast<uint32_t>(rings_.ends.size())}); }
+
+void Drawing::build(Rgb background, const std::vector<Pass>& passes, const std::vector<Shape>& shapes) {
+    clear(background);
     std::vector<std::vector<const Shape*>> byClass(256);
     for (const Shape& s : shapes) byClass[s.cls].push_back(&s);
     for (const Pass& p : passes) {
         if (p.alpha == 0) continue;
-        const uint32_t from = static_cast<uint32_t>(rings_.ends.size());
-        if (p.kind != Pass::Veil) {
-            for (const Shape* s : byClass[p.cls]) {
-                if (p.kind == Pass::Fill) {
-                    if (s->area) addArea(rings_, s->pts.data(), s->ends.data(), static_cast<int>(s->ends.size()));
-                    continue;
-                }
-                uint32_t start = 0;
-                for (const uint32_t end : s->ends) {
-                    const int n = static_cast<int>(end - start);
-                    if (s->area) addBorder(rings_, &s->pts[start], n, p.width / 2, p.join);
-                    else addLine(rings_, &s->pts[start], n, p.width / 2, p.caps, p.join);
-                    start = end;
-                }
+        if (p.kind == Pass::Veil) {
+            veil(p.color, p.alpha);
+            continue;
+        }
+        for (const Shape* s : byClass[p.cls]) {
+            if (p.kind == Pass::Fill) {
+                if (s->area) addArea(rings_, s->pts.data(), s->ends.data(), static_cast<int>(s->ends.size()));
+                continue;
+            }
+            uint32_t start = 0;
+            for (const uint32_t end : s->ends) {
+                const int n = static_cast<int>(end - start);
+                if (s->area) addBorder(rings_, &s->pts[start], n, p.width / 2, p.join);
+                else addLine(rings_, &s->pts[start], n, p.width / 2, p.caps, p.join);
+                start = end;
             }
         }
-        const uint32_t end = static_cast<uint32_t>(rings_.ends.size());
-        const bool veil = p.kind == Pass::Veil;
-        if (end == from && !veil) continue;
-        // Due passaggi di fila dello stesso colore sono una forma sola: si riempie una volta, e tra i due non può restare un filo.
-        if (!veil && !ops_.empty() && !ops_.back().veil && ops_.back().color == p.color && ops_.back().alpha == 255 && p.alpha == 255) ops_.back().end = end;
-        else ops_.push_back({p.color, p.alpha, veil, end});
+        paint(p.color, p.alpha);
     }
 }
 
@@ -64,8 +74,6 @@ void Frame::place(const Drawing& d, const Camera& c, int width, int height) {
 }
 
 void Frame::draw(Raster& r, uint32_t* pixels) const {
-    const size_t all = static_cast<size_t>(r.width()) * r.rows();
-    std::fill(pixels, pixels + all, drawing_->background_);
     const int32_t top = r.top() * 256, bottom = (r.top() + r.rows()) * 256;
     const std::vector<uint32_t>& ends = drawing_->rings_.ends;
     uint32_t ring = 0;

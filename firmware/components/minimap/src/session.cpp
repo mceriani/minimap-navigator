@@ -1,0 +1,408 @@
+#include "minimap/session.h"
+
+#include <algorithm>
+
+namespace minimap {
+
+namespace {
+constexpr uint32_t kTellBytes = 2048, kTellMs = 50;
+constexpr uint32_t kMissingMs = 1000, kStatusMs = 2000;
+constexpr uint32_t kLostEveryMs = 200;
+/** La posizione passa davanti alla coda: per poco annuncia qualcosa che sta ancora arrivando. */
+constexpr uint32_t kAnnouncedMs = 300, kAskAgainMs = 1000;
+constexpr uint32_t kTouchAgainMs = 300, kTouchMs = 3000;
+constexpr uint32_t kUpdateTell = 32 * 1024;
+/** I pezzi arrivati dopo si aggiungono a gruppi: ogni volta il foglio va ridisegnato. */
+constexpr uint32_t kMoreMs = 700;
+constexpr size_t kPoses = 32;
+
+/** Un istante che vale "mai" è zero, quindi zero non può essere un istante. */
+uint32_t stamp(uint32_t now) { return now == 0 ? 1 : now; }
+}  // namespace
+
+std::shared_ptr<const Piece> PieceStore::find(uint64_t hash) {
+    const auto it = pieces_.find(hash);
+    if (it == pieces_.end()) return nullptr;
+    it->second.turn = ++turn_;
+    return it->second.piece;
+}
+
+bool PieceStore::add(Piece&& p, const std::vector<const SceneMessage*>& keep) {
+    if (has(p.hash)) return true;
+    const size_t size = p.content.size() + 64;
+    while (used_ + size > most_) {
+        auto oldest = pieces_.end();
+        for (auto it = pieces_.begin(); it != pieces_.end(); ++it) {
+            if (oldest != pieces_.end() && it->second.turn >= oldest->second.turn) continue;
+            const bool needed = std::any_of(keep.begin(), keep.end(), [&](const SceneMessage* s) {
+                return std::any_of(s->pieces.begin(), s->pieces.end(), [&](const SceneMessage::Entry& e) { return e.hash == it->first; });
+            });
+            if (!needed) oldest = it;
+        }
+        if (oldest == pieces_.end()) return false;
+        used_ -= oldest->second.piece->content.size() + 64;
+        pieces_.erase(oldest);
+    }
+    used_ += size;
+    const uint64_t hash = p.hash;
+    pieces_[hash] = {std::make_shared<const Piece>(std::move(p)), ++turn_};
+    return true;
+}
+
+Session::Session(SessionConfig config) : config_(std::move(config)), pieces_(config_.hello.pieceMemory) {}
+
+void Session::connect(size_t most, uint32_t now) {
+    disconnect();
+    connected_ = true;
+    most_ = std::max<size_t>(most, 20);
+    in_.reset();
+    out_.reset();
+    toldPosition_ = 0;
+    toldAt_ = statusAt_ = now;
+    for (Loss& l : losses_) l = Loss();
+}
+
+void Session::disconnect() {
+    connected_ = greeted_ = false;
+    // Un tocco senza risposta non si ripete nel collegamento dopo: nel frattempo può voler dire un'altra cosa.
+    if (touchState_ == TouchState::Waiting) touchState_ = TouchState::Unanswered;
+    updating_ = false;
+    updateSize_ = updateDone_ = 0;
+}
+
+void Session::forget() {
+    poses_.clear();
+    groups_.clear();
+    groupsTurn_++;
+    pieces_.clear();
+    wanted_ = before_ = SceneMessage{};
+    shown_ = 0;
+    taken_ = -1;
+}
+
+void Session::packet(const uint8_t* p, size_t n, uint32_t now) {
+    if (!connected_) return;
+    const Assembler::Outcome o = in_.add(p, n);
+    if (o.gap) lost(o.channel, LostReason::Gap, now);
+    if (o.what == Assembler::Outcome::Lost && !o.gap) lost(o.channel, o.reason, now);
+    if (o.what == Assembler::Outcome::Message) message(o.channel, in_.message(o.channel), in_.crc(o.channel), now);
+    if (in_.position() - toldPosition_ >= kTellBytes) {
+        toldPosition_ = in_.position();
+        toldAt_ = now;
+        if (greeted_) put(writeReceived(toldPosition_));
+    }
+}
+
+void Session::lost(uint8_t channel, LostReason reason, uint32_t now) {
+    Loss& l = losses_[channel];
+    // Se ce n'è già uno che aspetta resta il primo motivo: è quello che ha fatto perdere gli altri.
+    if (!l.waiting) l.reason = reason;
+    l.waiting = true;
+    if (l.sent && now - l.at < kLostEveryMs) return;
+    l.waiting = false;
+    l.sent = true;
+    l.at = now;
+    if (greeted_) put(writeLost(channel, l.reason));
+}
+
+void Session::message(uint8_t channel, const Bytes& m, uint16_t crc, uint32_t now) {
+    const Type type = static_cast<Type>(m[0]);
+    Reader r(m.data() + 1, m.size() - 1);
+    if (type == Type::Hello) {
+        Hello h;
+        if (read(r, h)) greet(h, now);
+        else lost(channel, LostReason::Content, now);
+        return;
+    }
+    // Prima del saluto non si sa con che versione si parla.
+    if (!greeted_) return;
+    if (channel == 3) {
+        update(type, r);
+        return;
+    }
+    if (phone_.major != kMajor) return;
+    bool good = true;
+    switch (type) {
+        case Type::Style: {
+            auto s = std::make_shared<Style>();
+            good = read(r, *s);
+            if (good) style_ = std::move(s);
+            break;
+        }
+        case Type::Symbol: {
+            auto s = std::make_shared<Symbol>();
+            good = read(r, *s);
+            if (good) {
+                symbols_[s->number] = s;
+                groupsTurn_++;
+            }
+            break;
+        }
+        case Type::Scene: {
+            SceneMessage s;
+            good = read(r, s);
+            if (good) sceneArrived(std::move(s), now);
+            break;
+        }
+        case Type::Piece: {
+            Piece p;
+            good = read(r, p, config_.hello.longestPiece);
+            if (good) {
+                // Si guarda subito se dentro è tutto in ordine: dopo, chi disegna non ha più nessuno a cui chiederlo di nuovo.
+                World o;
+                good = eachShape(p.content, o, [](const PieceShape&) {});
+            }
+            if (!good) break;
+            pieceAt_ = now;
+            if (!pieces_.add(std::move(p), {&wanted_, &before_})) lost(channel, LostReason::Memory, now);
+            break;
+        }
+        case Type::Pose: {
+            Pose p;
+            good = read(r, p);
+            if (!good) break;
+            // Una sessione nuova ha un orologio nuovo: quelle di prima non servono più.
+            if (!poses_.empty() && static_cast<int32_t>(p.atMs - poses_.back().pose.atMs) <= 0) poses_.clear();
+            poses_.push_back({p, now});
+            if (poses_.size() > kPoses) poses_.pop_front();
+            checkAnnounced(now);
+            break;
+        }
+        case Type::Group: {
+            auto g = std::make_shared<Group>();
+            good = read(r, *g);
+            if (!good) break;
+            groupsTurn_++;
+            if (g->elements.empty()) {
+                groups_.erase(g->number);
+            } else {
+                if (!knowsSymbols(*g)) lost(channel, LostReason::Unknown, now);
+                const uint8_t number = g->number;
+                groups_[number] = {std::move(g), crc, now};
+            }
+            checkAnnounced(now);
+            break;
+        }
+        case Type::Result: {
+            TouchResult t;
+            good = read(r, t);
+            if (good && touchState_ == TouchState::Waiting && t.number == touchNumber_) {
+                touchState_ = TouchState::Answered;
+                touchAt_ = now;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    if (!good) lost(channel, LostReason::Content, now);
+}
+
+void Session::greet(const Hello& m, uint32_t now) {
+    const bool fresh = !greeted_ || m.session != phone_.session;
+    phone_ = m;
+    greeted_ = true;
+    if (fresh) {
+        // L'app manda di nuovo tutto. I pezzi restano: il nome dice che cosa contengono.
+        groups_.clear();
+        groupsTurn_++;
+        poses_.clear();
+        wanted_ = before_ = SceneMessage{};
+        shown_ = 0;
+        taken_ = -1;
+        groupsWrong_ = sceneWrong_ = 0;
+        statusAt_ = now;
+        if (touchState_ == TouchState::Waiting) touchState_ = TouchState::Unanswered;
+        for (Loss& l : losses_) l = Loss();
+    }
+    put(write(config_.hello));
+}
+
+std::shared_ptr<const Symbol> Session::symbol(uint16_t number) const {
+    const auto it = symbols_.find(number);
+    return it == symbols_.end() ? nullptr : it->second;
+}
+
+bool Session::knowsSymbols(const Group& g) const {
+    return std::all_of(g.elements.begin(), g.elements.end(), [this](const Element& e) { return e.kind != Element::Symbol || symbols_.count(e.symbol) != 0; });
+}
+
+void Session::sceneArrived(SceneMessage&& m, uint32_t now) {
+    if (style_ == nullptr || style_->hash != m.style) lost(1, LostReason::Unknown, now);
+    if (m.number != wanted_.number) {
+        if (shown_ != 0 && shown_ == wanted_.number) before_ = std::move(wanted_);
+        taken_ = -1;
+        wanted_ = std::move(m);
+    }
+    pieceAt_ = now;
+    sceneWrong_ = 0;
+    tellMissing(now);
+    // L'app l'ha rimandata perché non sa che è già sullo schermo.
+    if (shown_ == wanted_.number) put(writeShown(shown_));
+}
+
+void Session::tellMissing(uint32_t now) {
+    std::vector<bool> missing(wanted_.pieces.size());
+    for (size_t i = 0; i < missing.size(); i++) missing[i] = !pieces_.has(wanted_.pieces[i].hash);
+    missingAt_ = now;
+    put(writeMissing(wanted_.number, missing));
+}
+
+std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
+    if (wanted_.number == 0 || style_ == nullptr || style_->hash != wanted_.style) return nullptr;
+    int have = 0;
+    for (const SceneMessage::Entry& e : wanted_.pieces) {
+        if (pieces_.has(e.hash)) have++;
+        else if (e.needed) return nullptr;
+    }
+    if (have <= taken_) return nullptr;
+    const bool whole = have == static_cast<int>(wanted_.pieces.size());
+    if (taken_ >= 0 && !whole && now - takenAt_ < kMoreMs) return nullptr;
+    taken_ = have;
+    takenAt_ = now;
+    auto s = std::make_shared<SceneParts>();
+    s->scene = wanted_;
+    s->style = style_;
+    s->whole = whole;
+    for (const SceneMessage::Entry& e : wanted_.pieces) if (auto p = pieces_.find(e.hash)) s->pieces.push_back(std::move(p));
+    return s;
+}
+
+void Session::shown(uint16_t number, uint32_t) {
+    // Può essere una scena di prima, finita di preparare quando ne era già arrivata un'altra: è comunque quella sullo schermo.
+    if (!greeted_ || (number != wanted_.number && number != before_.number)) return;
+    shown_ = number;
+    if (number == wanted_.number) before_ = SceneMessage{};
+    put(writeShown(number));
+}
+
+void Session::checkAnnounced(uint32_t now) {
+    if (poses_.empty()) return;
+    const Pose& p = poses_.back().pose;
+    uint16_t crc = 0xFFFF;
+    for (const auto& [number, g] : groups_) {
+        const uint8_t b[3] = {number, static_cast<uint8_t>(g.crc), static_cast<uint8_t>(g.crc >> 8)};
+        crc = crc16(b, 3, crc);
+    }
+    if (crc == p.groups) groupsWrong_ = 0;
+    else if (groupsWrong_ == 0) groupsWrong_ = stamp(now);
+    if (p.scene == 0 || p.scene == wanted_.number) sceneWrong_ = 0;
+    else if (sceneWrong_ == 0) sceneWrong_ = stamp(now);
+}
+
+bool Session::touch(uint8_t action, uint32_t token, uint32_t now) {
+    if (!greeted() || touchState_ == TouchState::Waiting) return false;
+    touchNumber_++;
+    touchAction_ = action;
+    touchToken_ = token;
+    touchState_ = TouchState::Waiting;
+    touchAt_ = touchFrom_ = touchSent_ = now;
+    put(writeTouch(touchNumber_, action, token));
+    return true;
+}
+
+void Session::tick(uint32_t now) {
+    if (!connected_ || !greeted_) return;
+    if (in_.position() != toldPosition_ && now - toldAt_ >= kTellMs) {
+        toldPosition_ = in_.position();
+        toldAt_ = now;
+        put(writeReceived(toldPosition_));
+    }
+    for (uint8_t c = 0; c < kChannels; c++) if (losses_[c].waiting && now - losses_[c].at >= kLostEveryMs) lost(c, losses_[c].reason, now);
+    if (now - statusAt_ >= kStatusMs && config_.status) {
+        statusAt_ = now;
+        Status s = config_.status();
+        s.scene = shown_;
+        put(write(s));
+    }
+    if (phone_.major != kMajor) return;
+
+    if (groupsWrong_ != 0 && now - groupsWrong_ >= kAnnouncedMs && now - groupsAsked_ >= kAskAgainMs) {
+        groupsAsked_ = now;
+        lost(1, LostReason::Groups, now);
+    }
+    if (sceneWrong_ != 0 && now - sceneWrong_ >= kAnnouncedMs && now - sceneAsked_ >= kAskAgainMs) {
+        sceneAsked_ = now;
+        lost(1, LostReason::Scene, now);
+    }
+    if (wanted_.number != 0 && now - pieceAt_ >= kMissingMs && now - missingAt_ >= kMissingMs) {
+        const bool whole = std::all_of(wanted_.pieces.begin(), wanted_.pieces.end(), [this](const SceneMessage::Entry& e) { return pieces_.has(e.hash); });
+        if (!whole) tellMissing(now);
+        // Senza il suo stile la scena non si può disegnare, anche se i pezzi ci sono tutti.
+        if (style_ == nullptr || style_->hash != wanted_.style) {
+            missingAt_ = now;
+            lost(1, LostReason::Unknown, now);
+        }
+    }
+    if (touchState_ == TouchState::Waiting) {
+        if (now - touchFrom_ >= kTouchMs) {
+            touchState_ = TouchState::Unanswered;
+            touchAt_ = now;
+        } else if (now - touchSent_ >= kTouchAgainMs) {
+            touchSent_ = now;
+            put(writeTouch(touchNumber_, touchAction_, touchToken_));
+        }
+    }
+}
+
+void Session::update(Type t, Reader& r) {
+    Updater* const u = config_.updater;
+    const auto fail = [&](Updater::Error e) {
+        updating_ = false;
+        updateSize_ = updateDone_ = 0;
+        put(writeUpdate(updatePart_, 3, 0, e));
+    };
+    if (t == Type::UpdateBegin) {
+        UpdateBegin b;
+        updating_ = false;
+        if (!read(r, b)) return fail(Updater::WrongPlace);
+        updatePart_ = b.part;
+        // Il bit della capacità dice se quella parte si può aggiornare.
+        const bool allowed = b.part <= 1 && (config_.hello.capabilities >> (3 + b.part) & 1) != 0;
+        if (u == nullptr || !allowed) return fail(Updater::NotNow);
+        uint32_t written = 0;
+        const Updater::Error e = u->begin(b, written);
+        if (e != Updater::None) return fail(e);
+        updating_ = true;
+        updateSize_ = b.size;
+        updateDone_ = updateTold_ = written;
+        put(writeUpdate(updatePart_, 0, written, 0));
+        return;
+    }
+    if (t == Type::UpdateCancel) {
+        if (updating_) u->cancel();
+        updating_ = false;
+        updateSize_ = updateDone_ = 0;
+        return;
+    }
+    if (!updating_) return;
+    if (t == Type::UpdateBlock) {
+        const uint32_t at = r.u32();
+        const size_t n = r.left();
+        const uint8_t* p = r.take(n);
+        if (r.bad() || n == 0 || at + n > updateSize_) return fail(Updater::WrongPlace);
+        // Dopo un blocco perso arrivano quelli dopo: non sono un errore, si dice da dove riprendere.
+        if (at != updateDone_) {
+            put(writeUpdate(updatePart_, 1, updateDone_, 0));
+            return;
+        }
+        const Updater::Error e = u->write(at, p, n);
+        if (e != Updater::None) return fail(e);
+        updateDone_ += static_cast<uint32_t>(n);
+        if (updateDone_ - updateTold_ >= kUpdateTell || updateDone_ == updateSize_) {
+            updateTold_ = updateDone_;
+            put(writeUpdate(updatePart_, 1, updateDone_, 0));
+        }
+    } else if (t == Type::UpdateEnd) {
+        if (updateDone_ != updateSize_) {
+            put(writeUpdate(updatePart_, 1, updateDone_, 0));
+            return;
+        }
+        const Updater::Error e = u->finish();
+        if (e != Updater::None) return fail(e);
+        updating_ = false;
+        put(writeUpdate(updatePart_, 2, updateSize_, 0));
+    }
+}
+
+}  // namespace minimap

@@ -164,6 +164,8 @@ void Raster::fill(Rgb color, int alpha, uint32_t* pixels) {
     });
 }
 
+void Raster::clear(Rgb color, uint32_t* pixels) const { solid(pixels, pixels + static_cast<size_t>(rows_) * width_, color); }
+
 void Raster::cover(Rgb color, int alpha, uint32_t* pixels) const {
     const uint32_t part = static_cast<uint32_t>(alpha + (alpha >> 7));
     const size_t all = static_cast<size_t>(rows_) * width_;

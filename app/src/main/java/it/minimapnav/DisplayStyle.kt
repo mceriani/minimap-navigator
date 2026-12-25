@@ -64,10 +64,13 @@ class DisplayStyle(style: String, private val s: RadarStyle, private val focus: 
 
     val classCount: Int get() = classes.size
 
+    /** La bandierina d'arrivo: sul telefono la disegna l'app sopra la mappa, sul display è un'icona come le altre. */
+    fun flagClass(): Int = classes.getOrPut(listOf(Drawn(layers.size, 0.0, Pass(0, Kind.ICON, 0, 1.0, size = 1.0, icon = "bandierina")))) { classes.size }
+
     /** Tutti i passaggi, dal fondo in su. */
-    fun passes(): List<Pass> = layers.indices.flatMap { i ->
-        val l = layers[i]
-        if (l.id == MapStyle.VEIL_LAYER) {
+    fun passes(): List<Pass> = (0..layers.size).flatMap { i ->
+        val l = layers.getOrNull(i)
+        if (l?.id == MapStyle.VEIL_LAYER) {
             if (focus) listOf(Pass(0, Kind.VEIL, MapStyle.VEIL_COLOR, MapStyle.veil(s).toDouble())) else emptyList()
         } else classes.entries.flatMap { (drawn, cls) -> drawn.filter { it.layer == i }.map { it.order to it.pass.copy(cls = cls) } }.sortedBy { it.first }.map { it.second }
     }

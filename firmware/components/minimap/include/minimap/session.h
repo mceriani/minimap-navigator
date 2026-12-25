@@ -50,6 +50,8 @@ private:
 
 /** Quello che serve per disegnare una scena. Non cambia più, quindi si può passare a chi la prepara in sottofondo. */
 struct SceneParts {
+    /** Il collegamento da cui viene: in un altro lo stesso numero può voler dire un'altra scena. */
+    uint32_t session;
     SceneMessage scene;
     std::shared_ptr<const Style> style;
     std::vector<std::shared_ptr<const Piece>> pieces;
@@ -83,8 +85,8 @@ public:
 
     /** Un tasto toccato. false se ce n'è già uno senza risposta. */
     bool touch(uint8_t action, uint32_t token, uint32_t now);
-    /** La scena [number] è sullo schermo. */
-    void shown(uint16_t number, uint32_t now);
+    /** Questa scena è sullo schermo. Si può ripetere a ogni fotogramma. */
+    void shown(const SceneParts& s);
     /** Cancella tutto quello che dice dove si è. */
     void forget();
 

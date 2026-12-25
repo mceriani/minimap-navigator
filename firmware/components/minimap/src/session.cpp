@@ -261,6 +261,7 @@ std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
     taken_ = have;
     takenAt_ = now;
     auto s = std::make_shared<SceneParts>();
+    s->session = phone_.session;
     s->scene = wanted_;
     s->style = style_;
     s->whole = whole;
@@ -268,7 +269,9 @@ std::shared_ptr<const SceneParts> Session::takeScene(uint32_t now) {
     return s;
 }
 
-void Session::shown(uint16_t number, uint32_t) {
+void Session::shown(const SceneParts& s) {
+    const uint16_t number = s.scene.number;
+    if (number == shown_ || s.session != phone_.session) return;
     // Può essere una scena di prima, finita di preparare quando ne era già arrivata un'altra: è comunque quella sullo schermo.
     if (!greeted_ || (number != wanted_.number && number != before_.number)) return;
     shown_ = number;

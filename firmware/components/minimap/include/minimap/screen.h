@@ -1,0 +1,173 @@
+#pragma once
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+
+#include "minimap/overlay.h"
+#include "minimap/playback.h"
+#include "minimap/scene.h"
+#include "minimap/session.h"
+
+namespace minimap {
+
+/**
+ * Lo schermo: decide che cosa si vede in ogni istante e lo disegna. Tre lavori, che sulla scheda stanno in processi diversi:
+ * [plan] prepara il fotogramma e va chiamato da chi usa anche [session]; [draw] lo disegna a strisce, anche due alla volta; [build] prepara una mappa nuova
+ * in sottofondo.
+ */
+class Screen {
+public:
+    static constexpr int kSide = 720;
+    /** Il foglio della mappa: più grande dello schermo, perché l'auto si muove e gira prima che ne arrivi un altro. */
+    static constexpr int kSheet = 1024;
+
+    /** [sheets] sono due fogli di [kSheet] x [kSheet] pixel, nella memoria grande. */
+    Screen(SessionConfig config, uint32_t* sheets[2]);
+
+    Session& session() { return session_; }
+
+    /** Il dito, in pixel dello schermo. Da chiamare a ogni lettura, anche quando non c'è. */
+    void finger(bool down, float x, float y, uint32_t now);
+    /** Il codice da scrivere sul telefono per collegarsi, o vuoto. */
+    void pairing(const std::string& code) { code_ = code; }
+    /** Chiamata quando si tiene premuto "Collega un altro telefono". */
+    std::function<void()> onForgetPhone;
+    /** C'è già un telefono abbinato: si può cambiare. */
+    bool paired = false;
+
+    /** Prepara il prossimo fotogramma. */
+    void plan(uint32_t now);
+    /** Disegna una striscia del fotogramma preparato. [raster] è largo [kSide]. */
+    void draw(Raster& raster, uint32_t* pixels) const;
+    /** true se quello che si vede cambia da solo, quindi conviene disegnare di continuo. */
+    bool lively() const { return lively_; }
+    /** Da 0 a 100. */
+    int brightness() const { return brightness_; }
+
+    /** Prepara una mappa, se ce n'è una da fare. Può durare qualche decimo di secondo. false se non c'era niente. */
+    bool build();
+
+    /** Che cosa si sta mostrando, per le prove. */
+    struct View {
+        /** Che cosa dice lo schermo sulla sua situazione. */
+        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating } notice = Waiting;
+        bool map = false, dim = false, guidance = false, route = false, greyCar = false;
+        uint16_t scene = 0;
+        /** I gruppi che si vedono. */
+        std::vector<uint8_t> groups;
+        float zoom = 0, heading = 0, doneDm = 0;
+        World at{};
+    };
+    const View& view() const { return view_; }
+
+private:
+    struct Zone {
+        float x, y, w, h;
+        uint8_t action;
+        uint32_t token;
+    };
+    /** Un gruppo dell'app già disegnato. */
+    struct Ready {
+        std::shared_ptr<const Group> group;
+        uint32_t turn = 0;
+        Overlay overlay;
+        std::vector<Zone> zones, free;
+    };
+    struct Placed {
+        const Sprite* sprite;
+        Pt at;
+        int alpha;
+    };
+    struct Seen {
+        float alpha = 0;
+        uint32_t at = 0;
+        bool shown = false;
+    };
+    struct Label {
+        Sprite sprite;
+        uint32_t used = 0;
+    };
+
+    void situation(uint32_t now);
+    void map(const Moment& m, uint32_t now);
+    void overlays(uint32_t now);
+    void vectors(const Moment& m);
+    void place(const Moment& m, uint32_t now);
+    void order(const Moment& m);
+    void notice(uint32_t now);
+    const Sprite* sprite(const MapScene::Sign& s, bool mayMake);
+    void prepareGroup(Ready& r, const std::shared_ptr<const Group>& g);
+    void dress(Drawing& d, const Element& e) const;
+    bool guidanceWorks(uint32_t now) const;
+
+    Session session_;
+    Playback playback_;
+    View view_;
+    bool lively_ = false;
+    int brightness_ = 100;
+
+    // --- Situazione
+    bool everLive_ = false, live_ = false;
+    uint32_t liveAt_ = 0, connectedAt_ = 0, planned_ = 0;
+    uint32_t invalidSince_ = 0;
+    bool hasMoment_ = false;
+    Moment moment_{};
+    std::string code_;
+
+    // --- Mappa: la scena che si vede, e quella che si prepara
+    std::shared_ptr<const MapScene> scene_;
+    struct Order {
+        std::shared_ptr<const SceneParts> parts;
+        World centre;
+        int sheet;
+    };
+    std::mutex mutex_;
+    std::unique_ptr<Order> order_;
+    std::shared_ptr<const MapScene> done_;
+    bool building_ = false;
+    std::atomic<bool> stop_{false};
+    std::unique_ptr<Sheet> sheets_[2];
+    Raster builder_;
+    /** L'ultima scena presa dalla sessione. */
+    std::shared_ptr<const SceneParts> wanted_;
+
+    // --- Fotogramma
+    bool drawMap_ = false;
+    int dim_ = 0;
+    int32_t u_ = 0, v_ = 0, du_ = 0, dv_ = 0;
+    uint32_t outside_ = 0;
+    Drawing vectors_;
+    Frame frame_;
+    std::vector<Placed> placed_;
+    struct Shown {
+        const Overlay* overlay;
+        int alpha;
+    };
+    std::vector<Shown> shown_;
+    std::map<uint8_t, Ready> ready_;
+    std::map<uint32_t, Seen> seen_;
+    std::map<uint64_t, Label> labels_;
+    std::vector<Zone> free_;
+    Overlay car_, greyCar_, notice_, pressed_, forget_;
+    std::shared_ptr<const Symbol> carSymbol_;
+    int16_t carAt_[2] = {};
+    std::string noticeText_;
+    const void* style_ = nullptr;
+
+    // --- Dito
+    bool down_ = false;
+    int held_ = -1;
+    uint32_t heldSince_ = 0;
+    struct Arm {
+        uint32_t token = 0, since = 0;
+        bool lifted = false, known = false;
+    };
+    /** Per ogni azione: da quando c'è quel gettone, e se il dito si è alzato da allora. */
+    std::map<uint8_t, Arm> arms_;
+    Zone zone_{};
+    uint32_t forgetSince_ = 0;
+};
+
+}  // namespace minimap

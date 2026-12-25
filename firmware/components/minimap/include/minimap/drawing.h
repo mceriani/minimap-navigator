@@ -9,8 +9,10 @@ namespace minimap {
 
 /** Una forma della mappa, con i punti in pixel dello zoom di riferimento, attorno a un punto fermo della scena. */
 struct Shape {
+    /** Un nastro è un'area che si colora quando si tracciano le linee: ha già la sua larghezza. */
+    enum Kind : uint8_t { Line, Area, Ribbon };
     uint8_t cls;
-    bool area;
+    Kind kind;
     std::vector<Pt> pts;
     std::vector<uint32_t> ends;
 };
@@ -45,11 +47,14 @@ public:
 
     /** Qui si aggiungono i contorni; poi [paint] colora quelli aggiunti dall'ultima volta. */
     Rings& rings() { return rings_; }
+    const Rings& outlines() const { return rings_; }
     void paint(Rgb color, uint8_t alpha);
     /** Copre tutto quello che c'è sotto. */
     void veil(Rgb color, uint8_t alpha);
 
     void build(Rgb background, const std::vector<Pass>& passes, const std::vector<Shape>& shapes);
+    /** Aggiunge i contorni di [s] disegnata con [p], senza colorarli. */
+    void add(const Pass& p, const Shape& s);
 
     size_t points() const { return rings_.pts.size(); }
     bool empty() const { return ops_.empty(); }

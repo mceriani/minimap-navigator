@@ -1,0 +1,158 @@
+/**
+ * Lo schermo simulato: il firmware vero, senza la scheda. Legge comandi, uno per riga, e a ognuno risponde con i pacchetti che manderebbe al telefono
+ * ("p BYTE"), eventuali righe di risposta, e un punto. I tempi sono in millisecondi.
+ *   C ora lunghezza     il telefono si è collegato; lunghezza del pacchetto più lungo
+ *   D ora               si è scollegato
+ *   P ora BYTE          pacchetto dal telefono
+ *   F ora               un fotogramma
+ *   T ora giù x y       il dito
+ *   I FILE              scrive l'ultimo fotogramma in un'immagine PPM
+ *   S                   che cosa si vede e che cosa ha ricevuto
+ *   A                   spento e riacceso
+ *   K CODICE            mostra il codice di abbinamento
+ * Il foglio della mappa si prepara ogni 300 ms, come se ci volesse quel tempo.
+ */
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+
+#include "minimap/screen.h"
+
+using namespace minimap;
+
+namespace {
+
+Bytes unhex(const std::string& h) {
+    Bytes b;
+    for (size_t i = 0; i + 1 < h.size(); i += 2) b.push_back(static_cast<uint8_t>(std::stoi(h.substr(i, 2), nullptr, 16)));
+    return b;
+}
+
+void hex(const Bytes& b) {
+    static const char* const digits = "0123456789abcdef";
+    std::string s = "p ";
+    for (const uint8_t x : b) {
+        s += digits[x >> 4];
+        s += digits[x & 15];
+    }
+    std::cout << s << "\n";
+}
+
+/** Un aggiornamento finto: tiene i byte e controlla solo che ci siano tutti. */
+class FakeUpdater : public Updater {
+public:
+    Error begin(const UpdateBegin& m, uint32_t& written) override {
+        if (m.sha256 != sha_) bytes.clear();
+        sha_ = m.sha256;
+        size_ = m.size;
+        written = static_cast<uint32_t>(bytes.size());
+        return None;
+    }
+    Error write(uint32_t at, const uint8_t* p, size_t n) override {
+        if (at != bytes.size()) return WriteFailed;
+        bytes.insert(bytes.end(), p, p + n);
+        return None;
+    }
+    Error finish() override { return bytes.size() == size_ ? None : BadHash; }
+    void cancel() override { bytes.clear(); }
+    Bytes bytes;
+
+private:
+    std::array<uint8_t, 32> sha_{};
+    size_t size_ = 0;
+};
+
+struct Device {
+    std::vector<uint32_t> memory[2] = {std::vector<uint32_t>(Screen::kSheet * Screen::kSheet), std::vector<uint32_t>(Screen::kSheet * Screen::kSheet)};
+    FakeUpdater updater;
+    std::unique_ptr<Screen> screen;
+    uint32_t boot = 100, builtAt = 0;
+
+    void start() {
+        SessionConfig c;
+        c.hello = {boot++, 0b1100, 720, 720, 8192, 4 * 1024 * 1024, 32767, 301, "prova", "prova"};
+        c.send = [](const Bytes& b) { hex(b); return true; };
+        c.status = [] { return Status{0, 30, 40, 20000, 0, 1}; };
+        c.updater = &updater;
+        uint32_t* sheets[2] = {memory[0].data(), memory[1].data()};
+        screen = std::make_unique<Screen>(std::move(c), sheets);
+    }
+};
+
+const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento"};
+
+}  // namespace
+
+int main() {
+    std::ios::sync_with_stdio(false);
+    Device d;
+    d.start();
+    Raster raster(Screen::kSide, 48);
+    std::vector<uint32_t> pixels(Screen::kSide * Screen::kSide);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream in(line);
+        std::string what, text;
+        uint32_t now = 0;
+        in >> what;
+        Session& s = d.screen->session();
+        if (what == "C") {
+            size_t most = 20;
+            in >> now >> most;
+            s.connect(most, now);
+        } else if (what == "D") {
+            s.disconnect();
+        } else if (what == "P") {
+            in >> now >> text;
+            const Bytes b = unhex(text);
+            s.packet(b.data(), b.size(), now);
+        } else if (what == "F") {
+            in >> now;
+            s.tick(now);
+            d.screen->plan(now);
+            if (now - d.builtAt >= 300) {
+                d.builtAt = now;
+                d.screen->build();
+            }
+        } else if (what == "T") {
+            int down = 0;
+            float x = 0, y = 0;
+            in >> now >> down >> x >> y;
+            d.screen->finger(down != 0, x, y, now);
+        } else if (what == "I") {
+            in >> text;
+            for (int y = 0; y < Screen::kSide; y += 48) {
+                raster.strip(y, std::min(48, Screen::kSide - y));
+                d.screen->draw(raster, &pixels[static_cast<size_t>(y) * Screen::kSide]);
+            }
+            std::ofstream out(text, std::ios::binary);
+            out << "P6 720 720 255\n";
+            std::string row(720 * 3, '\0');
+            for (int y = 0; y < 720; y++) {
+                for (int x = 0; x < 720; x++) {
+                    const float dx = static_cast<float>(x) - 359.5f, dy = static_cast<float>(y) - 359.5f;
+                    const uint32_t p = dx * dx + dy * dy < 360 * 360 ? pixels[static_cast<size_t>(y) * 720 + x] : 0;
+                    row[3 * x] = static_cast<char>(p >> 16);
+                    row[3 * x + 1] = static_cast<char>(p >> 8);
+                    row[3 * x + 2] = static_cast<char>(p);
+                }
+                out << row;
+            }
+        } else if (what == "K") {
+            in >> text;
+            d.screen->pairing(text);
+        } else if (what == "A") {
+            d.start();
+        } else if (what == "S") {
+            const Screen::View& v = d.screen->view();
+            std::cout << "s avviso=" << kNotices[v.notice] << " mappa=" << v.map << " spenta=" << v.dim << " guida=" << v.guidance << " linea=" << v.route << " grigia=" << v.greyCar
+                      << " scena=" << v.scene << " x=" << v.at.x << " y=" << v.at.y << " zoom=" << v.zoom << " fatti=" << v.doneDm << " gruppi=";
+            for (const uint8_t g : v.groups) std::cout << int(g) << ",";
+            std::cout << " ricevuti=";
+            for (const auto& [n, g] : s.groups()) std::cout << int(n) << ":" << g.crc << ",";
+            std::cout << " mostrata=" << s.shownScene() << " stile=" << (s.style() ? s.style()->hash : 0) << " tocco=" << int(s.touchState()) << " firmware=" << d.updater.bytes.size() << "\n";
+        }
+        std::cout << "." << std::endl;
+    }
+}

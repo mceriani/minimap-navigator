@@ -1,0 +1,615 @@
+#include "minimap/screen.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "minimap/font.h"
+
+namespace minimap {
+
+namespace {
+
+constexpr float kMiddle = Screen::kSide / 2.0f;
+constexpr float kHalfSheet = Screen::kSheet / 2.0f;
+constexpr int kBuildRows = 32;
+
+// I tempi della tabella "Dati vecchi" del protocollo.
+constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
+constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
+/** Icone e nomi compaiono e spariscono in questo tempo. */
+constexpr float kFadeMs = 250;
+/** Dove si centra il foglio: tra l'auto e il centro del cerchio, perché girando il cerchio si sposta attorno all'auto. */
+constexpr float kAhead = 0.6f;
+/** Di quanti pixel il centro del cerchio può allontanarsi dal centro del foglio prima di prepararne un altro. */
+constexpr float kDrift = 95;
+/** Una scena con priorità sotto a questa sta anche sulla linea del percorso: sono i semafori da contare. */
+constexpr int kOnRoute = 16;
+
+const Color kWhite{0xffffff, 255}, kInk{0x090b0f, 224}, kSoft{0xdfe3e8, 255};
+constexpr Rgb kNight = 0x0b0d10, kCard = 0x0c0e12;
+
+float quarters(int v) { return static_cast<float>(v) / 4; }
+bool hit(float x, float y, float zx, float zy, float w, float h) { return x >= zx && x <= zx + w && y >= zy && y <= zy + h; }
+
+/** Una scritta su una fascetta scura, centrata in alto a [y]. */
+void pill(Drawing& d, const std::string& text, float y, float size) {
+    const float w = std::min(textWidth(text, Face::Bold, size), 560.0f);
+    addRoundRect(d.rings(), kMiddle - w / 2 - 28, y - size * 1.05f, w + 56, size * 2.1f, size * 1.05f);
+    d.paint(kCard, 235);
+    addLabel(d, text, Face::Bold, size, {kMiddle, y + size * 0.36f}, 1, 560, kWhite, 0, kInk);
+}
+
+}  // namespace
+
+Screen::Screen(SessionConfig config, uint32_t* sheets[2]) : session_(std::move(config)), builder_(kSheet, kBuildRows) {
+    for (int i = 0; i < 2; i++) sheets_[i] = std::make_unique<Sheet>(kSheet, sheets[i]);
+}
+
+// ---------------------------------------------------------------- che cosa si vede
+
+bool Screen::guidanceWorks(uint32_t now) const {
+    if (!live_ || view_.dim) return false;
+    if (invalidSince_ != 0 && now - invalidSince_ >= kInvalidMs) return false;
+    return session_.groupsWrongSince() == 0 || now - session_.groupsWrongSince() < kWrongGroupsMs;
+}
+
+void Screen::situation(uint32_t now) {
+    view_ = View();
+    const auto& poses = session_.poses();
+    const bool fresh = session_.greeted() && !poses.empty() && session_.groupsWrongSince() == 0 && (poses.back().pose.scene == 0 || session_.shownScene() != 0);
+    if (fresh) live_ = true;
+    if (!session_.greeted()) live_ = false;
+    const bool recent = !poses.empty() && now - poses.back().at < kLostMs;
+    // Appena ricollegati si aspetta che ci sia tutto; ma se poi manca qualcosa, la mappa di prima resta.
+    if (session_.greeted() && poses.empty()) live_ = false;
+    if (live_ && recent) {
+        liveAt_ = now;
+        everLive_ = true;
+    } else if (everLive_ && now - liveAt_ >= kForgetMs) {
+        // Dov'era l'auto non deve restare in memoria.
+        everLive_ = live_ = false;
+        session_.forget();
+        scene_ = nullptr;
+        wanted_ = nullptr;
+        hasMoment_ = false;
+        seen_.clear();
+        labels_.clear();
+        ready_.clear();
+        playback_.reset();
+        stop_ = true;
+        const std::lock_guard<std::mutex> lock(mutex_);
+        order_ = nullptr;
+        if (done_ != nullptr) building_ = false;
+        done_ = nullptr;
+    }
+    view_.dim = everLive_ && !(live_ && recent);
+
+    // Un punto non valido non sposta l'auto: resta sull'ultimo buono.
+    Moment m{};
+    if (live_ && !view_.dim && playback_.at(poses, session_.phone().delayMs, now, m)) {
+        const bool valid = (m.pose.flags & Pose::Valid) != 0;
+        if (valid) {
+            moment_ = m;
+            hasMoment_ = true;
+            invalidSince_ = 0;
+        } else {
+            moment_.pose = m.pose;
+            if (invalidSince_ == 0) invalidSince_ = now == 0 ? 1 : now;
+        }
+    }
+    if (!session_.greeted()) playback_.reset();
+    view_.greyCar = invalidSince_ != 0;
+    view_.map = everLive_ && hasMoment_ && scene_ != nullptr;
+    view_.guidance = guidanceWorks(now);
+    if (hasMoment_) {
+        view_.zoom = moment_.zoom;
+        view_.heading = moment_.heading;
+        view_.doneDm = moment_.doneDm;
+        view_.at = moment_.at;
+    }
+
+    if (!code_.empty()) view_.notice = View::Code;
+    else if (session_.updateSize() != 0) view_.notice = View::Updating;
+    else if (session_.wrongVersion()) view_.notice = View::WrongVersion;
+    else if (view_.dim) view_.notice = View::Lost;
+    else if (!everLive_) view_.notice = View::Waiting;
+    else if (session_.touchState() == Session::TouchState::Unanswered && now - session_.touchAt() < kNoAnswerMs) view_.notice = View::NoAnswer;
+    else if (view_.map) {
+        const SceneMessage& s = scene_->parts->scene;
+        const float dx = static_cast<float>(static_cast<int32_t>(moment_.at.x - s.centre.x)), dy = static_cast<float>(static_cast<int32_t>(moment_.at.y - s.centre.y));
+        const bool out = std::hypot(dx, dy) > static_cast<float>(s.radiusDm) / 10 * unitsPerMeter(moment_.at);
+        view_.notice = out ? View::Coming : View::None;
+    } else {
+        view_.notice = hasMoment_ && moment_.pose.scene != 0 ? View::Coming : View::None;
+    }
+}
+
+void Screen::plan(uint32_t now) {
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (done_ != nullptr) {
+            // Tutta in una volta: da questo fotogramma si vede la mappa nuova. Il foglio di prima si può riusare.
+            scene_ = std::move(done_);
+            done_ = nullptr;
+            building_ = false;
+        }
+    }
+    situation(now);
+    // Il telefono sa che una scena è sullo schermo quando lo è davvero.
+    if (scene_ != nullptr) session_.shown(*scene_->parts);
+    if (hasMoment_ || !session_.poses().empty()) order(hasMoment_ ? moment_ : Moment{session_.poses().back().pose.at, 0, 0, 0, 0, 0, session_.poses().back().pose});
+
+    shown_.clear();
+    placed_.clear();
+    free_.clear();
+    vectors_.clear();
+    drawMap_ = view_.map;
+    dim_ = view_.dim ? 128 : 0;
+    const uint32_t passed = now - planned_;
+    planned_ = now;
+    lively_ = view_.map && !view_.dim;
+    // Prima i gruppi: dicono dove la mappa deve lasciare libero.
+    overlays(now);
+    if (view_.map) {
+        map(moment_, now);
+        vectors(moment_);
+        place(moment_, passed);
+    }
+    notice(now);
+}
+
+/** Chiede una mappa nuova quando ne è arrivata una, o quando l'auto è andata troppo in là su quella che c'è. */
+void Screen::order(const Moment& m) {
+    const uint32_t now = planned_;
+    if (auto s = session_.takeScene(now)) {
+        // Quella che si sta preparando è già vecchia solo se ha un altro numero: se arrivano altri pezzi si finisce, che è meglio di niente.
+        if (building_ && wanted_ != nullptr && wanted_->scene.number != s->scene.number && scene_ != nullptr) stop_ = true;
+        wanted_ = std::move(s);
+        const std::lock_guard<std::mutex> lock(mutex_);
+        order_ = nullptr;
+    }
+    if (wanted_ == nullptr) return;
+    const float zoom = static_cast<float>(wanted_->scene.zoom) / 2048;
+    const float perUnit = 512 * static_cast<float>(wanted_->style->pixelsPerDp) / 256 * std::exp2(zoom - 32);
+    const float ahead = quarters(wanted_->style->carY) - kMiddle, side = quarters(wanted_->style->carX) - kMiddle;
+    const float cs = std::cos(m.heading), sn = std::sin(m.heading);
+    // Dall'auto al centro del cerchio, sulla mappa: sullo schermo è (-side, -ahead).
+    const Pt middle = {-side * cs + ahead * sn, -side * sn - ahead * cs};
+    if (scene_ != nullptr && scene_->parts == wanted_) {
+        const Pt car = scene_->place(m.at);
+        const float far = std::hypot(car.x + middle.x, car.y + middle.y);
+        if (far < kDrift) return;
+        // Da fermi, e senza girare, un foglio nuovo sarebbe uguale: serve solo se avvicina il centro.
+        if (far < std::hypot(middle.x, middle.y) * (1 - kAhead) + 8) return;
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (building_ || order_ != nullptr) return;
+    const World centre = {m.at.x + static_cast<uint32_t>(static_cast<int32_t>(std::lround(middle.x * kAhead / perUnit))),
+                          m.at.y + static_cast<uint32_t>(static_cast<int32_t>(std::lround(middle.y * kAhead / perUnit)))};
+    const int sheet = scene_ != nullptr && scene_->sheet == sheets_[0].get() ? 1 : 0;
+    order_ = std::make_unique<Order>(Order{wanted_, centre, sheet});
+    building_ = true;
+    stop_ = false;
+}
+
+bool Screen::build() {
+    std::unique_ptr<Order> o;
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        o = std::move(order_);
+        if (o == nullptr) {
+            // Un ordine tolto prima di cominciarlo.
+            if (building_ && done_ == nullptr) building_ = false;
+            return false;
+        }
+    }
+    auto s = prepare(std::move(o->parts), o->centre, *sheets_[o->sheet], builder_, kBuildRows, stop_);
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (s != nullptr && !stop_) done_ = std::move(s);
+    else building_ = false;
+    return true;
+}
+
+// ---------------------------------------------------------------- mappa
+
+void Screen::map(const Moment& m, uint32_t) {
+    const Style& style = *scene_->parts->style;
+    const float scale = std::exp2(m.zoom - scene_->zoom);
+    const Pt car = scene_->place(m.at);
+    const float cx = quarters(style.carX), cy = quarters(style.carY);
+    const float cs = std::cos(m.heading) / scale, sn = std::sin(m.heading) / scale;
+    // Il punto del foglio sotto il centro del primo pixel dello schermo.
+    const float dx = 0.5f - cx, dy = 0.5f - cy;
+    const float u = kHalfSheet + car.x + dx * cs - dy * sn - 0.5f, v = kHalfSheet + car.y + dx * sn + dy * cs - 0.5f;
+    const auto fixed = [](float a) { return static_cast<int32_t>(std::clamp(a, -16000.0f, 16000.0f) * 65536); };
+    u_ = fixed(u);
+    v_ = fixed(v);
+    du_ = fixed(cs);
+    dv_ = fixed(sn);
+    outside_ = style.background;
+    if (!view_.dim && m.pose.brightness != 255) brightness_ = std::clamp<int>(m.pose.brightness, 5, 100);
+    else if (!view_.dim) brightness_ = 100;
+    view_.scene = scene_->number();
+}
+
+void Screen::vectors(const Moment& m) {
+    const Style& style = *scene_->parts->style;
+    const Camera c = {scene_->place(m.at), {quarters(style.carX), quarters(style.carY)}, -m.heading, std::exp2(m.zoom - scene_->zoom)};
+    const float cs = std::cos(c.turn) * c.scale, sn = std::sin(c.turn) * c.scale;
+    const auto onScreen = [&](Pt p) { return Pt{c.car.x + (p.x - c.at.x) * cs - (p.y - c.at.y) * sn, c.car.y + (p.x - c.at.x) * sn + (p.y - c.at.y) * cs}; };
+    // La linea di un percorso che non è più quello non si mostra mai.
+    const uint16_t route = scene_->parts->scene.route;
+    view_.route = route != 0 && route == m.pose.route && !view_.dim && live_;
+
+    std::vector<Pt> part;
+    for (const MapScene::Over& o : scene_->over) {
+        if (o.pass.kind == Pass::Veil) {
+            vectors_.veil(o.pass.color, o.pass.alpha);
+            continue;
+        }
+        for (const Shape& s : o.shapes) {
+            if (o.yields) {
+                // Una freccia sotto un numero o tagliata dal bordo non si capisce: si toglie intera.
+                Pt mid{0, 0};
+                for (const Pt p : s.pts) mid = {mid.x + p.x, mid.y + p.y};
+                const Pt q = onScreen({mid.x / static_cast<float>(s.pts.size()), mid.y / static_cast<float>(s.pts.size())});
+                const float reach = std::hypot(s.pts[0].x - mid.x / static_cast<float>(s.pts.size()), s.pts[0].y - mid.y / static_cast<float>(s.pts.size())) * c.scale + 4;
+                if (std::hypot(q.x - kMiddle, q.y - kMiddle) + reach > kMiddle) continue;
+                if (std::any_of(free_.begin(), free_.end(), [&](const Zone& z) { return hit(q.x, q.y, z.x - reach, z.y - reach, z.w + 2 * reach, z.h + 2 * reach); })) continue;
+            }
+            vectors_.add(o.pass, s);
+        }
+        if (view_.route) {
+            for (const uint16_t i : o.route) {
+                const MapScene::Stretch& s = scene_->route[i];
+                const float from = o.ahead ? m.doneDm : -1e9f, to = o.ahead ? m.colouredDm : 1e9f;
+                part.clear();
+                for (size_t k = 1; k < s.pts.size(); k++) {
+                    const float a = static_cast<float>(s.along[k - 1]), b = static_cast<float>(s.along[k]);
+                    if (b < from || a > to || b < a) continue;
+                    const auto at = [&](float dm) {
+                        const float f = b > a ? std::clamp((dm - a) / (b - a), 0.0f, 1.0f) : 0;
+                        return Pt{s.pts[k - 1].x + (s.pts[k].x - s.pts[k - 1].x) * f, s.pts[k - 1].y + (s.pts[k].y - s.pts[k - 1].y) * f};
+                    };
+                    if (part.empty()) part.push_back(at(std::max(from, a)));
+                    part.push_back(at(std::min(to, b)));
+                }
+                if (part.size() > 1) addLine(vectors_.rings(), part.data(), static_cast<int>(part.size()), o.pass.width / 2, o.pass.caps, o.pass.join);
+            }
+        }
+        vectors_.paint(o.pass.color, o.pass.alpha);
+    }
+    frame_.place(vectors_, c, kSide, kSide);
+}
+
+const Sprite* Screen::sprite(const MapScene::Sign& s, bool mayMake) {
+    // Lo stesso nome in due posti è un disegno solo.
+    uint64_t key = fnv64(reinterpret_cast<const uint8_t*>(s.text.data()), s.text.size()) ^ static_cast<uint64_t>(s.symbol) << 48;
+    key = key * 31 + s.pass->cls;
+    const auto it = labels_.find(key);
+    if (it != labels_.end()) {
+        it->second.used = planned_;
+        return &it->second.sprite;
+    }
+    if (!mayMake) return nullptr;
+    const float ppdp = static_cast<float>(scene_->parts->style->pixelsPerDp) / 256;
+    Drawing d;
+    if (s.text.empty()) {
+        const auto symbol = session_.symbol(s.symbol);
+        if (symbol == nullptr) return nullptr;
+        addSymbol(d, *symbol, {0, 0}, static_cast<float>(symbol->side) / 16 * ppdp * static_cast<float>(s.pass->size) / 256, s.angle, s.pass->color);
+    } else {
+        const float size = static_cast<float>(s.pass->size) / 16 * ppdp;
+        addLabel(d, s.text, static_cast<Face>(s.pass->face), size, {0, size * 0.3555f}, 1, 420, {s.pass->color.rgb, 255}, static_cast<float>(s.pass->haloWidth) / 16 * ppdp * 2,
+                 {s.pass->halo, 255});
+    }
+    if (labels_.size() >= 96) {
+        // Via quello che non si usa da più tempo, ma mai uno di questo fotogramma: qualcuno lo sta indicando.
+        auto oldest = labels_.begin();
+        for (auto k = labels_.begin(); k != labels_.end(); ++k) if (planned_ - k->second.used > planned_ - oldest->second.used) oldest = k;
+        if (oldest->second.used == planned_) return nullptr;
+        labels_.erase(oldest);
+    }
+    Label& l = labels_[key];
+    l.sprite = Sprite(d);
+    l.used = planned_;
+    return &l.sprite;
+}
+
+void Screen::place(const Moment& m, uint32_t passed) {
+    if (style_ != scene_->parts->style.get()) {
+        // Colori nuovi: nomi e icone si rifanno.
+        style_ = scene_->parts->style.get();
+        labels_.clear();
+    }
+    const Style& style = *scene_->parts->style;
+    const Pt at = scene_->place(m.at);
+    const float scale = std::exp2(m.zoom - scene_->zoom), cs = std::cos(-m.heading) * scale, sn = std::sin(-m.heading) * scale;
+    const float cx = quarters(style.carX), cy = quarters(style.carY);
+    const auto onScreen = [&](Pt p) { return Pt{cx + (p.x - at.x) * cs - (p.y - at.y) * sn, cy + (p.x - at.x) * sn + (p.y - at.y) * cs}; };
+
+    struct Box {
+        float x0, y0, x1, y1;
+        bool touches(const Box& b) const { return x0 < b.x1 && b.x0 < x1 && y0 < b.y1 && b.y0 < y1; }
+    };
+    std::vector<Box> taken, line;
+    for (const Zone& z : free_) taken.push_back({z.x, z.y, z.x + z.w, z.y + z.h});
+    // L'auto.
+    taken.push_back({cx - 26, cy - 34, cx + 26, cy + 28});
+    if (view_.route) {
+        // La linea resta pulita: tanti quadretti in fila, uno ogni mezzo quadretto.
+        constexpr float kHalf = 15, kEvery = 20;
+        for (const MapScene::Stretch& s : scene_->route) {
+            float left = 0;
+            for (size_t k = 1; k < s.pts.size(); k++) {
+                const Pt a = onScreen(s.pts[k - 1]), b = onScreen(s.pts[k]);
+                const float length = std::hypot(b.x - a.x, b.y - a.y);
+                if (std::min(a.x, b.x) > kSide || std::max(a.x, b.x) < 0 || std::min(a.y, b.y) > kSide || std::max(a.y, b.y) < 0) continue;
+                for (; left < length; left += kEvery) {
+                    const Pt p = {a.x + (b.x - a.x) * left / length, a.y + (b.y - a.y) * left / length};
+                    line.push_back({p.x - kHalf, p.y - kHalf, p.x + kHalf, p.y + kHalf});
+                }
+                left -= length;
+            }
+        }
+    }
+
+    struct Candidate {
+        const MapScene::Sign* sign;
+        Seen* seen;
+        Pt at;
+    };
+    std::vector<Candidate> near;
+    for (const MapScene::Sign& s : scene_->signs) {
+        const Pt p = onScreen(s.at);
+        if (std::hypot(p.x - kMiddle, p.y - kMiddle) > kMiddle) continue;
+        Seen& e = seen_[s.key];
+        near.push_back({&s, &e, p});
+    }
+    // A pari importanza passa prima chi si vede già: girando la mappa due nomi vicini non si alternano.
+    std::stable_sort(near.begin(), near.end(), [](const Candidate& a, const Candidate& b) {
+        return a.sign->priority != b.sign->priority ? a.sign->priority < b.sign->priority : a.seen->shown > b.seen->shown;
+    });
+    int made = 0;
+    const float step = 255 * static_cast<float>(std::min<uint32_t>(passed, 100)) / kFadeMs;
+    for (const Candidate& c : near) {
+        const size_t before = labels_.size();
+        const Sprite* s = sprite(*c.sign, made < 2);
+        made += labels_.size() != before;
+        c.seen->at = planned_;
+        if (s == nullptr) continue;
+        const float room = c.sign->text.empty() ? 2 : 8;
+        const Box b = {c.at.x + s->left() - room, c.at.y + s->top() - room, c.at.x + s->right() + room, c.at.y + s->bottom() + room};
+        // Tutto dentro il cerchio: mezzo nome non serve.
+        const float ex = std::max(std::fabs(b.x0 - kMiddle), std::fabs(b.x1 - kMiddle)), ey = std::max(std::fabs(b.y0 - kMiddle), std::fabs(b.y1 - kMiddle));
+        bool fits = std::hypot(ex, ey) < kMiddle && std::none_of(taken.begin(), taken.end(), [&](const Box& t) { return t.touches(b); });
+        if (fits && c.sign->priority >= kOnRoute) fits = std::none_of(line.begin(), line.end(), [&](const Box& t) { return t.touches(b); });
+        c.seen->shown = fits;
+        if (fits) taken.push_back(b);
+        c.seen->alpha = std::clamp(c.seen->alpha + (fits ? step : -step), 0.0f, 255.0f);
+        const int alpha = static_cast<int>(c.seen->alpha) * c.sign->pass->color.alpha / 255;
+        // Mentre spariscono restano dove sono, ma non sotto le scritte.
+        if (alpha > 0) placed_.push_back({s, c.at, alpha});
+    }
+    for (auto it = seen_.begin(); it != seen_.end();) it = it->second.at != planned_ ? seen_.erase(it) : std::next(it);
+    // I primi stanno sopra.
+    std::reverse(placed_.begin(), placed_.end());
+}
+
+// ---------------------------------------------------------------- interfaccia
+
+void Screen::dress(Drawing& d, const Element& e) const {
+    const float x = quarters(e.x), y = quarters(e.y), size = quarters(e.size);
+    switch (e.kind) {
+        case Element::Box:
+            addRoundRect(d.rings(), x, y, quarters(e.w), quarters(e.h), size);
+            d.paint(e.color.rgb, e.color.alpha);
+            if (e.border > 0) {
+                Rings r;
+                addRoundRect(r, x, y, quarters(e.w), quarters(e.h), size);
+                if (!r.pts.empty()) addBorder(d.rings(), r.pts.data(), static_cast<int>(r.pts.size()), quarters(e.border) / 2);
+                d.paint(e.borderColor.rgb, e.borderColor.alpha);
+            }
+            break;
+        case Element::Text:
+            addLabel(d, e.text, static_cast<Face>(e.face), size, {x, y}, e.mode, quarters(e.w), e.color, quarters(e.border), e.borderColor);
+            break;
+        case Element::Symbol:
+            if (const auto s = session_.symbol(e.symbol)) addSymbol(d, *s, {x, y}, size, static_cast<float>(e.angle) * (6.2831853f / 65536), e.color);
+            break;
+        case Element::Line:
+            addLine(d.rings(), e.pts.data(), static_cast<int>(e.pts.size()), size / 2, (e.mode & 1) != 0);
+            d.paint(e.color.rgb, e.color.alpha);
+            break;
+        case Element::Arc:
+            addArc(d.rings(), {x, y}, quarters(e.w), static_cast<float>(e.start) / 64, static_cast<float>(e.sweep) / 64, size / 2, (e.mode & 1) != 0);
+            d.paint(e.color.rgb, e.color.alpha);
+            break;
+        default:
+            break;
+    }
+}
+
+void Screen::prepareGroup(Ready& r, const std::shared_ptr<const Group>& g) {
+    const bool symbols = std::any_of(g->elements.begin(), g->elements.end(), [](const Element& e) { return e.kind == Element::Symbol; });
+    if (r.group == g && (!symbols || r.turn == session_.groupsTurn())) return;
+    r.group = g;
+    r.turn = session_.groupsTurn();
+    r.zones.clear();
+    r.free.clear();
+    Drawing d;
+    for (const Element& e : g->elements) {
+        const Zone z = {quarters(e.x), quarters(e.y), quarters(e.w), quarters(e.h), e.mode, e.token};
+        if (e.kind == Element::Touch) r.zones.push_back(z);
+        else if (e.kind == Element::Free) r.free.push_back(z);
+        else dress(d, e);
+    }
+    r.overlay = Overlay(d, kSide, kSide);
+}
+
+void Screen::overlays(uint32_t now) {
+    const auto& groups = session_.groups();
+    for (auto it = ready_.begin(); it != ready_.end();) it = groups.count(it->first) == 0 ? ready_.erase(it) : std::next(it);
+    std::map<uint8_t, Arm> arms;
+    if (live_ && !view_.dim) {
+        for (const auto& [number, kept] : groups) {
+            const Group& g = *kept.group;
+            if (g.lifeDs != 0 && now - kept.since >= g.lifeDs * 100u) continue;
+            const Pose& p = moment_.pose;
+            // Una svolta superata, o di un percorso che non c'è più, non si mostra mai.
+            if (g.route != 0 && hasMoment_ && g.route != p.route) continue;
+            if (g.untilDm != 0 && hasMoment_ && moment_.doneDm > static_cast<float>(g.untilDm)) continue;
+            if ((g.options & Group::Guidance) != 0 && !view_.guidance) continue;
+            Ready& r = ready_[number];
+            prepareGroup(r, kept.group);
+            shown_.push_back({&r.overlay, 255});
+            view_.groups.push_back(number);
+            free_.insert(free_.end(), r.free.begin(), r.free.end());
+            for (const Zone& z : r.zones) {
+                Arm a = arms_.count(z.action) != 0 ? arms_[z.action] : Arm();
+                if (!a.known || a.token != z.token) a = {z.token, now, !down_, true};
+                arms[z.action] = a;
+            }
+        }
+    }
+    arms_ = std::move(arms);
+}
+
+void Screen::notice(uint32_t now) {
+    if (!view_.map && !code_.empty()) lively_ = false;
+    if (view_.map && !view_.dim) {
+        const Style& style = *scene_->parts->style;
+        const auto symbol = session_.symbol(style.carSymbol);
+        if (symbol != nullptr && (symbol != carSymbol_ || carAt_[0] != style.carX || carAt_[1] != style.carY)) {
+            carSymbol_ = symbol;
+            carAt_[0] = style.carX;
+            carAt_[1] = style.carY;
+            const Pt at = {quarters(style.carX), quarters(style.carY)};
+            const float side = static_cast<float>(symbol->side) / 16 * static_cast<float>(style.pixelsPerDp) / 256;
+            Drawing d;
+            addSymbol(d, *symbol, at, side, 0, kWhite);
+            car_ = Overlay(d, kSide, kSide);
+            Symbol grey = *symbol;
+            for (SymbolPart& p : grey.parts) p.color.rgb = blend(p.color.rgb, 0x6b7280, 170);
+            d.clear();
+            addSymbol(d, grey, at, side, 0, {0x9aa0a8, 255});
+            greyCar_ = Overlay(d, kSide, kSide);
+        }
+        // L'auto sta sotto le scritte: se una le finisce sopra deve restare leggibile.
+        if (symbol != nullptr) shown_.insert(shown_.begin(), {view_.greyCar ? &greyCar_ : &car_, 255});
+    }
+
+    // Il tasto si accende appena toccato e finché non arriva la risposta.
+    const bool waiting = session_.touchState() == Session::TouchState::Waiting;
+    if ((held_ >= 0 || waiting) && live_ && !view_.dim) {
+        Drawing d;
+        addRoundRect(d.rings(), zone_.x, zone_.y, zone_.w, zone_.h, std::min(zone_.w, zone_.h) * 0.3f);
+        d.paint(0xffffff, 70);
+        pressed_ = Overlay(d, kSide, kSide);
+        shown_.push_back({&pressed_, 255});
+    }
+
+    std::string text;
+    switch (view_.notice) {
+        case View::None: break;
+        case View::Waiting: text = session_.greeted() ? "In arrivo dal telefono" : "In attesa del telefono"; break;
+        case View::Code: text = code_; break;
+        case View::WrongVersion: text = "Aggiornamento necessario"; break;
+        case View::Lost: text = "Collegamento perso"; break;
+        case View::Coming: text = "Mappa in arrivo"; break;
+        case View::NoAnswer: text = "Nessuna risposta dal telefono"; break;
+        case View::Updating: text = "Aggiornamento " + std::to_string(session_.updateDone() / std::max(1u, session_.updateSize() / 100)) + "%"; break;
+    }
+    const bool forget = view_.notice == View::Waiting && paired && !session_.connected();
+    const std::string key = std::to_string(view_.notice) + text + (forget ? "+" : "");
+    if (key != noticeText_) {
+        noticeText_ = key;
+        Drawing d;
+        if (view_.notice == View::Code) {
+            addLabel(d, "Codice da scrivere sul telefono", Face::Medium, 30, {kMiddle, 300}, 1, 600, kSoft, 0, kInk);
+            addLabel(d, text, Face::Bold, 110, {kMiddle, 420}, 1, 640, kWhite, 0, kInk);
+        } else if (view_.notice == View::Waiting || view_.notice == View::Updating || view_.notice == View::WrongVersion) {
+            addLabel(d, "Minimap", Face::Bold, 64, {kMiddle, 330}, 1, 600, kWhite, 0, kInk);
+            addLabel(d, text, Face::Medium, 32, {kMiddle, 400}, 1, 600, kSoft, 0, kInk);
+            if (view_.notice == View::Updating) addLabel(d, "Non spegnere", Face::Medium, 28, {kMiddle, 450}, 1, 600, kSoft, 0, kInk);
+        } else if (!text.empty()) {
+            pill(d, text, view_.notice == View::NoAnswer ? 330 : 300, 32);
+        }
+        notice_ = Overlay(d, kSide, kSide);
+        d.clear();
+        if (forget) {
+            addRoundRect(d.rings(), 190, 520, 340, 76, 38);
+            d.paint(0x262930, 255);
+            addLabel(d, "Collega un altro telefono", Face::Medium, 26, {kMiddle, 567}, 1, 300, kSoft, 0, kInk);
+        }
+        forget_ = Overlay(d, kSide, kSide);
+    }
+    if (!notice_.empty()) shown_.push_back({&notice_, 255});
+    if (forget) {
+        // Tenendo premuto si riempie piano: si capisce che bisogna aspettare.
+        shown_.push_back({&forget_, forgetSince_ != 0 ? 255 - static_cast<int>(std::min<uint32_t>(now - forgetSince_, kHoldMs) * 150 / kHoldMs) : 255});
+    } else {
+        forgetSince_ = 0;
+    }
+}
+
+// ---------------------------------------------------------------- dito
+
+void Screen::finger(bool down, float x, float y, uint32_t now) {
+    if (!down) for (auto& [action, a] : arms_) a.lifted = true;
+    const bool pressed = down && !down_, released = !down && down_;
+    down_ = down;
+
+    if (pressed && view_.notice == View::Waiting && paired && !session_.connected() && hit(x, y, 190, 520, 340, 76)) forgetSince_ = now == 0 ? 1 : now;
+    if (!down) forgetSince_ = 0;
+    if (forgetSince_ != 0 && now - forgetSince_ >= kHoldMs) {
+        forgetSince_ = 0;
+        if (onForgetPhone) onForgetPhone();
+    }
+
+    if (pressed) {
+        for (const uint8_t number : view_.groups) for (const Zone& z : ready_[number].zones) {
+            if (!hit(x, y, z.x, z.y, z.w, z.h)) continue;
+            const auto a = arms_.find(z.action);
+            // Un tasto appena comparso, o che ha appena cambiato significato, non risponde a un dito già lì.
+            if (a == arms_.end() || a->second.token != z.token || !a->second.lifted || now - a->second.since < kNewTokenMs) continue;
+            held_ = z.action;
+            zone_ = z;
+        }
+        return;
+    }
+    if (held_ < 0) return;
+    // Il tasto è sparito o è cambiato sotto il dito, o il dito è scivolato fuori: non vale.
+    const auto a = arms_.find(static_cast<uint8_t>(held_));
+    if (a == arms_.end() || a->second.token != zone_.token || (down && !hit(x, y, zone_.x - 20, zone_.y - 20, zone_.w + 40, zone_.h + 40))) {
+        held_ = -1;
+        return;
+    }
+    if (released) {
+        held_ = -1;
+        session_.touch(zone_.action, zone_.token, now);
+    }
+}
+
+// ---------------------------------------------------------------- disegno
+
+void Screen::draw(Raster& raster, uint32_t* pixels) const {
+    const int top = raster.top(), rows = raster.rows();
+    raster.clear(kNight, pixels);
+    if (drawMap_) {
+        for (int k = 0; k < rows; k++) {
+            // Fuori dal cerchio lo schermo non c'è.
+            const float dy = static_cast<float>(top + k) + 0.5f - kMiddle;
+            const int half = static_cast<int>(std::ceil(std::sqrt(std::max(0.0f, kMiddle * kMiddle - dy * dy)))), x = kSide / 2 - half;
+            const int32_t y = top + k;
+            scene_->sheet->sample(pixels + static_cast<ptrdiff_t>(k) * kSide + x, 2 * half, u_ - dv_ * y + du_ * x, v_ + du_ * y + dv_ * x, du_, dv_, outside_);
+        }
+        frame_.draw(raster, pixels);
+        if (dim_ > 0) raster.cover(0, dim_, pixels);
+    }
+    const Strip s = {pixels, kSide, top, rows};
+    for (const Placed& p : placed_) p.sprite->draw(s, p.at, p.alpha);
+    for (const Shown& o : shown_) o.overlay->draw(s, o.alpha);
+}
+
+}  // namespace minimap

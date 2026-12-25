@@ -31,20 +31,23 @@ void Drawing::build(Rgb background, const std::vector<Pass>& passes, const std::
             veil(p.color, p.alpha);
             continue;
         }
-        for (const Shape* s : byClass[p.cls]) {
-            if (p.kind == Pass::Fill) {
-                if (s->area) addArea(rings_, s->pts.data(), s->ends.data(), static_cast<int>(s->ends.size()));
-                continue;
-            }
-            uint32_t start = 0;
-            for (const uint32_t end : s->ends) {
-                const int n = static_cast<int>(end - start);
-                if (s->area) addBorder(rings_, &s->pts[start], n, p.width / 2, p.join);
-                else addLine(rings_, &s->pts[start], n, p.width / 2, p.caps, p.join);
-                start = end;
-            }
-        }
+        for (const Shape* s : byClass[p.cls]) add(p, *s);
         paint(p.color, p.alpha);
+    }
+}
+
+void Drawing::add(const Pass& p, const Shape& s) {
+    if (p.kind == Pass::Fill ? s.kind == Shape::Area : s.kind == Shape::Ribbon) {
+        addArea(rings_, s.pts.data(), s.ends.data(), static_cast<int>(s.ends.size()));
+        return;
+    }
+    if (p.kind == Pass::Fill) return;
+    uint32_t start = 0;
+    for (const uint32_t end : s.ends) {
+        const int n = static_cast<int>(end - start);
+        if (s.kind == Shape::Area) addBorder(rings_, &s.pts[start], n, p.width / 2, p.join);
+        else addLine(rings_, &s.pts[start], n, p.width / 2, p.caps, p.join);
+        start = end;
     }
 }
 

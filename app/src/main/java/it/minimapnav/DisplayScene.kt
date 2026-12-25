@@ -31,8 +31,11 @@ class DisplayScene(val zoom: Double, val route: Int, val style: Long, private va
 /** Un'icona o un nome sulla mappa. [first]: nome e icona con il numero più basso tengono il posto prima. */
 class DisplaySign(val cls: Int, val at: LL, val first: Int, val symbol: Int = 0, val text: String = "")
 
-/** La linea del viaggio: [cls] dice la classe di un tratto dalla grandezza della strada sotto. */
-class DisplayRoute(val line: TripLine, val fromM: Double, val toM: Double, val cls: (Double) -> Int?)
+/**
+ * La linea del viaggio da [fromM] a [toM] metri. [offsetM]: quanto aggiungere ai metri della linea per avere quelli del viaggio. [cls] dice la classe di un
+ * tratto dalla grandezza della strada sotto.
+ */
+class DisplayRoute(val line: TripLine, val fromM: Double, val toM: Double, val offsetM: Double, val cls: (Double) -> Int?)
 
 /** Divide la mappa in pezzi. Tiene a mente quanto erano grandi, perché cambiarli vuol dire rimandare tutto. */
 class DisplayCutter {
@@ -41,9 +44,9 @@ class DisplayCutter {
 
     /**
      * [radiusM] è quello per cui [map] è completa attorno a [centre], [seenM] quello che si vede davvero: lì dentro le strade sono indispensabili.
-     * [longest]: il pezzo più lungo che il display accetta.
+     * [longest]: il pezzo più lungo che il display accetta. [style] si chiede alla fine, quando le classi ci sono tutte.
      */
-    fun cut(map: DisplayMap, style: Long, zoom: Double, route: Int, centre: LL, radiusM: Double, seenM: Double, line: DisplayRoute? = null, signs: List<DisplaySign> = emptyList(),
+    fun cut(map: DisplayMap, style: () -> Long, zoom: Double, route: Int, centre: LL, radiusM: Double, seenM: Double, line: DisplayRoute? = null, signs: List<DisplaySign> = emptyList(),
             longest: Int = LONGEST): DisplayScene {
         val fit = BITS.first { (_, most) -> radiusM <= most }.first
         // Si torna ai pezzi piccoli solo quando si è rimpicciolita per davvero.
@@ -104,7 +107,7 @@ class DisplayCutter {
         }
         // Una forma sola più lunga di quello che il display accetta non si può mandare: non ce ne sono, ma se ci fosse non deve bloccare le altre.
         val good = pieces.filter { it.content.size <= longest }.distinctBy { it.hash }.sortedWith(compareBy({ !it.needed }, { it.layer }, { it.awayM }))
-        return DisplayScene(zoom, route, style, centre, radiusM, good.take(MOST_PIECES))
+        return DisplayScene(zoom, route, style(), centre, radiusM, good.take(MOST_PIECES))
     }
 
     private fun make(origin: DisplayPoint, shapes: List<Pair<DisplayShape, Int>>, layer: DisplayMap.Layer, awayM: Double, needed: Boolean): DisplayScene.Piece {
@@ -114,12 +117,13 @@ class DisplayCutter {
 
     /** Il viaggio a tratti di lunghezza fissa, contati dall'inizio: mentre l'auto va avanti restano gli stessi. */
     private fun stretches(r: DisplayRoute): List<List<Pair<DisplayShape, Int>>> {
-        val first = floor(r.fromM / STRETCH_M).toInt()
-        val last = floor(min(r.toM, r.line.length - 0.1) / STRETCH_M).toInt()
+        val first = floor((r.fromM + r.offsetM) / STRETCH_M).toInt()
+        val last = floor((min(r.toM, r.line.length - 0.1) + r.offsetM) / STRETCH_M).toInt()
         return (first..last).map { k ->
             // Un metro in più, così tra un tratto e l'altro non resta una fessura.
-            var m = k * STRETCH_M
-            r.line.glow(m, min(r.line.length, m + STRETCH_M + 1)).mapNotNull { p ->
+            val from = max(0.0, k * STRETCH_M - r.offsetM)
+            var m = from + r.offsetM
+            r.line.glow(from, min(r.line.length, (k + 1) * STRETCH_M - r.offsetM + 1)).mapNotNull { p ->
                 val along = ArrayList<Double>()
                 for ((i, q) in p.points.withIndex()) { if (i > 0) m += Geo.distance(p.points[i - 1], q); along.add(m) }
                 r.cls(p.size)?.let { DisplayShape.Measured(it, p.points.map(DisplayPoint::of), along) to ROAD_STEP }

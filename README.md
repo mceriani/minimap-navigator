@@ -2,53 +2,81 @@
 
 ![Stato: in sviluppo](https://img.shields.io/badge/stato-in%20sviluppo-orange) ![Android 11+](https://img.shields.io/badge/Android-11%2B-3ddc84) [![Licenza MIT](https://img.shields.io/badge/licenza-MIT-blue)](LICENSE)
 
-Navigatore per auto con la grafica di una minimappa da videogioco, pensato per uno schermo rotondo esterno collegato a un telefono Android.
+Software di navigazione per auto con mappa in stile minimappa da videogioco. Comprende un'app Android e un firmware per ESP32-P4, che comunicano via Bluetooth Low Energy.
 
-## Panoramica
-
-Il telefono gestisce GPS, ricerca, calcolo del percorso, mappa e voce. Un display rotondo da 4 pollici, sul cruscotto, mostrerà la minimappa con
-le informazioni essenziali per la guida. L'app si può usare anche senza display, con la mappa a tutto schermo sul telefono.
-
-**Stato attuale:** versione 0.5, per solo telefono. Il collegamento con il display è la prossima fase di sviluppo.
-
-## Schermate
-
-*In preparazione: saranno aggiunte con la nuova grafica della mappa.*
-
-## Funzioni
-
-| Funzione | Stato |
-| --- | --- |
-| Ricerca di indirizzi e luoghi | Disponibile |
-| Percorso in auto, con o senza pedaggi | Disponibile |
-| Indicazioni con nome della via, uscita della rotonda e semaforo a cui girare | Disponibile |
-| Voce in italiano, con frasi registrate utilizzabili senza rete | Disponibile |
-| Ricalcolo automatico e posizione stimata in galleria | Disponibile |
-| Segnalazione di strada chiusa, con un percorso che non riporta allo stesso punto | Disponibile |
-| Livelli della mappa configurabili | Disponibile |
-| Stili grafici selezionabili | In definizione |
-| Vista inclinata | In sviluppo |
-| Collegamento Bluetooth con il display rotondo | Previsto |
-| Indicazione delle corsie | Previsto |
-| Traffico e percorsi alternativi, su conferma | Previsto |
-| Mappe e calcolo del percorso senza rete | Previsto |
-| Navigazione a piedi | Previsto |
+**Stato:** l'app è alla versione 0.5 e funziona in modo autonomo. Il firmware e il protocollo di comunicazione sono in progettazione e non sono ancora nel repository.
 
 ## Componenti
 
-| Componente | Soluzione |
+### App Android (`app/`)
+
+Scritta in Kotlin (`minSdk` 30).
+
+- **Navigazione:** percorso richiesto a Valhalla, map matching delle posizioni GPS (1 Hz), rilevamento dell'uscita dal percorso e ricalcolo. In galleria la posizione è stimata lungo il tracciato. La logica non dipende dalle API Android ed è coperta da test unitari.
+- **Rendering:** MapLibre Native con tile vettoriali OpenMapTiles. Rotonde, raccordi, bordi dei ponti e tracciato sono generati dall'app fuori dal thread di rendering. La posizione è interpolata tra due letture GPS.
+- **Guida vocale:** le frasi senza nomi propri sono registrate e incluse nell'app; quelle con i nomi delle vie sono sintetizzate in rete, se è configurata una chiave Google Cloud.
+- **Esecuzione in background:** il viaggio prosegue in un foreground service, anche a schermo spento.
+
+### Firmware ESP32-P4 (in programma)
+
+Client di visualizzazione: riceve dall'app lo stato della navigazione e la geometria della mappa ed esegue il rendering in locale, a 720x720. Non calcola percorsi e non accede alla rete.
+
+## Comunicazione (in progettazione)
+
+Il collegamento previsto è Bluetooth Low Energy, con l'app come sorgente dei dati. La mappa è trasmessa come geometria vettoriale semplificata, non come immagine, per restare nella banda disponibile.
+
+| Direzione | Contenuto | Frequenza |
+| --- | --- | --- |
+| App → firmware | Posizione, direzione, velocità | Continua |
+| App → firmware | Prossima manovra, distanza, ora di arrivo | A ogni variazione |
+| App → firmware | Strade vicine e tracciato del percorso | Allo spostamento dell'area visibile e a ogni ricalcolo |
+| Firmware → app | Eventi di input, come la segnalazione di strada chiusa, che avvia il ricalcolo escludendo il tratto | Su evento |
+
+Servizi GATT, formato dei messaggi e gestione della riconnessione sono da definire.
+
+## Funzionalità
+
+**Disponibili**
+
+- Ricerca di indirizzi e luoghi
+- Percorsi in auto, con o senza pedaggi
+- Indicazioni con nome della via, uscita della rotonda e riferimento ai semafori
+- Guida vocale in italiano
+- Ricalcolo automatico e stima della posizione in galleria
+- Segnalazione di strada chiusa, con esclusione del tratto dal nuovo percorso
+- Zoom automatico in base alla velocità
+- Livelli della mappa configurabili
+
+**In sviluppo**
+
+- Stili grafici selezionabili
+- Vista inclinata
+
+**Previste**
+
+- Firmware ESP32-P4 e collegamento Bluetooth
+- Indicazione delle corsie
+- Traffico e proposta di percorsi più veloci
+- Mappe e calcolo del percorso offline
+- Navigazione a piedi
+
+## Requisiti
+
+- **App:** Android 11 o successivo
+- **Firmware:** Waveshare ESP32-P4-WIFI6-Touch-LCD-4C
+- **Compilazione:** JDK 17 e Android SDK 35
+
+## Servizi e librerie
+
+| Funzione | Soluzione |
 | --- | --- |
-| App | Kotlin, Android 11 o successivo |
-| Disegno della mappa | [MapLibre Native](https://maplibre.org) |
+| Rendering della mappa | [MapLibre Native](https://maplibre.org) |
 | Dati della mappa | [OpenStreetMap](https://www.openstreetmap.org), tramite [OpenFreeMap](https://openfreemap.org) |
 | Calcolo del percorso | [Valhalla](https://github.com/valhalla/valhalla), server pubblico [FOSSGIS](https://valhalla1.openstreetmap.de) |
 | Ricerca | [Photon](https://photon.komoot.io) |
-| Voce | Google Cloud Text-to-Speech, frasi già incluse nell'app |
-| Display | Waveshare ESP32-P4-WIFI6-Touch-LCD-4C, 4 pollici, 720x720 |
+| Sintesi vocale | Google Cloud Text-to-Speech |
 
 ## Compilazione
-
-Requisiti: JDK 17 e Android SDK 35.
 
 ```
 ./gradlew testDebugUnitTest   # prove automatiche

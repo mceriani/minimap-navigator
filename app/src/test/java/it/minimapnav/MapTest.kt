@@ -853,6 +853,17 @@ class MapTest {
         assertTrue(DemoRoute.length(south[0]) > 18)
     }
 
+    /** Nei dati ci sono strade lunghe pochi centimetri: sparirebbero in un punto solo, e accanto a un ponte il disegno si interrompeva. */
+    @Test
+    fun aRoadOfAFewCentimetersIsNotDrawn() {
+        val speck = street(at(3.0, 0.0), at(3.1, 0.0), size = RoadWidths.SERVICE)
+        val under = street(at(-90.0, 0.0), at(90.0, 0.0))
+        val roads = RoadLines.of(listOf(bridge(at(0.0, -90.0), at(0.0, 90.0)), under, speck), at(0.0, 0.0), 300.0, 17.0).roads
+        assertEquals(2, roads.size)
+        assertTrue(roads.all { it.points.size > 1 })
+        assertEquals(2, shapes(roads).rails.size)
+    }
+
     /** Un punto della strada di sotto che nei dati cade proprio sotto il ponte non è un incrocio: il ponte le passa sopra lo stesso. */
     @Test
     fun aPointRightUnderABridgeIsNotAJunction() {

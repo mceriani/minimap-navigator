@@ -281,10 +281,11 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 }
                 return r.along(out)
             }
-            return RoadLines(paths.map { it.road.along(points(it, emptyList())) } + far.flatMap { r ->
+            // Un pezzetto più corto della distanza a cui due punti sono lo stesso resta con un punto solo: non è una linea, e non c'è niente da disegnare.
+            return RoadLines((paths.map { it.road.along(points(it, emptyList())) } + far.flatMap { r ->
                 val p = lanes[r] ?: return@flatMap listOf(if (r.tunnel && r.size >= RoadWidths.STREET && near(r)) tunnel(r) else r)
                 clear[p]?.map { l -> r.along(thin(l).map { LL((it.y + it.dy) / KY, (it.x + it.dx) / kx) }) } ?: listOf(r.along(points(p, r.points)))
-            },
+            }).filter { it.points.size > 1 },
                 between.map { l -> l.map { LL(it.y / KY, it.x / kx) } }, islands.map { l -> l.map { LL(it.y / KY, it.x / kx) } }, kx, moved)
         }
 

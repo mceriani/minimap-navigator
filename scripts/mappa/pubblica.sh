@@ -133,6 +133,9 @@ pubblica)
   fi
   # Anche quelli con i nomi di oggi, se una prova di oggi si è fermata: potrebbero essere un po' diversi.
   clean "$ID" "$TMP/tenere"
+  # Se GitHub non ha voluto toglierli tutti, caricare lo stesso riempirebbe la release, e non se ne uscirebbe più.
+  TOTAL=$(($(assets "$ID" | wc -l) + $(wc -l < "$TMP/nuovi")))
+  [ $TOTAL -le $LIMIT ] || { echo "ci sono ancora troppi file vecchi, sarebbero $TOTAL: riprovo la notte dopo" >&2; exit 1; }
 
   # L'elenco per ultimo: chi lo legge deve trovare già tutto il resto. Quello che non nomina più non lo chiederà nessun telefono.
   send "$TMP/nuovi" "$ID"

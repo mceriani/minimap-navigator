@@ -53,6 +53,9 @@ def gh(args):
         if request():
             die()
         if "DELETE" in args:
+            # Un GitHub che lascia togliere pochi file per volta.
+            if status == "avaro" and len(count.read_text()) > 60:
+                sys.exit("gh: Forbidden (HTTP 403)")
             return remove(args[3].rsplit("/", 1)[1])
         if not release.exists():
             print('{"message":"Not Found"}')
@@ -207,6 +210,16 @@ def main(nights="125", seed="1"):
         before = sorted(os.listdir(release))
         code, _, said = run("pubblica", prepare(30, 960))
         assert code == 1 and "troppi file" in said and sorted(os.listdir(release)) == before
+        # Avanzi che GitHub non lascia togliere tutti insieme: finché non c'è posto non si carica, e intanto calano. Poi si riparte da soli.
+        for z in range(900):
+            (release / f"base-20250101-{z}_0.bin").write_bytes(empty)
+        was, waits = published()["versione"], 0
+        while run("pubblica", prepare(30, 337), STATO="avaro" if waits < 3 else "")[0]:
+            assert published()["versione"] == was and len(os.listdir(release)) < 960 - 40 * min(waits, 3)
+            waits += 1
+        # Alla quarta li toglie, ma finisce le richieste di quell'ora: ce la fa quella dopo.
+        assert waits in (3, 4) and published()["versione"] == date(30)
+        tidy()
         # Un elenco sparito senza copia lo guarda una persona.
         for f in LIST, COPY:
             (release / f).unlink()

@@ -44,7 +44,7 @@ uint32_t millis() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 class Mailbox {
 public:
     struct Event {
-        enum Kind : uint8_t { Connected, Disconnected, Longest, Packet } kind;
+        enum Kind : uint8_t { Arrived, Left, Connected, Disconnected, Longest, Packet } kind;
         size_t most = 0;
         Bytes packet;
     };
@@ -153,14 +153,18 @@ void readMail(uint32_t now) {
     Mailbox::Event e;
     while (mailbox.take(e)) {
         switch (e.kind) {
-            case Mailbox::Event::Connected:
+            case Mailbox::Event::Arrived:
                 trial::phoneConnected();
+                break;
+            case Mailbox::Event::Left:
+                trial::phoneGone();
+                break;
+            case Mailbox::Event::Connected:
                 s.radioVersion(radio::version());
                 s.connect(e.most, now);
                 break;
             case Mailbox::Event::Disconnected:
                 s.disconnect();
-                trial::phoneGone();
                 break;
             case Mailbox::Event::Longest:
                 s.packetSize(e.most);
@@ -171,6 +175,7 @@ void readMail(uint32_t now) {
         }
     }
     if (s.greeted()) trial::passed();
+    trial::tick(now);
 }
 
 void screenTask(void*) {
@@ -245,6 +250,8 @@ constexpr uint32_t kCheck = 0x5a17c6e1;
 void startRadio() {
     if ((radioFailures ^ kCheck) != radioFailuresCheck) radioFailures = 0;
     const bool works = radio::start({
+        .arrived = [] { mailbox.put({Mailbox::Event::Arrived, 0, {}}); },
+        .left = [] { mailbox.put({Mailbox::Event::Left, 0, {}}); },
         .connected = [](size_t most) { mailbox.put({Mailbox::Event::Connected, most, {}}); },
         .disconnected = [] { mailbox.put({Mailbox::Event::Disconnected, 0, {}}); },
         .longest = [](size_t most) { mailbox.put({Mailbox::Event::Longest, most, {}}); },

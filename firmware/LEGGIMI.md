@@ -16,7 +16,7 @@ Scheda: Waveshare ESP32-P4-WIFI6-Touch-LCD-4C, rotonda, 720x720. Il chip princip
 Bastano `g++` (C++20) e `make`:
 
 ```
-make -C firmware/prove prove     # messaggi uguali byte per byte a quelli dell'app, messaggi rotti, aggiornamenti andati male
+make -C firmware/prove prove     # messaggi uguali byte per byte a quelli dell'app, messaggi rotti, disegno di dati rovinati, aggiornamenti andati male
 make -C firmware/prove schermo   # lo schermo simulato, in /tmp/minimap-prove/schermo
 ```
 
@@ -41,7 +41,7 @@ idf.py -C firmware/radio -B build/c6 -DSDKCONFIG=build/c6/sdkconfig build
 La revisione del chip la scrive il programma di installazione appena si collega (`esptool chip_id`). Il firmware sbagliato non parte, ma non fa danni.
 
 La prima installazione passa dal cavo USB-C: `idf.py -C firmware -B build/v3 flash monitor`. Dopo, gli aggiornamenti arrivano dal telefono. Un firmware nuovo resta in prova finché il telefono non
-riesce a parlarci: se si riavvia da solo tre volte, o tre collegamenti non riescono, torna quello di prima.
+riesce a parlarci: se si riavvia da solo tre volte, se tre collegamenti non riescono o se in mezz'ora nessuno riesce a parlarci, torna quello di prima.
 
 ## Che cosa non è ancora provato
 
@@ -51,6 +51,8 @@ Il firmware compila per tutti e due i tipi di chip, ma **non ha ancora girato su
 - fotogrammi al secondo e quanto è occupata la memoria esterna (tre immagini da 1,5 MB lette di continuo dal pannello);
 - Bluetooth: abbinamento, velocità vera, convivenza con l'audio verso l'autoradio;
 - che il C6 di fabbrica risponda, e i suoi aggiornamenti: finché non sono provati il display non dichiara di saperli fare;
+- display spento e riacceso, telefono riavviato: devono ricollegarsi da soli, senza toccare niente;
+- il C6 che si blocca durante un viaggio;
 - temperatura al sole e leggibilità.
 
 Ogni 10 secondi il firmware scrive sulla seriale fotogrammi al secondo, tempo del fotogramma più lento e della mappa più lenta, temperatura e memoria libera.

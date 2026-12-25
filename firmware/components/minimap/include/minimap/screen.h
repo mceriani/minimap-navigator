@@ -102,6 +102,8 @@ private:
     void vectors(const Moment& m);
     /** Un segno che c'era già, spostato di poco, resta visibile com'era. */
     void inherit(Seen& e, float pixelsPerUnit) const;
+    /** Quanto si ingrandisce la scena per lo zoom di adesso. */
+    float scaleAt(const Moment& m) const;
     void place(const Moment& m, uint32_t now);
     void order(const Moment& m);
     void notice(uint32_t now);

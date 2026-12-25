@@ -202,7 +202,8 @@ Passo 4 (circa 10 cm) per le strade, 5 per i palazzi, 6 per il verde.
 | 6 | Area alta | altezza varint in dm, poi come l'area |
 
 Priorità: 0 si disegna per prima e tiene il posto, 255 per ultima. A pari priorità vale l'ordine di arrivo. Una scritta o un simbolo che ne toccherebbe un altro già messo non si disegna.
-Sotto 16 può stare anche sopra la linea del percorso (bandierina, semafori del percorso); gli altri simboli e tutte le scritte la lasciano libera.
+Sotto 16 può stare anche sopra la linea del percorso e accanto all'auto finché non ci passa sopra (bandierina, semafori del percorso); gli altri simboli e tutte le scritte la lasciano libera.
+Le linee misurate della stessa classe che si toccano o si sovrappongono fino a 1,5 m il display le unisce in una sola: disegnate una sull'altra, alla giunta si vedrebbe un nodo.
 Il verso dei contorni lo sistema l'app: il display non deve indovinare che cos'è un buco. Il nastro serve alle strade che si stringono accanto a un'isola, l'area alta alla vista inclinata.
 Come dividere la mappa in pezzi lo decide l'app e può cambiare. Oggi toglie i punti che spostano un bordo di meno di 0,2 pixel, comincia ogni contorno sempre dallo stesso punto e divide i quadrati
 più pieni: tra una scena e l'altra cambiano poche forme e si rimandano solo i pezzi che le contengono. In autostrada e in tangenziale i dati nuovi a ogni scena si sono circa dimezzati.
@@ -431,8 +432,8 @@ L'app contiene il firmware e lo manda al display via Bluetooth: `INIZIO`, tanti 
 - Solo da fermi e dopo una conferma sul telefono.
 - Il display scrive nella copia non in uso. Quella buona resta intatta fino alla fine.
 - Le revisioni del P4 prima e dopo la 3.0 vogliono firmware diversi: `SALUTO` dice quale c'è, l'app contiene tutti e due e il display rifiuta quello sbagliato.
-- La versione nuova è **in prova** finché non completa un `SALUTO`. Torna quella di prima se si blocca o si riavvia da sola 3 volte, oppure se un telefono si collega 3 volte senza che il `SALUTO` riesca.
-  Accensioni senza telefono non contano, nemmeno se sono cento.
+- La versione nuova è **in prova** finché non completa un `SALUTO`. Torna quella di prima se si blocca o si riavvia da sola 3 volte, oppure se qualcuno si collega 3 volte senza che il `SALUTO` riesca,
+  anche se il collegamento cade prima di essere cifrato, oppure se resta accesa 30 minuti di fila senza nessun `SALUTO`. Accensioni più brevi senza telefono non contano, nemmeno se sono cento.
 - **C6.** Sulla scheda i piedini per riscrivere un C6 rotto (IO9 e seriale) arrivano solo a un connettore, non al P4: il display **non può ripararlo da solo**. Perciò: il C6 si aggiorna solo
   se serve davvero (ESP-Hosted 3 del P4 parla anche con le versioni prima); scrive nella sua seconda copia; se il P4 non riesce a parlargli entro 60 s dal riavvio, lo riavvia
   e il C6 torna alla copia di prima. Quest'ultimo passaggio dipende dal programma di avvio del C6 e va provato sulla scheda: **finché non è provato il display non dichiara la capacità 4** e il C6

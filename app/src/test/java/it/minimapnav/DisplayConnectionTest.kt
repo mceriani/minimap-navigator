@@ -217,6 +217,20 @@ class DisplayConnectionTest {
         assertEquals(1, a.sessions.size)
     }
 
+    @Test fun chiPartePerUnViaggioNonAspetta() {
+        val a = Air()
+        a.there = false
+        a.connection.start(false, a.now)
+        a.run(200_000)
+        // Il display si accende ma il telefono, che aspettava senza fretta, non se ne accorge.
+        a.there = true
+        a.run(10_000)
+        assertEquals(State.SEARCHING, a.connection.state)
+        a.connection.hurry(a.now)
+        a.run(2000)
+        assertEquals(State.READY, a.connection.state)
+    }
+
     @Test fun ilCodiceSiChiedeSoloQuandoSiAbbina() {
         val a = Air()
         a.bond = false

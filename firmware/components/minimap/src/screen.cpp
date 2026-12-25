@@ -17,6 +17,10 @@ constexpr int kBuildRows = 32;
 constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
 constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
 /** Icone e nomi compaiono e spariscono in questo tempo. */
+/** La differenza più grande tra lo zoom della posizione e quello della scena. */
+constexpr float kMostZoom = 3;
+/** Fino a quanto si sovrappongono due pezzi della linea, e che distanza tra loro è solo un arrotondamento. */
+constexpr float kOverlapDm = 15, kSeamDm = 2;
 constexpr float kFadeMs = 250;
 /** Entro quanti pixel un'icona uguale di una scena nuova è la stessa di prima: non riappare piano. */
 constexpr float kSameSign = 30;
@@ -222,9 +226,14 @@ bool Screen::build() {
 
 // ---------------------------------------------------------------- mappa
 
+float Screen::scaleAt(const Moment& m) const {
+    // L'app rifà la scena ogni 0,1 livelli di zoom. Con numeri rovinati la differenza può essere enorme, e i conti del foglio non starebbero più in 32 bit.
+    return std::exp2(std::clamp(m.zoom - scene_->zoom, -kMostZoom, kMostZoom));
+}
+
 void Screen::map(const Moment& m, uint32_t) {
     const Style& style = *scene_->parts->style;
-    const float scale = std::exp2(m.zoom - scene_->zoom);
+    const float scale = scaleAt(m);
     const Pt car = scene_->place(m.at);
     const float cx = quarters(style.carX), cy = quarters(style.carY);
     const float cs = std::cos(m.heading) / scale, sn = std::sin(m.heading) / scale;
@@ -244,7 +253,7 @@ void Screen::map(const Moment& m, uint32_t) {
 
 void Screen::vectors(const Moment& m) {
     const Style& style = *scene_->parts->style;
-    const Camera c = {scene_->place(m.at), {quarters(style.carX), quarters(style.carY)}, -m.heading, std::exp2(m.zoom - scene_->zoom)};
+    const Camera c = {scene_->place(m.at), {quarters(style.carX), quarters(style.carY)}, -m.heading, scaleAt(m)};
     const float cs = std::cos(c.turn) * c.scale, sn = std::sin(c.turn) * c.scale;
     const auto onScreen = [&](Pt p) { return Pt{c.car.x + (p.x - c.at.x) * cs - (p.y - c.at.y) * sn, c.car.y + (p.x - c.at.x) * sn + (p.y - c.at.y) * cs}; };
     // La linea di un percorso che non è più quello non si mostra mai.
@@ -270,22 +279,35 @@ void Screen::vectors(const Moment& m) {
             vectors_.add(o.pass, s);
         }
         if (view_.route) {
+            // I tratti arrivano divisi in pezzi che si sovrappongono di un metro: si uniscono in una linea sola, se no a ogni giunta i bordi sfumati si
+            // sommerebbero e sulla linea si vedrebbe un nodo.
+            const float from = o.ahead ? m.doneDm : -1e9f, to = o.ahead ? m.colouredDm : 1e9f;
+            float reached = from;
+            const auto finish = [&] {
+                if (part.size() > 1) addLine(vectors_.rings(), part.data(), static_cast<int>(part.size()), o.pass.width / 2, o.pass.caps, o.pass.join);
+                part.clear();
+            };
             for (const uint16_t i : o.route) {
                 const MapScene::Stretch& s = scene_->route[i];
-                const float from = o.ahead ? m.doneDm : -1e9f, to = o.ahead ? m.colouredDm : 1e9f;
-                part.clear();
+                if (s.along.empty()) continue;
+                const float first = static_cast<float>(s.along.front());
+                if (first < reached - kOverlapDm || first > reached + kSeamDm) {
+                    finish();
+                    reached = from;
+                }
                 for (size_t k = 1; k < s.pts.size(); k++) {
                     const float a = static_cast<float>(s.along[k - 1]), b = static_cast<float>(s.along[k]);
-                    if (b < from || a > to || b < a) continue;
+                    if (b < reached || a > to || b < a || (b == a && !part.empty())) continue;
                     const auto at = [&](float dm) {
                         const float f = b > a ? std::clamp((dm - a) / (b - a), 0.0f, 1.0f) : 0;
                         return Pt{s.pts[k - 1].x + (s.pts[k].x - s.pts[k - 1].x) * f, s.pts[k - 1].y + (s.pts[k].y - s.pts[k - 1].y) * f};
                     };
                     if (part.empty()) part.push_back(at(std::max(from, a)));
                     part.push_back(at(std::min(to, b)));
+                    reached = std::min(to, b);
                 }
-                if (part.size() > 1) addLine(vectors_.rings(), part.data(), static_cast<int>(part.size()), o.pass.width / 2, o.pass.caps, o.pass.join);
             }
+            finish();
         }
         vectors_.paint(o.pass.color, o.pass.alpha);
     }
@@ -349,7 +371,7 @@ void Screen::place(const Moment& m, uint32_t passed) {
     }
     const Style& style = *scene_->parts->style;
     const Pt at = scene_->place(m.at);
-    const float scale = std::exp2(m.zoom - scene_->zoom), cs = std::cos(-m.heading) * scale, sn = std::sin(-m.heading) * scale;
+    const float scale = scaleAt(m), cs = std::cos(-m.heading) * scale, sn = std::sin(-m.heading) * scale;
     const float cx = quarters(style.carX), cy = quarters(style.carY);
     const auto onScreen = [&](Pt p) { return Pt{cx + (p.x - at.x) * cs - (p.y - at.y) * sn, cy + (p.x - at.x) * sn + (p.y - at.y) * cs}; };
 
@@ -359,8 +381,8 @@ void Screen::place(const Moment& m, uint32_t passed) {
     };
     std::vector<Box> taken, line;
     for (const Zone& z : free_) taken.push_back({z.x, z.y, z.x + z.w, z.y + z.h});
-    // L'auto.
-    taken.push_back({cx - 26, cy - 34, cx + 26, cy + 28});
+    // L'auto si disegna sopra. I segni del percorso le stanno accanto finché non ci si passa; gli altri le lasciano il posto.
+    const Box carBox = {cx - 26, cy - 34, cx + 26, cy + 28};
     if (view_.route) {
         // La linea resta pulita: tanti quadretti in fila, uno ogni mezzo quadretto.
         constexpr float kHalf = 15, kEvery = 20;
@@ -413,7 +435,7 @@ void Screen::place(const Moment& m, uint32_t passed) {
         // Tutto dentro il cerchio: mezzo nome non serve.
         const float ex = std::max(std::fabs(b.x0 - kMiddle), std::fabs(b.x1 - kMiddle)), ey = std::max(std::fabs(b.y0 - kMiddle), std::fabs(b.y1 - kMiddle));
         bool fits = std::hypot(ex, ey) < kMiddle && std::none_of(taken.begin(), taken.end(), [&](const Box& t) { return t.touches(b); });
-        if (fits && c.sign->priority >= kOnRoute) fits = std::none_of(line.begin(), line.end(), [&](const Box& t) { return t.touches(b); });
+        if (fits && c.sign->priority >= kOnRoute) fits = !carBox.touches(b) && std::none_of(line.begin(), line.end(), [&](const Box& t) { return t.touches(b); });
         c.seen->shown = fits;
         if (fits) taken.push_back(b);
         c.seen->alpha = std::clamp(c.seen->alpha + (fits ? step : -step), 0.0f, 255.0f);

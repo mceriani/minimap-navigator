@@ -81,9 +81,15 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Notizie di un aggiornamento del firmware. */
     var onUpdate: ((FromDisplay.Update) -> Unit)? = null
 
-    /** Tiene aperto il collegamento, se un display è stato abbinato. Da chiamare quando l'app si apre e quando parte un viaggio. */
+    /**
+     * Tiene aperto il collegamento, se un display è stato abbinato. Da chiamare quando l'app torna davanti e quando parte un viaggio, anche se era già partito:
+     * chi sta per guidare non deve aspettare la prossima prova.
+     */
     fun start() {
-        if (running) return
+        if (running) {
+            handler.post { device.hurry() }
+            return
+        }
         running = true
         handler.post { device.start() }
         main.post(beat)

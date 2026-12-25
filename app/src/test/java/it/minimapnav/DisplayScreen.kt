@@ -8,13 +8,20 @@ internal class DisplayScreen(path: String) {
     private val to = process.outputStream.bufferedWriter()
     private val from = process.inputStream.bufferedReader()
 
+    /** REGISTRA=file: tiene da parte quello che arriva allo schermo. Così si rifà firmware/prove/viaggio.tsv.gz quando cambia il protocollo. */
+    private val record = System.getenv("REGISTRA")?.let { File(it).bufferedWriter() }
+
     fun ask(command: String): List<String> {
+        if (command[0] in "CDPTF") record?.write(command + "\n")
         to.write(command + "\n")
         to.flush()
         return generateSequence { checkNotNull(from.readLine()) { "lo schermo si è chiuso dopo: ${command.take(100)}" } }.takeWhile { it != "." }.toList()
     }
     fun state() = ask("S").last { it.startsWith("s ") }.substring(2).split(" ").associate { it.substringBefore("=") to it.substringAfter("=") }
-    fun close() = process.destroy()
+    fun close() {
+        record?.close()
+        process.destroy()
+    }
 
     companion object {
         /** Dove "make" mette il programma, o dove dice SCHERMO. Se non c'è, le prove che lo usano si saltano. */

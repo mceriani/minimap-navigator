@@ -12,6 +12,8 @@
 namespace radio {
 
 struct Events {
+    /** Qualcuno si è collegato, non si sa ancora se è il telefono giusto; e se n'è andato, che si sia fatto riconoscere o no. */
+    std::function<void()> arrived, left;
     /** Il telefono è collegato, cifrato e in ascolto. [most]: il pacchetto più lungo che si può mandare. */
     std::function<void(size_t most)> connected;
     std::function<void()> disconnected;

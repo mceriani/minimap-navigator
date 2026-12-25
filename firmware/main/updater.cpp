@@ -155,6 +155,10 @@ void phoneGone() {
     if (active && connections >= kTries) goBack();
 }
 
+void tick(uint32_t uptimeMs) {
+    if (active && uptimeMs >= kLongestMs) goBack();
+}
+
 void passed() {
     if (!active) return;
     end();

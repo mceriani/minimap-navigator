@@ -243,6 +243,20 @@ int main() {
     check("al terzo collegamento senza saluto torna quella di prima, non prima del terzo", yet && version() == 1);
 
     update();
+    trial::tick(trial::kLongestMs - 1);
+    const bool waits = version() == 2;
+    try {
+        trial::tick(trial::kLongestMs);
+    } catch (const Restart&) {
+        powerOn(ESP_RST_SW);
+    }
+    check("mezz'ora acceso senza nessun saluto: torna quella di prima, non un attimo prima", waits && version() == 1);
+    update();
+    phone(true);
+    trial::tick(trial::kLongestMs * 5);
+    check("dopo il saluto può restare acceso quanto vuole", version() == 2);
+
+    update();
     powerOn(ESP_RST_PANIC);
     bootloader(ESP_RST_PANIC);
     check("dopo la prima accensione riuscita la prova la decide il display", version() == 2);

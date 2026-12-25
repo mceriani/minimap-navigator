@@ -42,7 +42,7 @@ class DisplayTripTest {
     }
 
     /** [path]: dove va davvero l'auto. */
-    private inner class Drive(val path: List<LL>, val bytesPerSecond: Double = 20_000.0) {
+    private inner class Drive(val path: List<LL>, val bytesPerSecond: Double = 20_000.0, val lights: List<Double> = emptyList()) {
         val device = DisplayScreen(DisplayScreen.program!!).also { open.add(it) }
         var now = 1000L
         var speed = 13.0
@@ -146,7 +146,7 @@ class DisplayTripTest {
                     seenAt = now
                 }
                 trip = nav.tick(now)
-                display.step(now, DisplayTrip.Now(LOOK, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, drivenM = m, arrived = arrived, wanted = nav.wanted,
+                display.step(now, DisplayTrip.Now(LOOK, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, lights = lights, drivenM = m, arrived = arrived, wanted = nav.wanted,
                     online = online, arrival = { "9:26" }))
                 assertNull("un disegno è andato male", display.trouble)
             }
@@ -170,19 +170,29 @@ class DisplayTripTest {
         }
 
         /** Quanti punti dell'immagine hanno il colore dei palazzi. */
-        fun houses(): Int {
+        fun houses() = points { r, g, b -> b - r in 27..33 && b in 69..85 && abs(g - r) <= 3 }
+        /** E quanti il rosso di un semaforo: la linea è rosa. */
+        fun light() = points { r, g, b -> r > 200 && g < 100 && b < 100 }
+
+        fun points(wanted: (Int, Int, Int) -> Boolean): Int {
+            val b = picture()
+            return (b.indices step 3).count { wanted(b[it].toInt() and 255, b[it + 1].toInt() and 255, b[it + 2].toInt() and 255) }
+        }
+
+        /** Quanto cambia la linea, al massimo, tra una riga e quella prima, davanti all'auto e con la strada dritta in su. */
+        fun unevenness(): Int {
+            val b = picture()
+            fun at(x: Int, y: Int, c: Int) = b[(y * 720 + x) * 3 + c].toInt() and 255
+            return (261..430).maxOf { y -> (345..375).maxOf { x -> (0..2).maxOf { abs(at(x, y, it) - at(x, y - 1, it)) } } }
+        }
+
+        /** 720 righe di 720 punti, tre byte l'uno. */
+        private fun picture(): ByteArray {
             val f = File.createTempFile("display", ".ppm")
             device.ask("I ${f.path}")
             val b = f.readBytes()
             f.delete()
-            var n = 0
-            for (i in b.size - 720 * 720 * 3 until b.size step 3) {
-                val r = b[i].toInt() and 255
-                val g = b[i + 1].toInt() and 255
-                val blue = b[i + 2].toInt() and 255
-                if (blue - r in 27..33 && blue in 69..85 && abs(g - r) <= 3) n++
-            }
-            return n
+            return b.copyOfRange(b.size - 720 * 720 * 3, b.size)
         }
     }
 
@@ -223,6 +233,33 @@ class DisplayTripTest {
                 before = n
             }
             d.device.close()
+        }
+    }
+
+    /** Il semaforo prima della svolta serve proprio quando ci si arriva: resta finché l'auto non l'ha passato. */
+    @Test fun ilSemaforoRestaFinoAllaSvolta() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(straight, lights = listOf(LIGHT_M))
+        d.run(12_000)
+        while (d.trip!!.done < LIGHT_M - 100) d.run(100)
+        while (d.trip!!.done < LIGHT_M - 14) {
+            assertTrue("sparito a ${(LIGHT_M - d.trip!!.done).toInt()} metri", d.light() > 30)
+            d.run(200)
+        }
+        d.run(6000)
+        assertEquals("passato", 0, d.light())
+    }
+
+    /** La linea arriva a pezzi di 400 metri: dove si toccano non si deve vedere un nodo. */
+    @Test fun laLineaNonHaNodi() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(straight)
+        d.run(12_000)
+        while (d.trip!!.done < 300) d.run(100)
+        while (d.trip!!.done < 400) {
+            val n = d.unevenness()
+            assertTrue("a ${d.trip!!.done.toInt()} metri la linea cambia di $n", n <= 4)
+            d.run(500)
         }
     }
 
@@ -302,6 +339,7 @@ class DisplayTripTest {
 
     private companion object {
         const val STREET_M = 120.0
+        const val LIGHT_M = 945.0
         val LOOK = DisplayTrip.Look(RadarStyle.ALL.first { it.name == "Costa sera" }, MapStyle.Detail.MED, MapStyle.Option.DEFAULT)
     }
 }

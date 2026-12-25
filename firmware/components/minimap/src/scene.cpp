@@ -98,6 +98,9 @@ std::shared_ptr<const MapScene> prepare(std::shared_ptr<const SceneParts> parts,
         }
     }
 
+    // In ordine di percorso, così il disegno li unisce in una linea sola.
+    for (auto& r : routes) std::stable_sort(r.begin(), r.end(), [&](uint16_t i, uint16_t k) { return m.route[i].along.front() < m.route[k].along.front(); });
+
     // I passaggi: sul foglio quelli prima del primo che cambia a ogni fotogramma, gli altri sopra.
     std::vector<Pass> below;
     std::vector<std::vector<const Shape*>> byClass(256);

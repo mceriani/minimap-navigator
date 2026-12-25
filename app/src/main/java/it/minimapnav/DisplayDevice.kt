@@ -113,6 +113,13 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
         tell()
     }
 
+    /** Se il display non è collegato riprova adesso. */
+    fun hurry() {
+        if (!wanted) return
+        connection.hurry(now())
+        resume()
+    }
+
     fun stop() {
         wanted = false
         stopScan()

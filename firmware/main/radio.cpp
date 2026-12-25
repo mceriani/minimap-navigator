@@ -89,6 +89,7 @@ int happened(ble_gap_event* e, void*) {
                 break;
             }
             phone = e->connect.conn_handle;
+            events.arrived();
             // Chi si collega e non dimostra di essere il telefono giusto non deve tenere occupato il posto.
             ble_npl_callout_reset(&timeout, ble_npl_time_ms_to_ticks32(known ? kKnownMs : kNewMs));
             ble_gap_security_initiate(phone);
@@ -99,6 +100,7 @@ int happened(ble_gap_event* e, void*) {
             phone = BLE_HS_CONN_HANDLE_NONE;
             trusted = listening = false;
             check();
+            events.left();
             events.code("");
             lookForPhone();
             advertise();

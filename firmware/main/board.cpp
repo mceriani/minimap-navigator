@@ -42,11 +42,14 @@ int current = 0;
 std::atomic<uint32_t> turns{0};
 uint32_t shownAt[kImages] = {};
 TaskHandle_t waiting = nullptr;
+/** La notifica con cui il pannello sveglia chi disegna: la 0 è di chi disegna le strisce. FreeRTOS si ferma se nella configurazione ce ne sono di meno. */
+constexpr UBaseType_t kTurnNotice = 1;
+static_assert(kTurnNotice < configTASK_NOTIFICATION_ARRAY_ENTRIES, "serve CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES=2");
 
 IRAM_ATTR bool refreshed(esp_lcd_panel_handle_t, esp_lcd_dpi_panel_event_data_t*, void*) {
     turns.fetch_add(1, std::memory_order_relaxed);
     BaseType_t woken = pdFALSE;
-    if (waiting != nullptr) vTaskNotifyGiveIndexedFromISR(waiting, 1, &woken);
+    if (waiting != nullptr) vTaskNotifyGiveIndexedFromISR(waiting, kTurnNotice, &woken);
     return woken == pdTRUE;
 }
 
@@ -168,7 +171,7 @@ uint8_t* image() {
     // Il pannello può leggere questa finché non ricomincia dall'alto con la successiva, quella consegnata per ultima.
     waiting = xTaskGetCurrentTaskHandle();
     const int last = (current + kImages - 1) % kImages;
-    for (int tries = 0; tries < 5 && turns.load(std::memory_order_relaxed) == shownAt[last]; tries++) ulTaskNotifyTakeIndexed(1, pdTRUE, pdMS_TO_TICKS(20));
+    for (int tries = 0; tries < 5 && turns.load(std::memory_order_relaxed) == shownAt[last]; tries++) ulTaskNotifyTakeIndexed(kTurnNotice, pdTRUE, pdMS_TO_TICKS(20));
     return images[current];
 }
 

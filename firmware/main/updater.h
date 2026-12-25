@@ -30,18 +30,22 @@ private:
 
 /**
  * Un firmware appena arrivato è in prova finché un telefono non riesce a salutarlo: se non ci riesce, da lontano non lo si potrebbe più cambiare.
- * Dopo [kTries] riavvii da solo, o [kTries] collegamenti senza saluto, torna quello di prima.
+ * Torna quello di prima dopo [kTries] riavvii da solo, dopo [kTries] collegamenti senza saluto o se resta acceso [kLongestMs] senza nessun saluto: potrebbe
+ * non riuscire nemmeno a farsi trovare.
  */
 namespace trial {
 
 constexpr int kTries = 3;
+constexpr uint32_t kLongestMs = 30 * 60 * 1000;
 
 /** Da chiamare per prima cosa all'accensione. Se la prova è fallita riavvia con il firmware di prima e non torna. */
 void start();
-/** Il telefono si è collegato. */
+/** Un telefono si è collegato, anche se poi non riesce a cifrare o ad abbinarsi: anche quello può essere un difetto del firmware nuovo. */
 void phoneConnected();
 /** Il telefono se n'è andato: se era l'ultimo tentativo riavvia con il firmware di prima. */
 void phoneGone();
+/** Di continuo, con i millisecondi dall'accensione. */
+void tick(uint32_t uptimeMs);
 /** Il saluto è riuscito: questo firmware resta. */
 void passed();
 

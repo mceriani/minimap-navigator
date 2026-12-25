@@ -9,7 +9,7 @@
 #
 # Gira su qualunque Linux con Java 25, Python 3.11 o più recente, curl e osmium-tool: non dipende da dove viene pubblicata.
 # Per provare con meno dati: OSM_PBF (un file già scaricato), VERSIONE, LIMITI (ovest,sud,est,nord), PERCORSI (quale provare),
-# SEMAFORI_MINIMI, REGIONI (quante devono avere il confine, 0 per non controllare), MEMORIA (di Java).
+# SEMAFORI_MINIMI, REGIONI (0 per non controllare i confini), MEMORIA (di Java).
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -77,7 +77,7 @@ italy = any(r[0] == 2 and r[1] == "IT" for r in rows)
 missing = REGIONS - {r[1] for r in rows if r[0] == 4}
 print(f"confini: Italia {'intera' if italy else 'MANCA'}, {len(REGIONS) - len(missing)} regioni su {len(REGIONS)}")
 if sys.argv[2] != "0" and (missing or not italy):
-    sys.exit(f"mancano dei confini: {sorted(missing)}; ci sono {sorted(rows)}")
+    sys.exit(f"mancano dei confini: {sorted(missing)}; ci sono {sorted(rows, key=str)}")
 FINE
   "$VALHALLA/valhalla_build_tiles" -c valhalla.json "$PBF"
 }

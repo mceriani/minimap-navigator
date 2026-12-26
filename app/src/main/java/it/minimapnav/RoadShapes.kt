@@ -1275,7 +1275,8 @@ class RoadShapes(lat: Double) {
                         if (o.ramp && o.size != b.size) continue
                         val u = o.points[k - 1]; val v = o.points[k]
                         val s = toward(u, v)
-                        if (abs(s.x * d.x + s.y * d.y) <= PARALLEL) continue
+                        // La rampa si segue anche mentre comincia a girare, fino a dove in mezzo si apre il terreno.
+                        if (abs(s.x * d.x + s.y * d.y) <= (if (o.ramp) TWIN_TURN else PARALLEL)) continue
                         val far = away(p, u, v)
                         val aside = ((u.x - p.x) * s.y - (u.y - p.y) * s.x) * (if (s.x * d.x + s.y * d.y > 0) -side else side)
                         // Solo ciò che le sta di fianco, non più avanti. Se da quel lato c'è prima un'altra strada, o quella del viaggio, la rampa sta accanto a lei.
@@ -2211,6 +2212,7 @@ class RoadShapes(lat: Double) {
         /** E quanto deve restarne per almeno [BESIDE_M] metri: se la rampa non si vede bene da nessuna parte, la riga lascerebbe solo un filo, che sembra un graffio. */
         private const val TWIN_SEEN = 3.0
         private const val TWIN_STEP_M = 2.0
+        private const val TWIN_TURN = 0.9
         /** La riga tra le due non si interrompe per meno di così. */
         private const val TWIN_HOLE_M = 12.0
         /** Ogni quanto si decide se ripassare il bordo. */

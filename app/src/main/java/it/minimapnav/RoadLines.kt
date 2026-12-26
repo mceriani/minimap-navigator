@@ -106,6 +106,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val WIDE_M = 8.0
         /** Quanto prima dell'altra può cominciare il ponte di una carreggiata. */
         private const val RISE_M = 40.0
+        /** Un ponte più lungo di così è un viadotto: la strada che gli corre accanto più in basso non è la sua. */
+        private const val SHORT_M = 150.0
         /** Da che distanza in poi, rispetto a quella che serve, due strade a piani diversi sono una di fianco all'altra. */
         private const val BESIDE = 0.7
         /** Di quanto un punto dei dati può stare lontano dalla curva vera, e quanti giri servono per togliere gli spigoli. */
@@ -517,8 +519,23 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             fun continues(p: Path, n: Node, o: Path) = listOf(p.nodes.first(), p.nodes.last(), o.nodes.first(), o.nodes.last()).any { e ->
                 abs(e.x - n.x) < RISE_M && abs(e.y - n.y) < RISE_M && levels[e].orEmpty().let { p.level in it && o.level in it }
             }
+            /** A che altezze scende ai suoi capi un ponte corto, anche se nei dati è in più pezzi: lì la strada accanto la segue per tutta la sua lunghezza. */
+            val landings = HashMap<Path, Set<Int>>()
+            val decks = single.filter { it.level > 0 }
+            val joined = HashMap<Node, ArrayList<Path>>()
+            for (p in decks) for (e in setOf(p.nodes.first(), p.nodes.last())) joined.getOrPut(e) { ArrayList(2) }.add(p)
+            for (first in decks) {
+                if (first in landings) continue
+                val whole = linkedSetOf(first)
+                val left = arrayListOf(first)
+                while (left.isNotEmpty()) left.removeAt(left.size - 1).let { p -> for (e in listOf(p.nodes.first(), p.nodes.last())) for (o in joined[e].orEmpty()) if (o.road.ramp == p.road.ramp && o.road.size == p.road.size && whole.add(o)) left.add(o) }
+                val short = whole.sumOf { p -> p.nodes.zipWithNext { u, v -> dist(P(u.x, u.y), P(v.x, v.y)) }.sum() } < SHORT_M
+                val lands = if (short) whole.flatMapTo(HashSet()) { p -> levels[p.nodes.first()].orEmpty() + levels[p.nodes.last()].orEmpty() } else emptySet()
+                for (p in whole) landings[p] = lands
+            }
+            fun lands(p: Path, o: Path) = o.level in landings[p].orEmpty()
             // Nei dati l'altezza dice solo chi passa sopra a chi: due ponti affiancati possono averne due diverse. Se non stanno proprio uno sull'altro sono alla pari.
-            fun alongside(p: Path, n: Node, o: Path, d: Double) = o.level == p.level || p.level > 0 && o.level > 0 && d > two(p, o) || continues(p, n, o)
+            fun alongside(p: Path, n: Node, o: Path, d: Double) = o.level == p.level || d > two(p, o) && (p.level > 0 && o.level > 0 || lands(p, o) || lands(o, p)) || continues(p, n, o)
             val pairs = ArrayList<Pair2>()
             val apart = ArrayList<Pair2>()
             val rungs = ArrayList<Pair2>()

@@ -1115,6 +1115,36 @@ class MapTest {
         assertEquals(0, s.borders.count { b -> b.with == RoadWidths.MAIN && b.size == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } })
     }
 
+    /** Quando la rampa comincia a girare la riga va avanti fino a dove in mezzo si apre il terreno: se no resterebbe una fessura da sola. */
+    @Test
+    fun theLineBesideARampReachesTheGround() {
+        val half = lane() / 2
+        val road = carriageway(at(-280.0, 0.0), at(280.0, 0.0))
+        val ramp = street(at(-200.0, 0.0), at(-120.0, -half * 1.5), at(-40.0, -half * 1.5), at(-15.0, -half * 1.5 - 9), at(60.0, -half * 1.5 - 60), size = RoadWidths.MAIN, half = true, ramp = true)
+        val b = shapesOf(listOf(road, ramp)).borders.single { it.with == RoadWidths.MAIN && it.size == RoadWidths.MAIN && it.foot.all { p -> p.lat < 45.5 } }
+        val end = if (b.foot.first().lon > b.foot.last().lon) 0 else b.foot.size - 1
+        // Arriva dove tra i due bordi c'è posto, e lì è larga intera.
+        assertTrue("${(b.foot[end].lon - 9.1) * 78_000}", b.foot[end].lon > at(-28.0, 0.0).lon)
+        assertEquals(meters(b.foot[b.foot.size / 2], b.tip[b.foot.size / 2]), meters(b.foot[end], b.tip[end]), 0.1)
+    }
+
+    /** Una rampa che scende da un ponte corto accanto alla strada le fa posto lungo tutto il ponte: se no la strada, che si scosta dall'altra carreggiata, la coprirebbe quasi tutta. */
+    @Test
+    fun aRampComingDownABridgeMakesRoomForItsRoad() {
+        val y = 4.0
+        fun ramp(a: LL, b: LL, up: Boolean) = DrawnRoad(listOf(a, b), RoadWidths.MAIN, half = true, ramp = true, tunnel = false, private = false, bridge = up, layer = if (up) 1 else 0)
+        /** Quanto è lontana la rampa dalla sua strada a metà del ponte, lungo [long] e in due pezzi. */
+        fun room(long: Double): Double {
+            val drawn = apart(listOf(carriageway(at(-280.0, -y), at(280.0, -y)), carriageway(at(280.0, y), at(-280.0, y)),
+                ramp(at(-280.0, -y - 12), at(100.0 - long, -y - 12), false), ramp(at(100.0 - long, -y - 12), at(90.0, -y - 12), true), ramp(at(90.0, -y - 12), at(100.0, -y - 12), true), ramp(at(100.0, -y - 12), at(280.0, -y - 12), false)))
+            val x = 100 - long / 2
+            return drawn[0].y(x) - drawn.drop(2).first { r -> x in minOf(r.first().first, r.last().first)..maxOf(r.first().first, r.last().first) }.y(x)
+        }
+        assertTrue("${room(120.0)}", room(120.0) > 11.5)
+        // Un viadotto è un'altra strada, che le può passare un poco sopra.
+        assertTrue("${room(300.0)}", room(300.0) < room(120.0) - 2)
+    }
+
     /** Se la strada e la rampa sono sullo stesso ponte, che si ridisegna sopra ai bordi, la riga gli passa sopra: anche se il ponte è corto. Mai sopra a un ponte che le attraversa. */
     @Test
     fun theLineBesideARampGoesOnOverTheBridge() {

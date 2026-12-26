@@ -68,6 +68,8 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
 
     /** Che tipi di strada sono ponti (vedi [forgetSpecks]). */
     var bridge: (Int) -> Boolean = { false }
+    /** Se un punto è in mezzo a una rotonda, anche di stradine. */
+    var round: (Double, Double) -> Boolean = { _, _ -> false }
 
     /** Lungo questa riga resta terreno, anche se è stretto: finché non c'è una strada sopra. */
     fun keep(ax: Double, ay: Double, bx: Double, by: Double) {
@@ -287,7 +289,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
     /**
      * Anche in mezzo a due carreggiate divise, uno spazio che altre strade coprono quasi tutto non le divide più: ne resta un quadratino scuro
      * nell'asfalto, come tra i due sensi di un ponte corto, con una via per parte che gli passa sopra. Solo tra due ponti: a terra uno spazio così è
-     * un'isola vera, come quella a triangolo dove si entra in una rotonda, e resta.
+     * un'isola vera, come quella a triangolo dove si entra in una rotonda, e resta. Resta anche quella in mezzo a una rotonda, [round], che può essere lei stessa su un ponte.
      */
     private fun forgetSpecks() {
         val most = (KEPT_SPECK_M / cell).toInt()
@@ -314,7 +316,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
                         else if (away[j] > 0 && !met.get(j)) { met.set(j); found.add(j) }
                     }
                 }
-                val fill = !big && found.count { bridge(kind[it].toInt()) } * 2 > found.size
+                val fill = !big && found.count { bridge(kind[it].toInt()) } * 2 > found.size && found.none { round((xs(it) + x0 + 0.5) * cell, (it / n + y0 + 0.5) * cell) }
                 for (k in found) if (big) large.set(k) else if (fill) kept.clear(k)
             }
             start = kept.nextSetBit(start + 1)

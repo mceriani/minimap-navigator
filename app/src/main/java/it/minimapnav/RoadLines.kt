@@ -176,9 +176,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val TURN = 0.77
         private const val TURN_M = 15.0
         private const val TURN_LEAN_M = 10.0
-        /** Quanto spazio deve restare accanto a lei, in volte il solito, e al massimo in metri: da lontano il solito è già largo. */
-        private const val SLIM_ROOM = 3.5
-        private const val SLIM_ROOM_M = 10.0
+        /** Quanto spazio deve restare almeno accanto a lei, in metri. Da lontano il solito è già di più, e altro ancora la porterebbe dove non passa. */
+        private const val SLIM_ROOM_M = 5.0
         /** Di quanto si scosta al massimo: ai capi niente, poi sempre di più per questi metri, così resta una curva sola. */
         private const val SLIM_MOST_M = 20.0
         private const val MERGE_LONG_M = 120.0
@@ -427,7 +426,11 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
 
         /** Ogni strada con le curve tonde. Anche dove una continua nell'altra: nei dati un ponte, o un anello, è diviso in più pezzi. */
         private fun curved(roads: List<DrawnRoad>, kx: Double): List<List<P>> {
-            val lines = roads.map { r -> r.points.map { P(it.lon * kx, it.lat * KY) }.let { l -> l.filterIndexed { i, p -> i == 0 || dist(p, l[i - 1]) > 0.3 } } }
+            // Due punti quasi uguali diventano uno. In fondo resta l'ultimo: è lì che la strada dopo comincia, e se no si staccherebbero.
+            val lines = roads.map { r -> r.points.map { P(it.lon * kx, it.lat * KY) }.let { l ->
+                val far = l.indexOfLast { dist(it, l.last()) > 0.3 }
+                l.filterIndexed { i, p -> i == 0 || (if (far < 0) dist(p, l[i - 1]) > 0.3 else i == l.size - 1 || i <= far && dist(p, l[i - 1]) > 0.3) }
+            } }
             fun at(p: P) = key(Math.round(p.x * 4).toInt(), Math.round(p.y * 4).toInt())
             val ends = HashMap<Long, ArrayList<P>>()
             // I punti accanto a ogni incrocio: chi arriva da una strada cerca chi prosegue dritto.
@@ -645,7 +648,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             // Una corsia per svoltare, disegnata sopra la carreggiata, non è un'altra strada: si guarda oltre. Oltre la carreggiata opposta
                             // no: se è troppo vicina per aprirsi, quella dopo ha lei in mezzo.
                             if (much == 0.0 && c > 0 && d < sum * INSIDE) continue
-                            if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, if (off) min(sum - gap + min(gap * SLIM_ROOM, SLIM_ROOM_M), d + leans.getValue(n)) else sum, much, c < 0, i, side, much == 0.0, off) else null }
+                            if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, if (off) min(sum - gap + max(gap, SLIM_ROOM_M), d + leans.getValue(n)) else sum, much, c < 0, i, side, much == 0.0, off) else null }
                         }
                         // Si fa di lato solo fin dove dall'altra parte non c'è nessuno: se no chiuderebbe lo spazio che c'è di là.
                         for (k in 0..1) hid[k]?.let { (q, d) ->

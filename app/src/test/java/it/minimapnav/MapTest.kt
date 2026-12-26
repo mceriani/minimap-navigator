@@ -2671,15 +2671,59 @@ val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it
     private fun ridden(trip: List<LL>, size: Int, roads: List<DrawnRoad>, zoom: Double = 16.0) =
         RoadShapes(45.5).build(roads, emptyList(), at(0.0, 0.0), zoom, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, size)))
 
-    /** Una rotonda sotto un viadotto resta sotto anche quando il viaggio ci gira. */
+    /** Una rotonda sotto un viadotto resta sotto. Se però il viaggio ci gira l'isola si vede, e sopra ci passano i bordi del viadotto, che non è un incrocio. */
     @Test
-    fun aRoundaboutUnderAViaductStaysBelowEvenForWhoGoesRoundIt() {
+    fun aRoundaboutUnderAViaductIsSeenByWhoGoesRoundIt() {
         val ring = (0..16).map { val a = 2 * PI * (it % 16) / 16; at(14 * cos(a), 14 * Math.sin(a)) }
         val trip = listOf(at(0.0, -150.0)) + ring.subList(12, 17) + ring.subList(1, 5) + at(0.0, 150.0)
         val roads = listOf(street(*ring.toTypedArray(), size = RoadWidths.MAIN, half = true), street(at(0.0, -150.0), at(0.0, -14.0), size = RoadWidths.MAIN), street(at(0.0, 14.0), at(0.0, 150.0), size = RoadWidths.MAIN))
         val viaduct = DrawnRoad(listOf(at(-150.0, 5.0), at(150.0, 5.0)), RoadWidths.FAST, half = false, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
-        assertFalse(ridden(trip, RoadWidths.MAIN, roads).rings.single().low)
-        assertTrue(ridden(trip, RoadWidths.MAIN, roads + viaduct).rings.single().low)
+        assertTrue(shapesOf(roads + viaduct).let { s -> s.rings.single().low && s.islands.single().low })
+        val seen = ridden(trip, RoadWidths.MAIN, roads + viaduct)
+        assertFalse(seen.rings.single().low || seen.islands.single().low)
+        val edge = RoadWidths.of(RoadWidths.FAST).at(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        for (side in intArrayOf(-1, 1)) {
+            val over = seen.railsOver.filter { r -> r.all { abs((it.lat - 45.5) * 111_320 - 5 - side * edge) < 4 } && r.minOf { it.lon } < at(-8.0, 0.0).lon }
+            assertTrue("$side", over.isNotEmpty())
+        }
+        // Senza il viadotto non c'è nessun bordo da ripassare.
+        assertEquals(0, ridden(trip, RoadWidths.MAIN, roads).railsOver.size)
+    }
+
+    /** Un ponte va avanti un poco oltre i suoi capi: se il taglio cade a pochi centimetri da un punto dei dati, i due pezzi restano attaccati lo stesso. */
+    @Test
+    fun aBridgeStaysJoinedToTheRoadAfterIt() {
+        val z = 15.918
+        val beside = carriageway(at(250.0, 6.0), at(-250.0, 6.0))
+        for (cm in 0..1200 step 10) {
+            val bridge = DrawnRoad(listOf(at(-40.0, 0.0), at(0.0, 0.0)), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+            val on = carriageway(at(0.0, 0.0), at(cm / 100.0 + 1, 0.0), at(200.0, 0.0))
+            val drawn = RoadLines.of(listOf(bridge, on, beside), at(0.0, 0.0), 300.0, z).roads.filter { it.points.first().lat < at(0.0, 2.0).lat }
+            for (r in drawn) if (r.points.last().lon < at(190.0, 0.0).lon) {
+                val end = r.points.last()
+                assertTrue("$cm", drawn.any { it !== r && Geo.distance(it.points.first().lat, it.points.first().lon, end.lat, end.lon) < 0.1 })
+            }
+        }
+    }
+
+    /** La strada accanto cambia livello, senza che intorno cambi niente: la riga tra le due va avanti intera, anche se l'ultimo pezzo è corto. */
+    @Test
+    fun theLineGoesOnWhereTheRoadBesideChangesLevel() {
+        fun low(vararg p: LL, layer: Int) = DrawnRoad(p.toList(), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, layer = layer)
+        val roads = listOf(low(at(-200.0, 7.0), at(60.0, 7.0), layer = 0), low(at(-200.0, 0.0), at(200.0, 0.0), layer = 0), low(at(60.0, 7.0), at(80.0, 7.0), layer = 1))
+        val lines = shapesOf(roads).seams
+        fun covers(x: Double) = lines.any { l -> l.points.minOf { it.lon } <= at(x, 0.0).lon && l.points.maxOf { it.lon } >= at(x, 0.0).lon }
+        for (x in -150..70) assertTrue("$x", covers(x.toDouble()))
+        assertFalse(covers(95.0))
+    }
+
+    /** Da lontano una rampa stretta non si allontana dalla sua strada più che da vicino: se no, tornando al suo posto, farebbe un'onda. */
+    @Test
+    fun aSlimRampDoesNotGoFartherFromAfar() {
+        fun away(z: Double) = apart(Ramps.slim(rampUp()), z).let { it[0].y(-100.0) - it[1].y(-100.0) }
+        fun wide(z: Double) = Ramps.slim(rampUp()).let { RoadWidths.drawn(it[0], z) + RoadWidths.drawn(it[1], z) } / 2 * Geo.metersPerDp(z, 45.5)
+        assertTrue("${away(15.918)} ${away(14.758)}", away(14.758) < away(15.918))
+        for (z in listOf(15.918, 15.36, 14.758)) assertTrue("$z ${away(z) - wide(z)}", away(z) - wide(z) in 3.0..7.5)
     }
 
     /** Un ponte fatto di due pezzi, che passa sopra al viaggio dove i due si toccano, si ripassa lo stesso: il pezzo dopo non è la strada di sotto. */
@@ -2806,5 +2850,72 @@ val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it
         val middle = { g: RoadGaps.Gap -> g.outline.any { (x, y) -> abs(x * 0.8 + y * 0.6) < 6 && abs(-x * 0.6 + y * 0.8) < 3.0 } }
         grid.keep(ax, ay, bx, by)
         assertFalse(grid.gaps(1.3, { _, _ -> Double.MAX_VALUE }) { _, _ -> false }.any(middle))
+    }
+
+    /** Accanto al viaggio la carreggiata vicina finisce dove comincia la seguente: se ne resta un filo, la riga sarebbe una seconda riga storta. */
+    @Test
+    fun theLineBesideTheTripWantsARoadThatIsSeen() {
+        val mpd = Geo.metersPerDp(16.0, 45.5)
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        // Da sola della carreggiata vicina si vede appena abbastanza.
+        val near = RoadWidths.ridden.at(16.0) * mpd / 2 - RoadWidths.of(RoadWidths.MAIN).at(16.0) * RoadWidths.half(16.0) * mpd / 2 + RoadWidths.edge(16.0) / 2 * mpd * 2.3
+        fun beside(y: Double) = carriageway(at(-200.0, y), at(200.0, y))
+        fun line(vararg more: DrawnRoad) = ridden(trip, RoadWidths.MAIN, listOf(beside(0.0)) + more)
+            .borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot.all { it.lat > 45.5 } }.sumOf { DemoRoute.length(it.foot) }
+        assertTrue(line(beside(near)) > 300)
+        assertEquals(0.0, line(beside(near), beside(near + 3)), 0.0)
+    }
+
+    /** Una rotonda piccola, con l'isola appena visibile, tra due carreggiate divise: su un ponte l'isola resta, come a terra. */
+    @Test
+    fun aSmallRoundaboutOnABridgeKeepsItsIsland() {
+        for ((size, radii) in listOf(RoadWidths.SERVICE to 5..10, RoadWidths.STREET to 8..14)) {
+            var seen = 0
+            for (r in radii) {
+                fun island(bridge: Boolean): Boolean {
+                    fun road(p: List<LL>) = DrawnRoad(p, size, half = false, ramp = false, tunnel = false, private = false, bridge = bridge, layer = if (bridge) 1 else 0)
+                    val ring = road((0..16).map { k -> at(r * Math.cos(2 * PI * (k % 16) / 16), r * Math.sin(2 * PI * (k % 16) / 16)) })
+                    val gaps = RoadShapes(45.5).build(listOf(ring, road(listOf(at(r.toDouble(), 0.0), at(150.0, 0.0)))), emptyList(), at(0.0, 0.0), 17.0, 300.0, 300.0, emptyList(), emptyList(),
+                        between = listOf(listOf(at(-r.toDouble(), 0.0), at(r.toDouble(), 0.0)))).gaps
+                    return gaps.none { g -> g.points.any { it.lon < 9.1 } && g.points.any { it.lon > 9.1 } && g.points.any { it.lat < 45.5 } && g.points.any { it.lat > 45.5 } }
+                }
+                if (island(false)) { seen++; assertTrue("$size $r", island(true)) }
+            }
+            assertTrue("$size", seen > 0)
+        }
+    }
+
+    /** Tra due carreggiate vicine corre una via che piega un poco: prende il loro colore, ma non le attraversa, e la riga va avanti. */
+    @Test
+    fun aStreetBetweenTwoCarriagewaysDoesNotCutTheLine() {
+        fun lines(vararg more: DrawnRoad) = shapesOf(listOf(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(150.0, 9.0), at(-150.0, 9.0))) + more).seams
+        fun covers(l: List<RoadShapes.Shape>, x: Double) = l.any { s -> s.points.minOf { it.lon } <= at(x, 0.0).lon && s.points.maxOf { it.lon } >= at(x, 0.0).lon }
+        val along = lines(street(at(-20.0, 3.0), at(20.0, 6.0), half = true))
+        for (x in -100..100 step 2) assertTrue("$x", covers(along, x.toDouble()))
+        // Una che passa davvero da una parte all'altra la apre.
+        assertFalse(covers(lines(street(at(0.0, -60.0), at(0.0, 70.0))), 0.0))
+    }
+
+    /** Tra la riga di due carreggiate e il bordo del viaggio, che copre quasi tutta la più vicina, resterebbe un filo di strada: basta il bordo. */
+    @Test
+    fun theTripsOwnEdgeIsEnoughBesideTheLine() {
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        val viaduct = DrawnRoad(trip, RoadWidths.FAST, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+        fun lines(y: Double) = ridden(trip, RoadWidths.FAST, listOf(viaduct, carriageway(at(-200.0, y), at(200.0, y)), carriageway(at(200.0, y + 8), at(-200.0, y + 8)))).seams
+        assertEquals(0, lines(9.0).size)
+        assertEquals(1, lines(26.0).size)
+    }
+
+    /** Sotto al fianco di un viadotto corrono due strade divise: la loro mezzeria non è lo spartitraffico del viadotto, e il suo bordo resta intero. */
+    @Test
+    fun theEdgeOfAViaductIsWholeOverTwoRoads() {
+        val half = RoadWidths.of(RoadWidths.FAST).at(16.0) * RoadWidths.half(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        val viaduct = DrawnRoad(listOf(at(-150.0, 0.0), at(150.0, 0.0)), RoadWidths.FAST, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = 2)
+        for (m in listOf(1.5, 4.0)) {
+            fun below(y: Double) = street(at(-200.0, half + m + y), at(200.0, half + m + y), half = true)
+            val rails = RoadShapes(45.5).build(listOf(viaduct, below(-7.0), below(7.0)), emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, emptyList(), emptyList(),
+                between = listOf(listOf(at(-200.0, half + m), at(200.0, half + m)))).rails.filter { r -> r.all { it.lat > 45.5 } }
+            assertEquals("$m", 300.0, rails.sumOf { DemoRoute.length(it) }, 10.0)
+        }
     }
 }

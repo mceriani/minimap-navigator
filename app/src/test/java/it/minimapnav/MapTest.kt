@@ -951,6 +951,56 @@ class MapTest {
         assertEquals(0.0, moved(-60.0, true), 0.05)
     }
 
+    /** Se la rotonda si sposta con il viadotto, le strade che ci arrivano la seguono: se no la loro punta larga spunterebbe dentro l'anello. */
+    @Test
+    fun aRoadStaysOnTheRoundaboutThatMoves() {
+        val y = lane() / 2 - 2.5
+        val ring = street(*(0..16).map { val a = 2 * PI * (it % 16) / 16; at(14 * cos(a), -14 + 14 * Math.sin(a)) }.toTypedArray(), half = true)
+        val drawn = apart(listOf(ring, bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y)), street(at(0.0, -200.0), at(0.0, -28.0))))
+        assertTrue("${drawn[0].minOf { it.second }}", drawn[0].minOf { it.second } < -29)
+        val (x, end) = drawn[3].last()
+        assertEquals(drawn[0].minOf { it.second }, end, 1.0)
+        assertEquals(0.0, x, 1.0)
+    }
+
+    /** Un'isola piccola tra tre strade si segna a ogni ingrandimento: da lontano perché le strade le facciano posto, da vicino perché non venga riempita. */
+    @Test
+    fun aSmallIslandIsMarkedFromNearToo() {
+        fun rows(side: Double, zoom: Double): Int {
+            val a = at(0.0, side * 0.58); val b = at(-side / 2, -side * 0.29); val c = at(side / 2, -side * 0.29)
+            return RoadLines.of(listOf(street(at(0.0, 200.0), a), street(a, b, half = true), street(c, a, half = true), street(at(-200.0, -side * 0.29), b), street(b, c), street(c, at(200.0, -side * 0.29))), at(0.0, 0.0), 300.0, zoom).islands.size
+        }
+        for (z in listOf(16.0, 16.6, 17.2, 18.0)) assertTrue("$z", rows(34.0, z) > 0)
+        // Se è solo il modo in cui i dati uniscono due linee non è un'isola.
+        assertEquals(0, rows(8.0, 18.0))
+    }
+
+    /** Tra due ponti vicini lo spazio è tutto bordo, anche se un'altra strada ci passa sotto: ne resterebbero trattini chiari. Anche se di là corre il viaggio, che è più largo. */
+    @Test
+    fun theSpaceBetweenTwoCloseBridgesIsAllEdge() {
+        val z = 14.3
+        val mpd = Geo.metersPerDp(z, 45.5)
+        val edge = RoadWidths.edge(z) * mpd
+        val under = street(at(0.0, -200.0), at(0.0, 200.0))
+        val trip = RoadWidths.ridden.at(z) * mpd
+        /** Quanto è largo lo spazio riempito in mezzo, con le carreggiate a [space] metri; [low]: quella del viaggio è già a terra; [amid]: una strada in mezzo. */
+        fun filled(space: Double, ridden: Boolean = false, low: Boolean = false, amid: DrawnRoad? = null): Double {
+            val y = (lane(z) + space) / 2
+            val to = if (ridden) y - lane(z) / 2 + trip / 2 else y
+            val far = listOf(at(200.0, to), at(-200.0, to))
+            val other = if (low) listOf(carriageway(far[0], at(90.0, to)), bridge(at(90.0, to), at(60.0, to)), carriageway(at(60.0, to), far[1])) else listOf(bridge(*far.toTypedArray()))
+            val s = RoadShapes(45.5).build(listOf(bridge(at(-200.0, -y), at(200.0, -y)), under) + other + listOfNotNull(amid), emptyList(), at(0.0, 0.0), z, 300.0, 300.0,
+                if (ridden) far else emptyList(), if (ridden) listOf(RoadShapes.Ridden(far, RoadWidths.MAIN)) else emptyList(), between = listOf(listOf(at(-200.0, 0.0), at(200.0, 0.0))))
+            return s.seams.filter { q -> q.points.any { abs(it.lon - 9.1) < 1e-4 } }.maxOfOrNull { q -> (q.points.maxOf { it.lat } - q.points.minOf { it.lat }) * 111_320 } ?: 0.0
+        }
+        assertEquals(edge * 3.3, filled(edge * 3.3), 0.5)
+        assertEquals(edge * 3.3, filled(edge * 3.3, ridden = true, low = true), 0.5)
+        // Se c'è più posto si vede la strada di sotto, con i due bordi.
+        assertEquals(0.0, filled(edge * 5), 0.01)
+        // E una che corre lì in mezzo non va coperta.
+        assertEquals(0.0, filled(edge * 3.3, amid = street(at(-200.0, 0.0), at(200.0, 0.0))), 0.01)
+    }
+
     /** In una superstrada due sensi di marcia con due linee sono sempre due carreggiate, anche vicine. In una via possono essere divisi da una riga dipinta. */
     @Test
     fun aFastRoadWithTwoLinesIsAlwaysDivided() {

@@ -731,7 +731,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             // Un'isola che per aprirsi schiaccia una strada contro quella accanto non ha posto: conta di più la strada.
             fun squeezing(): Boolean {
                 val tight = all2.filterTo(ArrayList()) { q -> (!q.facing || q.much > 0.5) && q.need - dist(P(q.n.x + q.n.dx, q.n.y + q.n.dy), other(q)) > SQUEEZED_M }.mapTo(HashSet()) { it.n }
-                return tight.isNotEmpty() && islands.removeAll { l -> l.around.any { it.first in tight } }
+                return tight.isNotEmpty() && islands.removeAll { l -> l.around.any { (n, need) -> need > 0 && n in tight } }
             }
             // Dove le due carreggiate sono così vicine che nemmeno scostandosi ci starebbero, restano com'erano: scostate a metà sarebbero una strada più
             // larga senza niente in mezzo. E uno spartitraffico lungo pochi passi non è vero.
@@ -1083,10 +1083,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         /** Metà della larghezza che una strada ha più o meno davvero. */
         private fun real(p: Path) = if (p.road.half || p.road.ramp) 2.5 + p.road.size * 1.25 else 3.5 + p.road.size * 2.0
 
-        /** Riporta il capo di una strada sulla sua rotonda. */
+        /** Riporta il capo di una strada sulla sua rotonda. Anche se lui non si è mosso: può essersi spostata lei. */
         private fun onRail(n: Node) {
             val l = n.rail ?: return
-            if (n.dx == 0.0 && n.dy == 0.0) return
             val x = n.x + n.dx; val y = n.y + n.dy
             var best = 1e9; var bx = x; var by = y
             for (i in 1 until l.size) {
@@ -1192,19 +1191,22 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 val around = ArrayList<Pair<Node, Double>>(); val fixed = ArrayList<Boolean>()
                 if (alleys.isNotEmpty()) {
                     // Qui si guarda solo se se ne vede un pezzo, con le strade larghe come sono disegnate.
-                    val (at, free) = best(false, drawn)
+                    val (middle, free) = best(false, drawn)
                     if (free < least) continue
                     for ((i, s) in sides.withIndex()) { around.add(s.from to 0.0); if (s.end !== sides[(i + 1) % sides.size].from) around.add(s.end to 0.0) }
-                    out.add(Island(at, free, around, BooleanArray(around.size)))
+                    out.add(Island(middle, free, around, BooleanArray(around.size)))
                     continue
                 }
                 // Si apre quanto basta per vederla, ma mai più grande di com'è: da lontano le strade attorno farebbero una curva che non c'è.
                 room = min(least, real)
-                if (best(false, drawn).second >= room) continue
-                val c = best(true, drawn).first
+                // Se da vicino c'è già posto nessuno si sposta, ma va segnata lo stesso: se no il suo spazio, piccolo, si riempirebbe.
+                val (middle, free) = best(false, drawn)
+                val seen = free >= room
+                val c = if (seen) middle else best(true, drawn).first
+                fun need(s: Way) = if (seen) 0.0 else s.half + room
                 for ((i, s) in sides.withIndex()) {
-                    around.add(s.from to s.half + room); fixed.add(s.fixed)
-                    if (s.end !== sides[(i + 1) % sides.size].from) { around.add(s.end to s.half + room); fixed.add(s.fixed) }
+                    around.add(s.from to need(s)); fixed.add(s.fixed)
+                    if (s.end !== sides[(i + 1) % sides.size].from) { around.add(s.end to need(s)); fixed.add(s.fixed) }
                 }
                 out.add(Island(c, room, around, fixed.toBooleanArray()))
             }

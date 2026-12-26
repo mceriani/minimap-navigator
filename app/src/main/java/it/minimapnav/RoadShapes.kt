@@ -836,7 +836,8 @@ class RoadShapes(lat: Double) {
         /** I pezzi che passano sopra la strada del viaggio, ognuno con il bordo di cui fa parte: se quello non si disegna, neanche loro. */
         val highs = ArrayList<Pair<List<LL>, List<LL>>>()
         val edge = RoadWidths.edge(zoom) / 2 * mpd
-        val widest = RoadWidths.fast.at(zoom) * mpd
+        /** Fin dove guardare: la strada più larga, e lo spazio tra due ponti. */
+        val widest = RoadWidths.fast.at(zoom) * mpd + edge * SEAM
         val areas by lazy { joints.filter { !(it.over && it.with == RIDDEN) }.map { j -> j.points.map(::toXY) } }
         for (l in left) if (l.bridge && l.size >= RoadWidths.STREET) {
             val x0 = l.points.minOf { it.x } - widest; val x1 = l.points.maxOf { it.x } + widest
@@ -910,21 +911,27 @@ class RoadShapes(lat: Double) {
                     val rim = beside(l.half)
                     val amid = middles.minOfOrNull { m -> (1 until m.size).minOf { k -> if (alike(toward(m[k - 1], m[k]), d)) away(rim, m[k - 1], m[k]) else Double.MAX_VALUE } } ?: Double.MAX_VALUE
                     // Lo spartitraffico è di chi gli sta accanto: non della rampa che entra, con il fianco già dentro una delle due carreggiate.
-                    val split = amid < edge * 2.6 && others.none { (o, _) ->
+                    val divided = amid < edge * SEAM / 2 && others.none { (o, _) ->
                         o.bridge && o.layer >= l.layer && (1 until o.points.size).any { k -> away(rim, o.points[k - 1], o.points[k]) < o.half - RIM_M && alike(toward(o.points[k - 1], o.points[k]), d) }
                     }
                     // Il bordo può essere più grosso dello spazio tra le due carreggiate, o più sottile: si riempie proprio lo spazio, se no sarebbe una
-                    // riga che a ogni ponte si fa più spessa, o ci si vedrebbe in mezzo una striscia della strada di sotto.
-                    val space = if (!split) 0.0 else (others.minOfOrNull { (o, _) ->
+                    // riga che a ogni ponte si fa più spessa, o ci si vedrebbe in mezzo una striscia della strada di sotto. Vedi [SEAM].
+                    // Il viaggio è più largo della strada che ha sotto: se l'altra carreggiata è la sua, lo spazio finisce al suo fianco.
+                    val space = if (!divided) 0.0 else ((others.map { it.first } + above).minOfOrNull { o ->
                         (1 until o.points.size).minOf { k ->
                             val a = o.points[k - 1]; val b = o.points[k]
                             val u = toward(a, b)
                             val aside = ((a.x - rim.x) * -u.y + (a.y - rim.y) * u.x) * (if (u.x * d.x + u.y * d.y > 0) side else -side)
                             val far = away(rim, a, b) - o.half
                             // L'altra carreggiata può essere già scesa a terra: allora la riga sta giusto in mezzo.
-                            if (aside > 0 && alike(u, d) && (o.bridge || o in landed && abs(far - amid * 2) < RIM_M)) far else Double.MAX_VALUE
+                            if (aside > 0 && alike(u, d) && (o.bridge || (o.ridden || o in landed) && abs(far - amid * 2) < RIM_M)) far else Double.MAX_VALUE
                         }
-                    } ?: 0.0).let { if (it > 0 && it < edge * 5.2) it else 0.0 }
+                    } ?: 0.0).let { far ->
+                        /** Se lì in mezzo corre un'altra strada, anche solo con il ciglio. */
+                        fun taken() = beside(l.half + far / 2).let { m -> others.any { (o, _) -> (1 until o.points.size).any { k -> alike(toward(o.points[k - 1], o.points[k]), d) && away(m, o.points[k - 1], o.points[k]) < o.half + far / 2 - RIM_M } } }
+                        if (far > 0 && (far < edge * SEAM_THIN || far < edge * SEAM && !taken())) far else 0.0
+                    }
+                    val split = divided && (space > 0 || amid < edge * SEAM_THIN / 2)
                     val middle = beside(l.half + space / 2)
                     fun trip(room: Double) = (if (room > 0) further else above.map { it.half to it.points }).any { (half, o) -> (1 until o.size).any { k -> away(p, o[k - 1], o[k]) < half + room && !alike(toward(o[k - 1], o[k]), d) } }
                     /** Se la strada da a verso b corre dalla parte dove guarda il bordo. Se no sta sotto al ponte: è una che continua il ponte, o che ci si unisce. */
@@ -2076,6 +2083,12 @@ class RoadShapes(lat: Double) {
         private const val HOP_M = 4.0
         /** Un raccordo comincia sul ciglio della sua strada, a meno di così. */
         private const val RIM_M = 0.5
+        /**
+         * Tra due ponti affiancati lo spazio fino a quattro bordi, contati a metà, è tutto bordo: della strada che ci passa sotto si vedrebbero solo dei
+         * trattini chiari. Se però lì in mezzo ne corre una, solo finché ci stanno i due bordi e poco più.
+         */
+        private const val SEAM = 8.0
+        private const val SEAM_THIN = 5.2
         private const val THIN_M = 0.1
         /** La sua larghezza, rispetto a quella che ogni strada ha in più da tutte e due le parti. */
         const val RAIL_WIDE = 0.6

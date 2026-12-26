@@ -154,6 +154,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val HOPS = 3
         /** Entro quanti passi oltre il capo di uno spartitraffico si guarda se c'è un incrocio. */
         private const val AHEAD = 10
+        /** Quanto un viadotto può sporgere sulla strada a terra che gli corre accanto, in metri. */
+        private const val COVER_M = 4.0
         /** Coseno sotto cui una strada incrocia l'altra, e non le corre accanto. */
         private const val CROSSED = 0.7
         /** Quanto spazio deve mancare perché una carreggiata si scosti anche per l'altra. */
@@ -534,7 +536,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
                         if (p in links || s.path in links) continue
                         // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
-                        if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum), 1.0, false, i, side) }
+                        // Tra un viadotto e la strada a terra che gli corre accanto ne basta meno: le può passare un poco sopra, il suo bordo le divide lo stesso.
+                        val cover = if (s.path.level != p.level && !continues(p, n, s.path)) COVER_M else 0.0
+                        if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum) - cover, 1.0, false, i, side) }
                         if (!both) continue
                         // A piani diversi non sono le due carreggiate di una strada: basta lo spazio che c'era.
                         if (s.path.level != p.level && !continues(p, n, s.path)) continue

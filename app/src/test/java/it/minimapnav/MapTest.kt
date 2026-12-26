@@ -907,6 +907,37 @@ class MapTest {
         }
     }
 
+    /** Un viadotto diviso può sporgere un poco sulla strada a terra che gli corre accanto, se no resta senza spartitraffico; e il suo bordo si vede anche lì. */
+    @Test
+    fun aViaductMayOverhangTheRoadBesideIt() {
+        val wide = lane()
+        val y = wide / 2 - 2.5
+        // Una strada a terra per parte, già attaccata al bordo del viadotto.
+        fun beside(more: Double) = listOf(-1, 1).map { street(at(-280.0, it * (y + wide + more)), at(280.0, it * (y + wide + more)), size = RoadWidths.MAIN, half = true) }
+        fun viaduct(y: Double) = listOf(bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y)))
+        val drawn = apart(viaduct(y) + beside(0.0))
+        assertTrue("${drawn.map { it.y(0.0) }}", drawn[1].y(0.0) - drawn[0].y(0.0) > wide + 2)
+        fun rails(more: Double) = shapes(viaduct(wide / 2 + 3) + beside(5.5 + more), 16.0).rails.map { r -> abs(r[r.size / 2].lat - 45.5) * 111_320 }
+        assertEquals("${rails(-2.0)}", 2, rails(-2.0).count { it > wide + 2 })
+        // Una rampa che gli si avvicina e subito se ne va non lo fa comparire: sarebbe una riga corta in mezzo all'asfalto.
+        val by = -(wide * 1.5 + 1)
+        val ramp = street(at(-150.0, by - 60), at(-25.0, by), at(25.0, by), at(150.0, by - 60), size = RoadWidths.MAIN, half = true)
+        assertEquals(emptyList<Double>(), shapes(viaduct(wide / 2 + 3) + ramp, 16.0).rails.map(DemoRoute::length))
+        // Se la strada a terra è più in là, sotto il bordo non passa niente.
+        assertEquals("${rails(3.0)}", 0, rails(3.0).size)
+    }
+
+    /** Una rotonda sotto un viadotto non si ripassa: lo taglierebbe, come se fosse lassù. Se è lei a stare sopra, o se il viadotto passa più in là, sì. */
+    @Test
+    fun aRoundaboutUnderAViaductDoesNotCutIt() {
+        val ring = (0..16).map { val a = 2 * PI * it / 16; at(15 * cos(a), 15 * Math.sin(a)) }.let { it.dropLast(1) + it[0] }.toTypedArray()
+        fun rings(x: Double, layer: Int = 1) = shapes(listOf(street(*ring, half = true), DrawnRoad(listOf(at(x, -120.0), at(x, 120.0)), RoadWidths.MAIN, false, false, tunnel = false, private = false, bridge = layer > 0, layer = layer))).let { it.rings.size to it.islands.size }
+        assertEquals(0 to 0, rings(0.0))
+        assertEquals(0 to 0, rings(18.0))
+        assertEquals(1 to 1, rings(60.0))
+        assertEquals(1 to 1, rings(0.0, layer = 0))
+    }
+
     /** Tra due ponti divisi la riga in mezzo è larga quanto lo spazio che c'è, e resta anche sopra una strada che corre come loro. */
     @Test
     fun theLineBetweenTwoBridgesIsAsWideAsTheSpace() {

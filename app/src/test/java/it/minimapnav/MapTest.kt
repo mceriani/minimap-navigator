@@ -1109,6 +1109,10 @@ class MapTest {
         assertEquals(0, lines(road).size)
         // Con un'altra carreggiata in mezzo la rampa sta accanto a quella.
         assertEquals(0, lines(road, carriageway(at(280.0, -half * 1.2), at(-280.0, -half * 1.2)), ramp(-half * 1.9)).count { b -> b.size == RoadWidths.MAIN && b.foot.any { abs((45.5 - it.lat) * 111_320 - half) < 0.2 } })
+        // Anche se in mezzo c'è la strada del viaggio.
+        val trip = listOf(at(280.0, -half * 1.2), at(-280.0, -half * 1.2))
+        val s = RoadShapes(45.5).build(listOf(road, carriageway(trip[0], trip[1]), ramp(-half * 1.9)), emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.MAIN)))
+        assertEquals(0, s.borders.count { b -> b.with == RoadWidths.MAIN && b.size == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } })
     }
 
     /** Se la strada e la rampa sono sullo stesso ponte, che si ridisegna sopra ai bordi, la riga gli passa sopra: anche se il ponte è corto. Mai sopra a un ponte che le attraversa. */

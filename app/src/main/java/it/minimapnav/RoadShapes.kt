@@ -172,7 +172,7 @@ class RoadShapes(lat: Double) {
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
         val seams = uncovered(left, middles, RoadWidths.edge(zoom) / 2 * mpd)
-        val twins = twins(left, zoom, mpd, still, seams)
+        val twins = twins(left, ours, zoom, mpd, still, seams)
         return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims + twins, mouths,
             passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } + (if (l.tunnel) entrances(l, open).map { l.road!!.along(it.map(::toLL)).open() } else emptyList()) } + far, bridges(left, open, zoom, mpd), railsOver, seams, slits)
     }
@@ -1246,7 +1246,7 @@ class RoadShapes(lat: Double) {
      * troppo stretto per restare terreno, e finisce a punta dove della rampa si vedrebbe solo un filo. Dove sono tutte e due su un ponte, che si
      * ridisegna sopra ai bordi, la riga va anche tra le fessure dei ponti ([seams]).
      */
-    private fun twins(roads: List<Line>, zoom: Double, mpd: Double, still: Double, seams: MutableList<Shape>): List<Border> {
+    private fun twins(roads: List<Line>, ours: List<Line>, zoom: Double, mpd: Double, still: Double, seams: MutableList<Shape>): List<Border> {
         if (zoom < BORDER_MIN_ZOOM) return emptyList()
         val edge = RoadWidths.edge(zoom) / 2 * mpd
         val ramps = roads.filter { it.ramp && it.size >= RoadWidths.STREET }
@@ -1255,7 +1255,7 @@ class RoadShapes(lat: Double) {
         val decks = big.filter { it.bridge }
         val most = roads.maxOf { it.half }
         val cells = Cells<Pair<Line, Int>>()
-        for (o in ramps + big) for (k in 1 until o.points.size) if (dist(o.points[k - 1], o.points[k]) > 0.05) cells.add(o.points[k - 1], o.points[k], o.half + most + edge * (GAP_EDGES * 2 + 1), o to k)
+        for (o in ramps + big + ours) for (k in 1 until o.points.size) if (dist(o.points[k - 1], o.points[k]) > 0.05) cells.add(o.points[k - 1], o.points[k], o.half + most + edge * (GAP_EDGES * 2 + 1), o to k)
         val out = ArrayList<Border>()
         /** Se in [p] la strada che va verso [d] è su un ponte: il suo, non uno che le passa sopra di traverso. */
         fun deck(p: P, d: P) = decks.any { o -> o.points.zipWithNext().any { (u, v) -> away(p, u, v) < TOUCH_M / 4 && toward(u, v).let { abs(it.x * d.x + it.y * d.y) > PARALLEL } } }
@@ -1278,7 +1278,7 @@ class RoadShapes(lat: Double) {
                         if (abs(s.x * d.x + s.y * d.y) <= PARALLEL) continue
                         val far = away(p, u, v)
                         val aside = ((u.x - p.x) * s.y - (u.y - p.y) * s.x) * (if (s.x * d.x + s.y * d.y > 0) -side else side)
-                        // Solo ciò che le sta di fianco, non più avanti. Se da quel lato c'è prima un'altra strada, la rampa sta accanto a lei.
+                        // Solo ciò che le sta di fianco, non più avanti. Se da quel lato c'è prima un'altra strada, o quella del viaggio, la rampa sta accanto a lei.
                         if (aside <= 0 || aside < far * (if (o.ramp) 0.5 else 0.9) || far >= best || !o.ramp && far < TOUCH_M) continue
                         val room = max(b.still + o.still + RoadWidths.edge(STILL_ZOOM) / 2 * still * GAP_EDGES * 2, b.half + o.half + edge * GAP_EDGES * 2)
                         best = far

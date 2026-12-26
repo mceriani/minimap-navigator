@@ -51,7 +51,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         var dx = 0.0; var dy = 0.0
         val near = ArrayList<Node>(2)
         var held = false
-        var pushed = false
+        /** Il suo posto negli elenchi di chi fa i conti. */
+        var id = 0
         /** Di quanto si può scostare al massimo. */
         var most = MOST_M
         /** Il punto della rotonda dove questa strada si attacca, e la rotonda: può scorrere lungo di lei, non staccarsi. */
@@ -579,62 +580,89 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             for (q in pairs) if (q.facing && q.much > 0) q.n.most = max(q.n.most, (q.need - (if (q.doubt) DOUBT_M else TWO_M)) / 2)
             repeat(2) { for (q in all2) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most)) }
             fun other(q: Pair2): P { val s = q.seg; return P(s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t, s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t) }
+            // Il conto si ripete migliaia di volte per punto: sta in elenchi di numeri, perché passando ogni volta dai punti ci vorrebbe il triplo del tempo.
+            val order = (moving.filter { it.near.isNotEmpty() } + moving.filter { it.near.isEmpty() } + still).also { for ((i, n) in it.withIndex()) n.id = i }
+            val linked = moving.count { it.near.isNotEmpty() }
+            val count = moving.size
+            val px = DoubleArray(order.size) { order[it].x }; val py = DoubleArray(order.size) { order[it].y }
+            val dx = DoubleArray(order.size); val dy = DoubleArray(order.size)
+            val sx = DoubleArray(linked); val sy = DoubleArray(linked); val fade = DoubleArray(linked)
+            val pushed = BooleanArray(order.size)
+            /** I vicini di ogni punto, uno dopo l'altro: quelli del punto i vanno da first[i] a first[i + 1]. */
+            class Near(val first: IntArray, val to: IntArray) { val share = DoubleArray(first.size - 1) { 1.0 / (first[it + 1] - first[it]) } }
+            fun near(of: List<List<Node>>): Near {
+                val first = IntArray(of.size + 1)
+                for ((i, l) in of.withIndex()) first[i + 1] = first[i] + l.size
+                val to = IntArray(first[of.size])
+                for ((i, l) in of.withIndex()) for ((k, m) in l.withIndex()) to[first[i] + k] = m.id
+                return Near(first, to)
+            }
+            val every = near(order.map { it.near })
+            val back = DoubleArray(order.size) { BACK / order[it].near.size }
             /** [on]: va avanti da dove era arrivato. */
             fun solve(on: Boolean = false) {
                 for (n in moving) { if (!on) { n.dx = 0.0; n.dy = 0.0 }; n.held = false }
                 for (q in pairs) if (q.much > 0.5) q.n.held = true
                 for (l in islands) { l.more.fill(0.0); for ((n, need) in l.around) if (dist(P(n.x, n.y), l.center) < need) n.held = true }
+                for ((i, n) in order.withIndex()) { dx[i] = n.dx; dy[i] = n.dy }
+                // A un incrocio chi fa posto segue la sua strada: una via laterale, che resta dov'è, non lo tira indietro.
+                val follows = near(order.subList(0, linked).map { n -> if (n.held && n.near.count { it.held } > 1) n.near.filter { it.held } else n.near })
+                val asks = all2.filter { it.much > 0 }
+                val at = IntArray(asks.size) { asks[it].n.id }; val from = IntArray(asks.size) { asks[it].seg.a.id }; val to = IntArray(asks.size) { asks[it].seg.b.id }
+                val ax = DoubleArray(asks.size) { val q = asks[it]; q.seg.a.x + (q.seg.b.x - q.seg.a.x) * q.t }
+                val ay = DoubleArray(asks.size) { val q = asks[it]; q.seg.a.y + (q.seg.b.y - q.seg.a.y) * q.t }
+                val easy = free.filter { !it.held }.let { l -> IntArray(l.size) { l[it].id } }
                 repeat(ROUNDS) {
-                    for (n in moving) n.pushed = false
-                    for (q in all2) {
-                        val s = q.seg
-                        val ox = s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t - q.n.x - q.n.dx
-                        val oy = s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t - q.n.y - q.n.dy
+                    pushed.fill(false)
+                    for ((k, q) in asks.withIndex()) {
+                        val n = at[k]; val a = from[k]; val b = to[k]
+                        val ox = ax[k] + dx[a] + (dx[b] - dx[a]) * q.t - px[n] - dx[n]
+                        val oy = ay[k] + dy[a] + (dy[b] - dy[a]) * q.t - py[n] - dy[n]
                         // Si scosta solo di fianco: spinta anche un poco in avanti o indietro, la strada scivolerebbe lungo se stessa, sempre di più a ogni giro.
                         val d = (ox * q.nx + oy * q.ny).coerceAtLeast(0.1)
                         val miss = (q.need - d) * q.much
                         if (miss <= 0) continue
                         // Ognuna delle due fa metà della strada.
-                        if (miss > PUSHED_M) q.n.pushed = true
-                        if (q.n !in still) { q.n.dx -= q.nx * miss / 2; q.n.dy -= q.ny * miss / 2 }
+                        if (miss > PUSHED_M) pushed[n] = true
+                        if (n < count) { dx[n] -= q.nx * miss / 2; dy[n] -= q.ny * miss / 2 }
                     }
                     // Chi si attacca tira indietro: quello che manca ancora si chiede in più al giro dopo.
                     for (l in islands) for ((k, side) in l.around.withIndex()) {
-                        val (n, need) = side
+                        val n = side.first.id; val need = side.second
                         if (l.fixed[k]) continue
-                        val ox = n.x + n.dx - l.center.x; val oy = n.y + n.dy - l.center.y
+                        val ox = px[n] + dx[n] - l.center.x; val oy = py[n] + dy[n] - l.center.y
                         val d = sqrt(ox * ox + oy * oy).coerceAtLeast(0.1)
                         if (d < need) l.more[k] += need - d
-                        val push = if (d < need || l.more[k] > 0 && d < need + 0.3) l.more[k].coerceAtMost(n.most * 3) else 0.0
-                        n.dx += ox / d * push / 2; n.dy += oy / d * push / 2
+                        val push = if (d < need || l.more[k] > 0 && d < need + 0.3) l.more[k].coerceAtMost(side.first.most * 3) else 0.0
+                        dx[n] += ox / d * push / 2; dy[n] += oy / d * push / 2
                     }
                     // Lo spostamento passa piano da un punto all'altro: nessuna gobba, e chi si attacca segue.
+                    for (i in 0 until linked) fade[i] = if (order[i].held || pushed[i]) 1.0 else BACK
                     repeat(PASSES) {
-                        for (n in moving) {
-                            if (n.near.isEmpty()) continue
-                            // A un incrocio chi fa posto segue la sua strada: una via laterale, che resta dov'è, non lo tira indietro.
-                            val held = n.held && n.near.count { it.held } > 1
-                            var k = 0.0; var x = 0.0; var y = 0.0
-                            for (m in n.near) if (!held || m.held) { x += m.dx; y += m.dy; k++ }
-                            k = 1 / k
-                            val fade = if (n.held || n.pushed) 1.0 else BACK
-                            n.sx = (n.dx + x * k) / 2 * fade; n.sy = (n.dy + y * k) / 2 * fade
+                        for (i in 0 until linked) {
+                            val end = follows.first[i + 1]
+                            var x = 0.0; var y = 0.0
+                            for (m in follows.first[i] until end) { val o = follows.to[m]; x += dx[o]; y += dy[o] }
+                            val k = follows.share[i]
+                            sx[i] = (dx[i] + x * k) / 2 * fade[i]; sy[i] = (dy[i] + y * k) / 2 * fade[i]
                         }
-                        for (n in moving) if (n.near.isNotEmpty()) { n.dx = n.sx; n.dy = n.sy }
-                        for (n in sliding) onRail(n)
+                        sx.copyInto(dx); sy.copyInto(dy)
+                        for (n in sliding) { n.dx = dx[n.id]; n.dy = dy[n.id]; onRail(n); dx[n.id] = n.dx; dy[n.id] = n.dy }
                     }
                     // Chi si stacca da una strada che si è scostata torna al suo posto piano, lungo tutta la sua curva: in pochi metri farebbe una piega a S.
                     repeat(SWEEPS) {
-                        for (n in free) {
-                            if (n.held || n.pushed) continue
+                        for (n in easy) {
+                            if (pushed[n]) continue
+                            val end = every.first[n + 1]
                             var x = 0.0; var y = 0.0
-                            for (m in n.near) { x += m.dx; y += m.dy }
-                            val k = BACK / n.near.size
-                            n.dx += (x * k - n.dx) * OVER; n.dy += (y * k - n.dy) * OVER
+                            for (m in every.first[n] until end) { val o = every.to[m]; x += dx[o]; y += dy[o] }
+                            val k = back[n]
+                            dx[n] += (x * k - dx[n]) * OVER; dy[n] += (y * k - dy[n]) * OVER
                         }
                     }
-                    for (n in moving) { val m = sqrt(n.dx * n.dx + n.dy * n.dy); if (m > n.most) { n.dx *= n.most / m; n.dy *= n.most / m } }
+                    for (i in 0 until count) { val m = sqrt(dx[i] * dx[i] + dy[i] * dy[i]); val most = order[i].most; if (m > most) { dx[i] *= most / m; dy[i] *= most / m } }
                 }
+                for ((i, n) in order.withIndex()) { n.dx = dx[i]; n.dy = dy[i] }
             }
             // Un'isola che per aprirsi schiaccia una strada contro quella accanto non ha posto: conta di più la strada.
             fun squeezing(): Boolean {
@@ -835,20 +863,26 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     for (y in floor((min(a.y, b.y) - BESIDE_M) / CELL_M).toInt()..floor((max(a.y, b.y) + BESIDE_M) / CELL_M).toInt()) middles.getOrPut(key(x, y)) { ArrayList() }.add(a to b)
             }
             fun at(n: Node) = P(n.x + n.dx, n.y + n.dy)
-            val out = HashMap<Path, List<List<Node>>>()
+            // I pezzi di strada, per zona: guardarli tutti per ogni punto di ogni vialetto era un decimo di tutto il disegno.
+            class Bit(val o: Path, val k: Int)
+            val bits = HashMap<Long, ArrayList<Bit>>()
+            for (o in paths) for (k in 1 until o.nodes.size) bits.getOrPut(key(floor(o.nodes[k].x / CELL_M).toInt(), floor(o.nodes[k].y / CELL_M).toInt())) { ArrayList() }.add(Bit(o, k))
+            val out = LinkedHashMap<Path, List<List<Node>>>()
             for (p in lanes) {
                 val amid = BooleanArray(p.nodes.size) { i ->
                     val n = at(p.nodes[i])
                     val near = middles[key(floor(n.x / CELL_M).toInt(), floor(n.y / CELL_M).toInt())] ?: return@BooleanArray false
                     val u = p.along(i)
                     val middle = near.filter { (a, b) -> abs((b.x - a.x) * u.x + (b.y - a.y) * u.y) > AMID_ALONG * dist(a, b) }.minOfOrNull { (a, b) -> away(n, a, b) } ?: return@BooleanArray false
-                    middle < BESIDE_M && paths.any { o -> o.nodes.indices.any { k ->
-                        if (k == 0 || abs(o.nodes[k].x - n.x) > CELL_M || abs(o.nodes[k].y - n.y) > CELL_M) return@any false
+                    val cx = floor(n.x / CELL_M).toInt(); val cy = floor(n.y / CELL_M).toInt()
+                    middle < BESIDE_M && (-1..1).any { ix -> (-1..1).any { iy -> bits[key(cx + ix, cy + iy)].orEmpty().any { bit ->
+                        val o = bit.o; val k = bit.k
+                        if (abs(o.nodes[k].x - n.x) > CELL_M || abs(o.nodes[k].y - n.y) > CELL_M) return@any false
                         val aside = away(n, at(o.nodes[k - 1]), at(o.nodes[k]))
                         val half = o.half(k, 0.0); val own = p.half(i, 0.0)
                         // Anche se passa sotto una delle due carreggiate, quando le spunta di fianco dalla parte dello spartitraffico.
                         aside < half + own && (middle < AMID_M || (middle < half && aside < half && aside + own > half - PEEK_M))
-                    } }
+                    } } }
                 }
                 if (amid.none { it }) continue
                 val left = ArrayList<ArrayList<Node>>()
@@ -864,7 +898,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
          */
         private fun round(paths: List<Path>, rounds: Map<Node, MutableList<P>>) {
             class Bend(val n: Node, val a: Node, val b: Node, val x: Double, val y: Double)
-            val beside = HashMap<Node, ArrayList<Node>>()
+            val beside = LinkedHashMap<Node, ArrayList<Node>>()
             for (p in paths) p.nodes.zipWithNext { a, b -> beside.getOrPut(a) { ArrayList(2) }.add(b); beside.getOrPut(b) { ArrayList(2) }.add(a) }
             val bends = ArrayList<Bend>()
             for ((n, l) in beside) {
@@ -935,7 +969,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         /** Le isole piccole: si va attorno a ogni spazio chiuso dalle strade girando sempre dalla stessa parte. */
         private fun islands(paths: List<Path>, trip: Double, least: Double, alleys: Set<Path> = emptySet()): List<Island> {
             class Way(val from: Node, val end: Node, val to: Node, val half: Double, val real: Double, val angle: Double, val fixed: Boolean, val alley: Boolean)
-            val ways = HashMap<Node, ArrayList<Way>>()
+            val ways = LinkedHashMap<Node, ArrayList<Way>>()
             for (p in paths) {
                 val real = if (p.road.half || p.road.ramp) 2.5 + p.road.size * 1.25 else 3.5 + p.road.size * 2.0
                 // Una rotonda resta tonda: si spostano le altre.
@@ -973,7 +1007,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 if (area < 20) continue
                 /** Quanto terreno resta attorno a un punto, con le strade larghe [wide]; fuori dall'isola niente. */
                 var room = least
-                fun free(x: Double, y: Double, fixed: Boolean, wide: (Way) -> Double): Double {
+                fun free(x: Double, y: Double, fixed: Boolean, wide: DoubleArray): Double {
                     var least = 1e9
                     var inside = false
                     for (i in nodes.indices) {
@@ -981,13 +1015,13 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         if (a.y > y != b.y > y && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside
                         val ex = b.x - a.x; val ey = b.y - a.y
                         val t = (((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey).coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
-                        val d = sqrt((x - a.x - ex * t).let { it * it } + (y - a.y - ey * t).let { it * it }) - wide(sides[i])
+                        val d = sqrt((x - a.x - ex * t).let { it * it } + (y - a.y - ey * t).let { it * it }) - wide[i]
                         // Accanto a chi non si sposta lo spazio deve esserci già.
                         least = min(least, if (fixed && sides[i].fixed && d < room) (d - room) * 10 else d)
                     }
                     return if (inside) least else -1e9
                 }
-                fun best(fixed: Boolean, wide: (Way) -> Double): Pair<P, Double> {
+                fun best(fixed: Boolean, wide: DoubleArray): Pair<P, Double> {
                     var c = P(0.0, 0.0); var v = -1e9
                     val x0 = nodes.minOf { it.x }; val x1 = nodes.maxOf { it.x }; val y0 = nodes.minOf { it.y }; val y1 = nodes.maxOf { it.y }
                     var step = max(1.0, max(x1 - x0, y1 - y0) / 16)
@@ -999,12 +1033,13 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     }
                     return c to v
                 }
-                val real = best(false) { it.real }.second
+                val drawn = DoubleArray(sides.size) { sides[it].half }
+                val real = best(false, DoubleArray(sides.size) { sides[it].real }).second
                 if (real < ISLAND_REAL_M) continue
                 val around = ArrayList<Pair<Node, Double>>(); val fixed = ArrayList<Boolean>()
                 if (alleys.isNotEmpty()) {
                     // Qui si guarda solo se se ne vede un pezzo, con le strade larghe come sono disegnate.
-                    val (at, free) = best(false) { it.half }
+                    val (at, free) = best(false, drawn)
                     if (free < least) continue
                     for ((i, s) in sides.withIndex()) { around.add(s.from to 0.0); if (s.end !== sides[(i + 1) % sides.size].from) around.add(s.end to 0.0) }
                     out.add(Island(at, free, around, BooleanArray(around.size)))
@@ -1012,8 +1047,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 }
                 // Si apre quanto basta per vederla, ma mai più grande di com'è: da lontano le strade attorno farebbero una curva che non c'è.
                 room = min(least, real)
-                if (best(false) { it.half }.second >= room) continue
-                val c = best(true) { it.half }.first
+                if (best(false, drawn).second >= room) continue
+                val c = best(true, drawn).first
                 for ((i, s) in sides.withIndex()) {
                     around.add(s.from to s.half + room); fixed.add(s.fixed)
                     if (s.end !== sides[(i + 1) % sides.size].from) { around.add(s.end to s.half + room); fixed.add(s.fixed) }

@@ -735,6 +735,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     while (dist(P(n.x, n.y), P(b.x, b.y)) < CROSS_M) {
                         val m = b.near.filter { it !== a && it.rail == null && straight(a, b, it) > STRAIGHT }.maxByOrNull { straight(a, b, it) } ?: break
                         if (m.held) { if (goesOn(m, b)) more.addAll(run); break }
+                        // Su una rotonda piccola la strada torna su se stessa senza allontanarsi mai: senza fermarsi qui il giro non finirebbe.
+                        if (run.any { it === m }) break
                         run.add(m); a = b; b = m
                     }
                 }
@@ -1237,7 +1239,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val from = near.getValue(n)
             if (from.size != 1) return true
             var last = n; var at = from[0]
-            while (dist(P(at.x, at.y), P(n.x, n.y)) < TURN_M && near.getValue(at).size == 2) { val next = near.getValue(at).first { it !== last }; last = at; at = next }
+            while (dist(P(at.x, at.y), P(n.x, n.y)) < TURN_M && at !== n && near.getValue(at).size == 2) { val next = near.getValue(at).first { it !== last }; last = at; at = next }
             return n.near.any { it !== from[0] && cosine(P(at.x, at.y), P(n.x, n.y), P(it.x, it.y)) > TURN }
         }
 
@@ -1245,7 +1247,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private fun turns(n: Node, near: Map<Node, List<Node>>): Boolean {
             val (a, b) = near.getValue(n).map { m ->
                 var last = n; var at = m
-                while (dist(P(at.x, at.y), P(n.x, n.y)) < TURN_M && near.getValue(at).size == 2) { val next = near.getValue(at).first { it !== last }; last = at; at = next }
+                while (dist(P(at.x, at.y), P(n.x, n.y)) < TURN_M && at !== n && near.getValue(at).size == 2) { val next = near.getValue(at).first { it !== last }; last = at; at = next }
                 at
             }
             val ax = n.x - a.x; val ay = n.y - a.y; val bx = b.x - n.x; val by = b.y - n.y

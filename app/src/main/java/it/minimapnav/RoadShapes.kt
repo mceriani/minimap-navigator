@@ -175,8 +175,9 @@ class RoadShapes(lat: Double) {
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
         val seams = uncovered(left, middles, RoadWidths.edge(zoom) / 2 * mpd)
+        val strips = strips(left, ours, middles, zoom, mpd, still, seams)
         val twins = twins(left, ours, open.filter { it.bridge && !it.ramp && it.size >= RoadWidths.STREET }, zoom, mpd, still, seams)
-        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims + twins, mouths,
+        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims + twins + strips, mouths,
             passing + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } + (if (l.tunnel) entrances(l, open).map { l.road!!.along(it.map(::toLL)).open() } else emptyList()) } + far, bridges(left, open, zoom, mpd), railsOver, seams, slits)
     }
 
@@ -575,7 +576,6 @@ class RoadShapes(lat: Double) {
                 // Una strada che qui finisce non passa: ci passa sopra il viaggio.
                 val on = along(near, q, u, most, o.size)?.takeIf { it.length > most * 0.9 } ?: continue
                 val back = along(near, q, P(-u.x, -u.y), most, o.size)?.takeIf { it.length > most * 0.9 } ?: continue
-                done.add(o.size to q)
                 // Dove il viaggio arriva da questa strada, o la prende, resta larga come quella del viaggio: se no finirebbe con un gradino.
                 fun apart(l: List<P>) = steps(l, PASS_STEP_M).let { (all, at) ->
                     fun shared(j: Int) = ours.any { w -> w.size == o.size && (1 until w.points.size).any { e -> away(all[j], w.points[e - 1], w.points[e]) < TOUCH_M && alike(toward(w.points[e - 1], w.points[e]), toward(all[j - 1], all[j])) } }
@@ -588,7 +588,11 @@ class RoadShapes(lat: Double) {
                 // Se poco più in là questa strada passa sotto un ponte, ci si ferma prima: ripassata fin lì lo cancellerebbe.
                 val bridges = roads.filter { b -> b !== o && b.bridge && level(b) > level(o) && b.points.minOf { it.x } < q.x + most * 2 && b.points.maxOf { it.x } > q.x - most * 2 && b.points.minOf { it.y } < q.y + most * 2 && b.points.maxOf { it.y } > q.y - most * 2 }
                 fun until(l: List<P>) = if (bridges.isEmpty()) l else steps(l, 1.0).first.let { all -> all.takeWhile { p -> bridges.none { away(p, it.points) < it.half + o.half + edge } }.ifEmpty { all.take(1) } }
-                out.add(Shape((until(apart(back.points)).reversed() + until(apart(on.points)).drop(1)).map(::toLL), o.size, wide = o.half * 2 / street, over = ramp || bridge))
+                // Tutta sotto un altro ponte non se ne ripassa niente, e si guarda quello: di un punto solo la mappa non saprebbe che fare.
+                val again = until(apart(back.points)).reversed() + until(apart(on.points)).drop(1)
+                if (again.size < 2) continue
+                done.add(o.size to q)
+                out.add(Shape(again.map(::toLL), o.size, wide = o.half * 2 / street, over = ramp || bridge))
             }
         }
         return out
@@ -1366,6 +1370,90 @@ class RoadShapes(lat: Double) {
                         val foot = line(part) { b.half }
                         seams.add(Shape(foot + line(part) { b.half + edge * full(it) }.asReversed() + foot[0], b.size, over = true))
                     }
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * La riga tra due carreggiate che non hanno il posto per scostarsi: disegnate larghe come le altre si toccano, e senza niente in mezzo sarebbero una
+     * strada sola, larga il doppio. Le larghezze restano quelle; la riga sta a metà tra le due, si interrompe dove un'altra strada le attraversa, e
+     * finisce a punta dove si uniscono davvero. Accanto alla strada del viaggio, che è più larga e sta sopra, la riga è il suo bordo.
+     */
+    private fun strips(roads: List<Line>, ours: List<Line>, between: List<List<P>>, zoom: Double, mpd: Double, still: Double, seams: MutableList<Shape>): List<Border> {
+        if (zoom < BORDER_MIN_ZOOM) return emptyList()
+        val edge = RoadWidths.edge(zoom) / 2 * mpd
+        val big = chains(roads.filter { it.oneWay && !it.ramp && !it.patch && !it.bridge && it.size >= RoadWidths.STREET })
+        if (big.isEmpty()) return emptyList()
+        val out = ArrayList<Border>()
+        val most = (roads + ours).maxOf { it.half }
+        val order = HashMap<Line, Int>()
+        for ((i, l) in big.withIndex()) order[l] = i
+        val beside = Cells<Triple<Line, P, P>>()
+        for (l in big) l.points.zipWithNext { a, b -> if (dist(a, b) > 0.05) beside.add(a, b, l.half + most + edge * (GAP_EDGES * 2 + 3), Triple(l, a, b)) }
+        val open = Cells<Pair<P, P>>()
+        for (l in between) l.zipWithNext { a, b -> if (dist(a, b) > 0.05) open.add(a, b, SLIT_M, a to b) }
+        val across = Cells<Triple<Line, P, P>>()
+        for (l in roads) if (l.size >= RoadWidths.STREET) l.points.zipWithNext { a, b -> if (dist(a, b) > 0.05) across.add(a, b, l.half + edge, Triple(l, a, b)) }
+        for (b in big + ours) {
+            val (pts, _) = steps(b.points, TWIN_STEP_M)
+            for (side in intArrayOf(1, -1)) {
+                val mids = arrayOfNulls<P>(pts.size)
+                val sides = arrayOfNulls<P>(pts.size)
+                /** Dove un'altra strada le attraversa. */
+                val cut = BooleanArray(pts.size)
+                /** Dove tra le due si vede già il terreno. */
+                val apart = BooleanArray(pts.size)
+                for ((i, p) in pts.withIndex()) {
+                    val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
+                    var best = Double.MAX_VALUE; var other: Line? = null; var foot = p
+                    for ((o, u, v) in beside.at(p)) {
+                        if (o === b || !alike(toward(u, v), d)) continue
+                        val far = away(p, u, v)
+                        if (far >= best) continue
+                        val s = toward(u, v)
+                        val f = P(u.x + s.x * ((p.x - u.x) * s.x + (p.y - u.y) * s.y), u.y + s.y * ((p.x - u.x) * s.x + (p.y - u.y) * s.y))
+                        val aside = ((f.y - p.y) * d.x - (f.x - p.x) * d.y) * side
+                        if (aside < far * 0.9) continue
+                        best = far; other = o; foot = f
+                    }
+                    val o = other ?: continue
+                    if (o.size != b.size || !b.ridden && (o.layer != b.layer || order.getValue(o) < order.getValue(b))) continue
+                    if (best < STRIP_M) continue
+                    // Della strada accanto deve vedersi abbastanza, oltre alla riga.
+                    if (b.ridden && best + o.half - b.half < edge * TWIN_SEEN) continue
+                    val m = if (b.ridden) P(p.x - d.y * b.half * side, p.y + d.x * b.half * side) else mix(p, foot, 0.5)
+                    if (across.at(m).any { (t, u, v) -> !alike(toward(u, v), d) && away(m, u, v) < t.half }) { cut[i] = true; continue }
+                    apart[i] = best >= max(b.still + o.still + RoadWidths.edge(STILL_ZOOM) / 2 * still * GAP_EDGES * 2, b.half + o.half + edge * GAP_EDGES * 2) ||
+                        best > b.half + o.half + THIN_M && open.at(m).any { (u, v) -> away(m, u, v) < STRIP_OPEN_M && alike(toward(u, v), d) }
+                    mids[i] = m
+                    sides[i] = P(-d.y, d.x)
+                }
+                var i = 0
+                while (i < pts.size) {
+                    if (mids[i] == null || apart[i]) { i++; continue }
+                    var a = i
+                    while (i < pts.size && mids[i] != null && !apart[i]) i++
+                    var z = i - 1
+                    if ((z - a) * TWIN_STEP_M < BESIDE_M) continue
+                    // Un poco oltre dove si apre il terreno, così la riga gli si attacca.
+                    repeat(STRIP_ON) { if (a > 0 && apart[a - 1]) a--; if (z < pts.size - 1 && apart[z + 1]) z++ }
+                    /** Finisce a punta se lì le due si uniscono; intera dove comincia il terreno o passa un'altra strada. */
+                    fun merges(k: Int) = k !in pts.indices || !cut[k] && !apart[k]
+                    val ends = listOf(merges(a - 1), merges(z + 1))
+                    fun full(k: Int): Double {
+                        fun narrows(m: Double) = (1 - m / RIM_TAPER_M).coerceIn(0.0, 1.0).let { 1 - it * it }
+                        return min(if (ends[0]) narrows((k - a) * TWIN_STEP_M) else 1.0, if (ends[1]) narrows((z - k) * TWIN_STEP_M) else 1.0)
+                    }
+                    if (b.ridden) {
+                        fun line(off: (Int) -> Double) = (a..z).map { k -> toLL(P(mids[k]!!.x + sides[k]!!.x * side * off(k), mids[k]!!.y + sides[k]!!.y * side * off(k))) }
+                        out.add(Border(line { -b.half * 0.4 }, line { 0.0 }, line { edge * full(it) }, RIDDEN, b.size))
+                        continue
+                    }
+                    fun line(way: Int) = (a..z).map { k -> val h = edge / 2 * full(k) * way; toLL(P(mids[k]!!.x + sides[k]!!.x * h, mids[k]!!.y + sides[k]!!.y * h)) }
+                    val foot = line(-1)
+                    seams.add(Shape(foot + line(1).asReversed() + foot[0], b.size))
                 }
             }
         }
@@ -2263,6 +2351,11 @@ class RoadShapes(lat: Double) {
         /** E quanto deve restarne per almeno [BESIDE_M] metri: se la rampa non si vede bene da nessuna parte, la riga lascerebbe solo un filo, che sembra un graffio. */
         private const val TWIN_SEEN = 3.0
         private const val TWIN_STEP_M = 2.0
+        /** Due linee più vicine di così possono essere una strada sola (vedi [RoadLines]). */
+        private const val STRIP_M = 5.8
+        /** Quanto può stare lontana la mezzeria dello spartitraffico dal mezzo delle due strade, e per quanti passi la riga ci entra. */
+        private const val STRIP_OPEN_M = 3.0
+        private const val STRIP_ON = 4
         private const val TWIN_TURN = 0.9
         /** La riga tra le due non si interrompe per meno di così. */
         private const val TWIN_HOLE_M = 12.0

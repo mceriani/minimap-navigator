@@ -1219,6 +1219,35 @@ class MapTest {
         assertTrue(lane(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(-gap, 0.0), at(gap, gap * 2)), from = at(0.0, 0.0), to = at(0.0, gap)))
     }
 
+    /** Il viaggio passa sotto un ponte che ne ha sopra un altro ancora: del primo non si ripassa niente, e il disegno arriva in fondo. */
+    @Test
+    fun aBridgeWhollyUnderAnotherIsNotDrawnAgain() {
+        val trip = listOf(at(0.0, -200.0), at(0.0, 200.0))
+        fun over(y: Double, layer: Int) = DrawnRoad(listOf(at(-150.0, y), at(150.0, y)), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = layer)
+        fun build(vararg more: DrawnRoad) = RoadShapes(45.5).build(listOf(street(*trip.toTypedArray()), over(0.0, 1)) + more, emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.STREET)))
+        assertEquals(1, build().passing.size)
+        val s = build(over(1.0, 2))
+        assertTrue(s.passing.isNotEmpty() && s.passing.all { it.points.size > 1 })
+    }
+
+    /** Due carreggiate che si toccano, senza il posto per scostarsi, hanno una riga in mezzo: non dove passa un'altra strada, né dove c'è già il terreno. */
+    @Test
+    fun carriagewaysWithNoRoomToPartHaveALineBetweenThem() {
+        fun lines(gap: Double, vararg more: DrawnRoad) = shapesOf(listOf(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(150.0, gap), at(-150.0, gap))) + more).seams
+        val line = lines(8.0).single().points
+        assertTrue(line.all { abs((it.lat - 45.5) * 111_320 - 4) < RoadWidths.edge(16.0) / 2 * Geo.metersPerDp(16.0, 45.5) })
+        assertTrue(DemoRoute.length(line) / 2 > 280)
+        // Più vicine possono essere una strada sola; più lontane in mezzo c'è lo spartitraffico.
+        assertEquals(0, lines(5.0).size)
+        assertEquals(0, lines(lane() + 12).size)
+        val crossed = lines(8.0, street(at(0.0, -80.0), at(0.0, 80.0)))
+        assertEquals(2, crossed.size)
+        assertTrue(crossed.all { l -> l.points.all { abs(it.lon - at(0.0, 0.0).lon) > at(3.0, 0.0).lon - at(0.0, 0.0).lon } })
+        // Una rampa accanto ha la sua riga (vedi twins), non due.
+        val ramp = DrawnRoad(listOf(at(-150.0, 8.0), at(150.0, 8.0)), RoadWidths.MAIN, half = true, ramp = true, tunnel = false, private = false, bridge = false, layer = 0)
+        assertEquals(0, shapesOf(listOf(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), ramp)).seams.size)
+    }
+
     /** Anche accanto alla strada del viaggio l'uscita è un'altra strada, e tra le due va la riga: è lì che serve di più. */
     @Test
     fun aRampBesideTheTripHasALine() {

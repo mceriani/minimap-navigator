@@ -1437,13 +1437,16 @@ class RoadShapes(lat: Double) {
                     while (i < pts.size && mids[i] != null && !apart[i]) i++
                     var z = i - 1
                     if ((z - a) * TWIN_STEP_M < BESIDE_M) continue
-                    // Un poco oltre dove si apre il terreno, così la riga gli si attacca.
+                    val from = a; val until = z
+                    // Un poco oltre dove si apre il terreno, sempre più sottile: così la riga gli si attacca senza un gradino.
                     repeat(STRIP_ON) { if (a > 0 && apart[a - 1]) a--; if (z < pts.size - 1 && apart[z + 1]) z++ }
                     /** Finisce a punta se lì le due si uniscono; intera dove comincia il terreno o passa un'altra strada. */
                     fun merges(k: Int) = k !in pts.indices || !cut[k] && !apart[k]
                     val ends = listOf(merges(a - 1), merges(z + 1))
                     fun full(k: Int): Double {
                         fun narrows(m: Double) = (1 - m / RIM_TAPER_M).coerceIn(0.0, 1.0).let { 1 - it * it }
+                        if (k < from) return (k - a).toDouble() / (from - a)
+                        if (k > until) return (z - k).toDouble() / (z - until)
                         return min(if (ends[0]) narrows((k - a) * TWIN_STEP_M) else 1.0, if (ends[1]) narrows((z - k) * TWIN_STEP_M) else 1.0)
                     }
                     if (b.ridden) {

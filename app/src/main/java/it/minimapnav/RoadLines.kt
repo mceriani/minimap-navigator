@@ -171,6 +171,10 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val AHEAD = 10
         /** Quanto un viadotto può sporgere sulla strada a terra che gli corre accanto, in metri. */
         private const val COVER_M = 4.0
+        /** Quanta strada, su tutta la sua larghezza, deve spuntare da sotto a un viadotto perché si faccia in modo di vederla. */
+        private const val PEEPS = 0.2
+        /** Di quanto si può spostare una rotonda perché il viadotto accanto non la copra più di quanto fa davvero. */
+        private const val ROUNDABOUT_M = 12.0
         /** Coseno sotto cui una strada incrocia l'altra, e non le corre accanto. */
         private const val CROSSED = 0.7
         /** Quanto spazio deve mancare perché una carreggiata si scosti anche per l'altra. */
@@ -578,15 +582,18 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             if (d < 0.5 || d > sum + WIDE_M) continue
                             // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
                             val level = alongside(p, n, s.path, d)
-                            if (!level && d < sum * BESIDE) continue
+                            // Una che corre accanto a un ponte e nella realtà spunta da sotto è di fianco anche se è vicina: si sposta lei, non il ponte.
+                            val seen = if (level || p.level > s.path.level || abs(c) < PARALLEL) 0.0 else ((d + real(p) - real(s.path)) / real(p) / 2).coerceIn(0.0, 0.5)
+                            if (!level && d < sum * BESIDE && seen < PEEPS) continue
                             val side = if (u.x * qy - u.y * qx > 0) 0 else 1
                             val both = divided && s.order < single.size && abs(c) >= PARALLEL
                             if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
                             if (p in links || s.path in links) continue
                             // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
                             // Tra un viadotto e la strada a terra che gli corre accanto ne basta meno: le può passare un poco sopra, il suo bordo le divide lo stesso.
-                            val cover = if (level) 0.0 else COVER_M
-                            if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum) - cover, 1.0, false, i, side) }
+                            // Se ne deve però vedere quanta se ne vede davvero, fino a metà.
+                            val need = if (level) min(d, sum) else max(min(d, sum) - COVER_M, if (seen >= PEEPS) s.half + p.half(i, trip) * (seen * 2 - 1) else 0.0)
+                            if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, need, 1.0, false, i, side) }
                             if (!both && divided && s.order < single.size && c < 0) slanted[side] = min(slanted[side], d)
                             if (!both) continue
                             // A piani diversi non sono le due carreggiate di una strada: basta lo spazio che c'era.
@@ -914,13 +921,14 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 val alone = pairs.filter { q ->
                     q.facing && q.much > 0 && q.n.most < q.path.half(q.i, trip) && gapof(q) > MISSING_M && moved(q.n) > q.n.most - 0.2 && min(q.seg.a.most - moved(q.seg.a), q.seg.b.most - moved(q.seg.b)) > 0.5
                 }
+                /** Il limite cambia piano lungo la strada: dove facesse uno scalino lo farebbe anche il bordo. */
+                fun ease() = repeat(EASE_STEPS) { for (n in moving) for (m in n.near) n.most = max(n.most, m.most - EASE * dist(P(n.x, n.y), P(m.x, m.y))) }
                 // Una fila di strade che si spingono l'una con l'altra ci mette più giri a fermarsi.
                 fun settle() { solve(); if (alone.isNotEmpty()) solve(true) }
                 if (alone.isNotEmpty()) {
                     for (q in alone) q.n.most = min(q.path.half(q.i, trip), q.n.most + gapof(q))
                     repeat(2) { for (q in apart) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most)) }
-                    // Il limite cambia piano lungo la strada: dove facesse uno scalino lo farebbe anche il bordo.
-                    repeat(EASE_STEPS) { for (n in moving) for (m in n.near) n.most = max(n.most, m.most - EASE * dist(P(n.x, n.y), P(m.x, m.y))) }
+                    ease()
                     solve(true)
                     if (squeezing()) settle()
                 }
@@ -929,6 +937,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 if (led.isNotEmpty()) {
                     // Il viadotto l'ha già spostata: lei non deve spingere lui.
                     for (q in apart) if (q.seg.path in led && q.path.level > q.seg.path.level) q.much = 0.0
+                    // Chi ci arriva si sposta quanto lei, se no resterebbe staccato.
+                    for (n in sliding) if (led.any { it.rail === n.rail }) n.most = max(n.most, ROUNDABOUT_M)
+                    ease()
                     settle()
                 }
             }
@@ -1103,7 +1114,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 // Da che parte sporge. Se è tutta sotto resta dov'è.
                 val right = r - trueHigh; val left = r + trueLow
                 if (max(right, left) <= 0) continue
-                val by = (if (right >= left) max(0.0, high - trueHigh) else min(0.0, low - trueLow)).coerceIn(-half, half)
+                val by = (if (right >= left) max(0.0, high - trueHigh) else min(0.0, low - trueLow)).coerceIn(-ROUNDABOUT_M, ROUNDABOUT_M)
                 if (abs(by) < 0.1) continue
                 for (n in l) { n.dx = -u.y * by; n.dy = u.x * by }
                 p.rail?.let { rail -> for (i in rail.indices) rail[i] = P(rail[i].x - u.y * by, rail[i].y + u.x * by) }

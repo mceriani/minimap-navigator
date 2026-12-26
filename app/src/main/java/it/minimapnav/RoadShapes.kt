@@ -87,6 +87,8 @@ class RoadShapes(lat: Double) {
 
     /** Da lontano bastano meno punti: questi sono i metri di un punto dello schermo, poco meno. */
     private var finest = 0.0
+    /** Se di un punto si conoscono tutte le strade che ci arrivano: più in là di quanto si disegna no. */
+    private var known: (P) -> Boolean = { true }
 
     private class P(val x: Double, val y: Double)
     /** Come quello di kotlin.math, che però è molto più lento e serve per numeri enormi. */
@@ -130,6 +132,7 @@ class RoadShapes(lat: Double) {
         val c = toXY(center)
         val mpd = Geo.metersPerDp(zoom, center.lat)
         finest = mpd * 0.7
+        known = { abs(it.x - c.x) < reachM && abs(it.y - c.y) < reachM }
         val still = Geo.metersPerDp(STILL_ZOOM, center.lat)
         val lines = ArrayList<Line>()
         val passages = ArrayList<List<LL>>()
@@ -770,8 +773,11 @@ class RoadShapes(lat: Double) {
     private fun meet(l: Line, o: Line, all: List<Line>): Boolean {
         fun ends(l: Line) = listOf(l.points.first(), l.points.last())
         if (l.layer == o.layer && l.bridge == o.bridge) return o.points.any { away(it, l.points) < TOUCH_M } || l.points.any { away(it, o.points) < TOUCH_M }
-        fun goesOn(e: P) = !o.bridge && ends(l).none { dist(it, e) < TOUCH_M } && all.any { r -> r !== o && r.road !== o.road && !r.bridge && r.layer == o.layer && away(e, r.points) < TOUCH_M }
-        return ends(l).any { away(it, o.points) < TOUCH_M } || ends(o).any { away(it, l.points) < TOUCH_M && !goesOn(it) }
+        fun goesOn(e: P) = !o.bridge && ends(l).none { dist(it, e) < TOUCH_M } && (!known(e) || all.any { r -> r !== o && r.road !== o.road && !r.bridge && r.layer == o.layer && away(e, r.points) < TOUCH_M })
+        // Lo stesso per il ponte: dove va avanti con un altro ponte, anche se nei dati è a un piano diverso, non è finito, e una strada che lì gli passa
+        // sotto senza fermarsi resta sotto. Per tutti e due, così anche dove finiscono troppo lontano per sapere che cosa viene dopo.
+        fun carriesOn(e: P) = l.bridge && ends(o).none { dist(it, e) < TOUCH_M } && (!known(e) || all.any { r -> r !== l && r.road !== l.road && r.bridge && ends(r).any { dist(it, e) < TOUCH_M } })
+        return ends(l).any { away(it, o.points) < TOUCH_M && !carriesOn(it) } || ends(o).any { away(it, l.points) < TOUCH_M && !goesOn(it) }
     }
 
     /**
@@ -790,14 +796,23 @@ class RoadShapes(lat: Double) {
                 !meet(l, o, all) }
             if (below.isEmpty()) continue
             val (pts, _) = steps(l.points, 1.5)
+            // Sopra una rotonda passa anche in mezzo: la sua isola si disegna dopo le strade, e lì il ponte resterebbe tagliato.
+            val rounds = below.filter { it.points.size > 3 && dist(it.points.first(), it.points.last()) < 0.01 }
             val over = BooleanArray(pts.size) { i ->
                 val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
-                below.any { o -> (1 until o.points.size).any { k -> away(pts[i], o.points[k - 1], o.points[k]) < o.half + l.half + edge * 2 && !alike(toward(o.points[k - 1], o.points[k]), d) } }
+                rounds.any { inside(pts[i], it.points) } || below.any { o -> (1 until o.points.size).any { k -> away(pts[i], o.points[k - 1], o.points[k]) < o.half + l.half + edge * 2 && !alike(toward(o.points[k - 1], o.points[k]), d) } }
             }
             val segs by lazy { all.filter { it.size == l.size && it.ramp == l.ramp }.flatMap { o -> o.points.zipWithNext { a, b -> Seg(a, b, o.size, o.half) } } }
             // Se dopo l'incrocio le corre sopra o quasi, resta sopra anche lì: se no sparirebbe sotto a metà, con uno scalino.
             val beside = BooleanArray(pts.size) { i -> below.any { o -> away(pts[i], o.points) < o.half + l.half } }
             val across = over.copyOf()
+            // Le rampe si disegnano sotto a tutte le strade. Ma il ponte di una rampa sta sopra alla strada più piccola che gli corre accanto a terra, come
+            // ci starebbe quello di una strada della sua grandezza.
+            val higher = BooleanArray(pts.size) { i ->
+                val d by lazy { toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)]) }
+                l.ramp && below.any { o -> !o.ramp && o.size < l.size && (1 until o.points.size).any { k -> away(pts[i], o.points[k - 1], o.points[k]) < o.half + l.half && alike(toward(o.points[k - 1], o.points[k]), d) } }
+            }
+            for (i in pts.indices) if (higher[i]) over[i] = true
             for (way in listOf(1 until pts.size, pts.size - 2 downTo 0)) for (i in way) if (beside[i] && over[i - way.step]) over[i] = true
             var k = 0
             while (k < pts.size) {
@@ -806,7 +821,7 @@ class RoadShapes(lat: Double) {
                 while (k < pts.size && over[k]) k++
                 // Se la strada di sotto la sfiora soltanto, o ci corre accanto, non le passa sopra. Conta la larghezza a un ingrandimento fisso, e solo
                 // dove si incrociano: una carreggiata che si è scostata (vedi [RoadLines]) può arrivarle sotto anche se nella realtà le sta di fianco.
-                if ((first until k).none { i -> across[i] && below.any { o -> away(pts[i], o.points) < o.still } }) continue
+                if ((first until k).none { i -> higher[i] || across[i] && below.any { o -> away(pts[i], o.points) < o.still } }) continue
                 val part = ArrayList(pts.subList(max(0, first - 1), min(pts.size, k + 1)))
                 if (part.size < 2) continue
                 // Se il ponte nei dati finisce prima, va avanti sulla sua strada.

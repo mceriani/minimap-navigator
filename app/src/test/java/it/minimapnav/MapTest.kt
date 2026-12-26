@@ -951,6 +951,66 @@ class MapTest {
         assertEquals(0.0, moved(-60.0, true), 0.05)
     }
 
+    /** Una rotonda piccola si sposta quanto cresce il viadotto, anche più della metà della sua strada: se no ne resterebbe una scheggia. */
+    @Test
+    fun aSmallRoundaboutIsNotLostUnderAWiderViaduct() {
+        val y = 3.5
+        val ring = street(*(0..16).map { val a = 2 * PI * (it % 16) / 16; at(9 * cos(a), -16 + 9 * Math.sin(a)) }.toTypedArray(), half = true)
+        val drawn = apart(listOf(ring, bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y))))
+        val middle = drawn[0].let { r -> (r.minOf { it.second } + r.maxOf { it.second }) / 2 }
+        val half = RoadWidths.drawn(ring, 16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        assertTrue("$middle", middle < -16 - half - 1)
+        // Il centro dell'isola resta fuori dal viadotto, com'è davvero.
+        assertTrue("$middle ${drawn[1].y(0.0)}", middle < drawn[1].y(0.0) - lane() / 2)
+    }
+
+    /** Un viadotto che si allarga fa spostare la strada a terra che gli corre accanto: nella realtà si vede, e ne resta in vista almeno metà. */
+    @Test
+    fun aRoadBesideAViaductDoesNotVanishUnderIt() {
+        val y = 3.5
+        val viaduct = listOf(bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y)))
+        fun beside(by: Double) = apart(viaduct + street(at(-280.0, -y - by), at(280.0, -y - by), size = RoadWidths.MAIN, half = true)).let { it[0].y(0.0) - it[2].y(0.0) to it[1].y(0.0) - it[0].y(0.0) }
+        val (far, open) = beside(7.0)
+        assertTrue("$far", far > lane() / 2 - 0.5)
+        // Si sposta lei: il viadotto resta diviso come se fosse solo.
+        assertEquals(apart(viaduct).let { it[1].y(0.0) - it[0].y(0.0) }, open, 0.3)
+        // Quella che corre proprio sotto resta sotto.
+        assertEquals(-y - 1, apart(viaduct + street(at(-280.0, -y - 1), at(280.0, -y - 1), size = RoadWidths.MAIN, half = true))[2].y(0.0), 0.5)
+    }
+
+    /** Un viadotto sopra una rotonda le passa sopra anche in mezzo: l'isola si disegna dopo le strade, e lo taglierebbe con una riga di traverso. */
+    @Test
+    fun aViaductIsWholeOverTheIslandOfARoundabout() {
+        val ring = street(*(0..32).map { val a = 2 * PI * (it % 32) / 32; at(40 * cos(a), 40 * Math.sin(a)) }.toTypedArray(), half = true)
+        val over = shapes(listOf(ring, bridge(at(-200.0, 5.0), at(200.0, 5.0))), 17.0).bridges
+        assertEquals("${over.map { DemoRoute.length(it.points) }}", 1, over.size)
+        assertTrue(over[0].points.let { l -> l.minOf { it.lon } < at(-40.0, 0.0).lon && l.maxOf { it.lon } > at(40.0, 0.0).lon })
+    }
+
+    /** Le rampe si disegnano sotto alle altre strade, ma il ponte di una rampa sta sopra alla strada più piccola che gli corre accanto a terra. */
+    @Test
+    fun theBridgeOfARampIsOverTheSmallerRoadBesideIt() {
+        fun over(size: Int) = shapes(listOf(DrawnRoad(listOf(at(-150.0, 0.0), at(150.0, 0.0)), RoadWidths.FAST, true, true, tunnel = false, private = false, bridge = true, layer = 1),
+            street(at(-150.0, -9.0), at(150.0, -9.0), size = size, half = true)), 16.0).bridges.sumOf { DemoRoute.length(it.points) }
+        assertTrue("${over(RoadWidths.MAIN)}", over(RoadWidths.MAIN) > 280)
+        assertEquals(0.0, over(RoadWidths.FAST), 0.0)
+    }
+
+    /** Dove un viadotto cambia piano nei dati non finisce: la strada che lì gli passa sotto non è un incrocio, e il bordo sopra di lei si vede. */
+    @Test
+    fun theEdgeOfAViaductStaysWhereItIsCutInTheData() {
+        fun part(from: Double, to: Double, layer: Int) = DrawnRoad(listOf(at(from, 0.0), at(to, 0.0)), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = layer)
+        // La stessa strada gli passa sotto due volte: dove cambia piano, e più avanti.
+        fun rails(cut: Double, vararg viaduct: DrawnRoad) = shapes(viaduct.toList() + street(at(cut - 40, -40.0), at(cut + 40, 40.0), at(40.0, 40.0), at(40.0, -120.0), size = RoadWidths.MAIN, half = true), 16.0).rails
+            .count { r -> r.any { abs((it.lon - at(40.0, 0.0).lon) * 78_000) < 8 } }
+        assertEquals(2, rails(-100.0, part(-900.0, -100.0, 1), part(-100.0, 280.0, 2)))
+        // Anche se comincia più in là di quanto si disegna, e il pezzo di prima non si conosce.
+        assertEquals(2, rails(-300.0, part(-300.0, 280.0, 2)))
+        // Lo stesso se è la strada a terra a interrompersi laggiù, proprio sotto al viadotto.
+        val low = street(at(-300.0, 0.0), at(-200.0, 60.0), at(40.0, 60.0), at(40.0, -120.0), size = RoadWidths.MAIN, half = true)
+        assertEquals(2, shapes(listOf(part(-900.0, 900.0, 2), low), 16.0).rails.count { r -> r.any { abs((it.lon - at(40.0, 0.0).lon) * 78_000) < 8 } })
+    }
+
     /** Se la rotonda si sposta con il viadotto, le strade che ci arrivano la seguono: se no la loro punta larga spunterebbe dentro l'anello. */
     @Test
     fun aRoadStaysOnTheRoundaboutThatMoves() {

@@ -636,9 +636,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** Per ogni sorgente dello stile, cosa metterci. */
         val sources = listOf(
             MapStyle.RIDDEN_SOURCE to FeatureCollection.fromFeatures((made.shapes.rings + made.shapes.passing).map { r ->
-                Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide); if (r.over) addBooleanProperty("sopra", true) }
+                Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size); addNumberProperty("k", r.wide); if (r.low) addBooleanProperty("sotto", true); if (r.over) addBooleanProperty("sopra", true) }
             } + made.ridden.map { r -> Feature.fromGeometry(line(r.points)).apply { addNumberProperty("tipo", r.size) } }),
-            MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green) } }),
+            MapStyle.ISLAND_SOURCE to FeatureCollection.fromFeatures(made.shapes.islands.map { i -> area(i).apply { addBooleanProperty("verde", i.green); if (i.low) addBooleanProperty("sotto", true) } }),
             MapStyle.JOINT_SOURCE to FeatureCollection.fromFeatures((made.shapes.joints + made.shapes.gaps + made.narrowed).map { j ->
                 area(j).apply {
                     addNumberProperty("tipo", j.size)
@@ -650,8 +650,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 }
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) } +
-                made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } } +
-                made.shapes.seams.map { Feature.fromGeometry(line(it.points)).apply { addNumberProperty("largo", it.wide) } }),
+                made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } }),
+            MapStyle.SEAM_SOURCE to FeatureCollection.fromFeatures(made.shapes.seams.map(::area)),
             MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
                 (0..MapStyle.RIMS).map { i ->
                     Feature.fromGeometry(ring(b.outline(MapStyle.rimWide(i)))).apply {

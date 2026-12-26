@@ -65,6 +65,7 @@ object MapStyle {
     const val RIDDEN_SOURCE = "strada"
     const val JOINT_SOURCE = "raccordi"
     const val RAIL_SOURCE = "sponde"
+    const val SEAM_SOURCE = "fessure"
     const val BORDER_SOURCE = "orli"
     const val ISLAND_SOURCE = "isole"
     const val SHADOW_SOURCE = "ombre"
@@ -325,10 +326,24 @@ object MapStyle {
             roads(g, "", obj("line-color" to hex(g.color), "line-width" to width(g.size)), ex("!", ramp))
             joints(g, "", ex("!", joined))
         }
+        /** Il centro delle rotonde piccole, che le strade larghe coprirebbero; [low]: di quelle con un viadotto sopra, che stanno sotto i ponti. */
+        fun islands(dim: Boolean = false, low: Boolean = false) {
+            val id = if (dim) DIM_ISLANDS else if (low) "isole-sotto" else "isole"
+            fun tint(c: Int) = hex(if (dim) blend(c, VEIL_COLOR, veil(s)) else c)
+            val which = ex("has", "sotto").let { if (low) it else ex("!", it) }
+            put(id, "fill", ISLAND_SOURCE, obj("fill-color" to if (green) ex("case", get("verde"), tint(s.park), tint(band)) else tint(band)).apply { if (dim) put("fill-opacity", 0) },
+                filter = which, minzoom = 14.0)
+            put("$id-bordo", "line", ISLAND_SOURCE, obj(
+                "line-color" to tint(s.roadOutline),
+                "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * 0.35 }.toTypedArray())).apply { if (dim) put("line-opacity", 0) },
+                obj("line-join" to "round"), which, minzoom = 14.0)
+        }
+        put("strada-sotto", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden, ex("has", "sotto"))
+        islands(low = true)
         // Ponti: ridisegnati sopra le altre strade, prima tutti i bordi (vedi RoadShapes.rails).
         if (bridges) put("sponde", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
-            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadShapes.RAIL_WIDE }.toTypedArray())), obj("line-join" to "round"), ex("all", ex("!", ex("has", "sopra")), ex("!", ex("has", "largo"))))
-        if (bridges) put("sponde-fessura", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline), "line-width" to get("largo")), obj("line-join" to "round"), ex("has", "largo"))
+            "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadShapes.RAIL_WIDE }.toTypedArray())), obj("line-join" to "round"), ex("!", ex("has", "sopra")))
+        if (bridges) put("sponde-fessura", "fill", SEAM_SOURCE, obj("fill-color" to hex(s.roadOutline)))
         if (bridges) for (g in groups) {
             val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
             put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")
@@ -342,21 +357,11 @@ object MapStyle {
         // Dove il viaggio comincia e finisce la sua strada torna alla larghezza di prima: sopra le altre, come lei.
         put("imbocco", "fill", JOINT_SOURCE, obj("fill-color" to ex("case", ex("!=", get("tipo"), RoadWidths.SERVICE), bySize { it.color }, quietLane, hex(quiet), hex(s.service))),
             filter = ex("all", ex("==", get("con"), RoadShapes.RIDDEN), ex("has", "sopra")), minzoom = 14.0)
-        put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden)
+        put("strada", "line", RIDDEN_SOURCE, obj("line-color" to bySize { it.color }, "line-width" to riddenWidth()), ridden, ex("!", ex("has", "sotto")))
         if (bridges) put("sponde-viaggio", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
             "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) / 2 }.toTypedArray())), obj("line-join" to "round"), ex("has", "sopra"))
-        // Il centro delle rotonde piccole, che le strade larghe coprirebbero. Sopra il bagliore del percorso, che ne taglierebbe un pezzo. Con
+        // Il centro delle rotonde. Sopra il bagliore del percorso, che ne taglierebbe un pezzo. Con
         // "Percorso in risalto" sta sotto il velo come il resto della mappa, e sopra la strada percorsa torna già scurito.
-        fun islands(dim: Boolean = false) {
-            val id = if (dim) DIM_ISLANDS else "isole"
-            fun tint(c: Int) = hex(if (dim) blend(c, VEIL_COLOR, veil(s)) else c)
-            put(id, "fill", ISLAND_SOURCE, obj("fill-color" to if (green) ex("case", get("verde"), tint(s.park), tint(band)) else tint(band)).apply { if (dim) put("fill-opacity", 0) },
-                minzoom = 14.0)
-            put("$id-bordo", "line", ISLAND_SOURCE, obj(
-                "line-color" to tint(s.roadOutline),
-                "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * 0.35 }.toTypedArray())).apply { if (dim) put("line-opacity", 0) },
-                obj("line-join" to "round"), minzoom = 14.0)
-        }
         if (Option.FOCUS in options) islands()
 
         // Sensi unici: piccole frecce lungo la strada, nel verso in cui si può andare. Posizioni e forma le calcola l'app (vedi
@@ -436,12 +441,12 @@ object MapStyle {
 
         val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
         for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
-            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE, ROAD_SOURCE)) {
+            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SEAM_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE, ROAD_SOURCE)) {
             val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
             // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
             when (id) {
                 ROUTE_SOURCE, RIDDEN_SOURCE -> o.put("tolerance", 0.05)
-                JOINT_SOURCE, ISLAND_SOURCE -> o.put("tolerance", 0.03)
+                JOINT_SOURCE, ISLAND_SOURCE, SEAM_SOURCE -> o.put("tolerance", 0.03)
                 // Senza, la mappa toglie da sola quasi tutti i punti delle curve, che tornano pezzi dritti.
                 ROAD_SOURCE, RAIL_SOURCE, BORDER_SOURCE -> o.put("tolerance", 0.05)
             }

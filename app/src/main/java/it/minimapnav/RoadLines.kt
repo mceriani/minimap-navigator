@@ -171,6 +171,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val EASE = 0.08
         private const val EASE_STEPS = 12
         private const val SAME_WAY = 0.8
+        /** In quanti metri, al massimo, una strada divisa attraversa un incrocio, e quanto deve tirare dritto. */
+        private const val CROSS_M = 50.0
+        private const val STRAIGHT = 0.94
         private const val SQUEEZED_M = 1.5
         /** Quanti metri di strada servono per ogni metro di cui una carreggiata si scosta. */
         private const val BELLY = 35.0
@@ -615,14 +618,53 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             }
             val every = near(order.map { it.near })
             val back = DoubleArray(order.size) { BACK / order[it].near.size }
+            /**
+             * Dove una strada divisa passa un incrocio la carreggiata di fronte manca per qualche passo, e tornando al suo posto per poi scostarsi di
+             * nuovo farebbe una S. Se è scostata prima e dopo, lo è anche in mezzo.
+             */
+            fun through() {
+                fun straight(a: Node, n: Node, b: Node) = cosine(P(a.x, a.y), P(n.x, n.y), P(b.x, b.y))
+                /** Chi passa da una carreggiata all'altra le trova scostate una di qua e una di là: qui conta solo chi continua la stessa strada. */
+                fun goesOn(n: Node, to: Node) = n.near.any { it.held && straight(it, n, to) > STRAIGHT }
+                val more = ArrayList<Node>()
+                for (n in moving) if (n.held) for (first in n.near) {
+                    if (first.held || first.rail != null || !goesOn(n, first)) continue
+                    var a = n; var b = first
+                    val run = arrayListOf(b)
+                    while (dist(P(n.x, n.y), P(b.x, b.y)) < CROSS_M) {
+                        val m = b.near.filter { it !== a && it.rail == null && straight(a, b, it) > STRAIGHT }.maxByOrNull { straight(a, b, it) } ?: break
+                        if (m.held) { if (goesOn(m, b)) more.addAll(run); break }
+                        run.add(m); a = b; b = m
+                    }
+                }
+                for (n in more) n.held = true
+            }
+            /** Il punto n dove si incrociano due strade divise, una da a a b e l'altra da c a d, con la loro direzione di lato. */
+            class Square(val n: Int, val a: Int, val b: Int, val c: Int, val d: Int, val ax: Double, val ay: Double, val bx: Double, val by: Double) { val turn = ax * by - ay * bx }
+            /** Una non deve frenare l'altra: ognuna segue i suoi due vicini, e solo di lato. */
+            fun square(n: Node): Square? {
+                val l = n.near.filter { it.held }
+                if (!n.held || l.size != 4 || l.any { it.id >= order.size }) return null
+                fun side(a: Node, b: Node) = dist(P(a.x, a.y), P(b.x, b.y)).coerceAtLeast(1e-9).let { P((a.y - b.y) / it, (b.x - a.x) / it) }
+                fun straight(a: Node, b: Node) = cosine(P(a.x, a.y), P(n.x, n.y), P(b.x, b.y)) > STRAIGHT
+                for (k in 1..3) {
+                    val (c, d) = (1..3).filter { it != k }.map { l[it] }
+                    if (!straight(l[0], l[k]) || !straight(c, d)) continue
+                    val u = side(l[0], l[k]); val v = side(c, d)
+                    return Square(n.id, l[0].id, l[k].id, c.id, d.id, u.x, u.y, v.x, v.y).takeIf { abs(it.turn) > CROSSED }
+                }
+                return null
+            }
             /** [on]: va avanti da dove era arrivato. */
             fun solve(on: Boolean = false) {
                 for (n in moving) { if (!on) { n.dx = 0.0; n.dy = 0.0 }; n.held = false }
                 for (q in pairs) if (q.much > 0.5) q.n.held = true
                 for (l in islands) { l.more.fill(0.0); for ((n, need) in l.around) if (dist(P(n.x, n.y), l.center) < need) n.held = true }
+                through()
                 for ((i, n) in order.withIndex()) { dx[i] = n.dx; dy[i] = n.dy }
                 // A un incrocio chi fa posto segue la sua strada: una via laterale, che resta dov'è, non lo tira indietro.
                 val follows = near(order.subList(0, linked).map { n -> if (n.held && n.near.count { it.held } > 1) n.near.filter { it.held } else n.near })
+                val squares = order.subList(0, linked).mapNotNull(::square)
                 val asks = all2.filter { it.much > 0 }
                 val at = IntArray(asks.size) { asks[it].n.id }; val from = IntArray(asks.size) { asks[it].seg.a.id }; val to = IntArray(asks.size) { asks[it].seg.b.id }
                 val ax = DoubleArray(asks.size) { val q = asks[it]; q.seg.a.x + (q.seg.b.x - q.seg.a.x) * q.t }
@@ -661,6 +703,12 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             for (m in follows.first[i] until end) { val o = follows.to[m]; x += dx[o]; y += dy[o] }
                             val k = follows.share[i]
                             sx[i] = (dx[i] + x * k) / 2 * fade[i]; sy[i] = (dy[i] + y * k) / 2 * fade[i]
+                        }
+                        for (q in squares) {
+                            // Quanto si scosta di lato l'una e quanto l'altra: insieme danno il posto giusto per tutte e due.
+                            val one = q.ax * (dx[q.a] + dx[q.b]) / 2 + q.ay * (dy[q.a] + dy[q.b]) / 2
+                            val two = q.bx * (dx[q.c] + dx[q.d]) / 2 + q.by * (dy[q.c] + dy[q.d]) / 2
+                            sx[q.n] = (dx[q.n] + (one * q.by - two * q.ay) / q.turn) / 2; sy[q.n] = (dy[q.n] + (two * q.ax - one * q.bx) / q.turn) / 2
                         }
                         sx.copyInto(dx); sy.copyInto(dy)
                         for (n in sliding) { n.dx = dx[n.id]; n.dy = dy[n.id]; onRail(n); dx[n.id] = n.dx; dy[n.id] = n.dy }
@@ -747,7 +795,12 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 fun way(n: Node) = open.getValue(n)[0].let { it.path.along(it.i) }
                 /** Nello stesso punto passano due strade divise, che si incrociano o si uniscono: ognuna ha il suo spartitraffico, e si contano separati. */
                 val twice = open.filterTo(HashMap()) { (n, l) -> l.any { abs(cos(it, way(n))) < SAME_WAY } }.keys
-                fun meets(n: Node, u: P) = on[n].orEmpty().any { (p, i) -> p !in links && abs(p.along(i).let { it.x * u.x + it.y * u.y }) < CROSSED }
+                /** Chi passa da una carreggiata a quella opposta e basta non è un incrocio. Se però la strada continua anche dall'altra parte, lo è. */
+                fun meets(n: Node, u: P): Boolean {
+                    val roads = on[n].orEmpty().filter { (p, i) -> abs(p.along(i).let { it.x * u.x + it.y * u.y }) < CROSSED }
+                    fun left(m: Node?) = m?.let { u.x * (it.y - n.y) - u.y * (it.x - n.x) > 0 }
+                    return roads.any { it.first !in links } || roads.flatMap { (p, i) -> listOfNotNull(left(p.nodes.getOrNull(i - 1)), left(p.nodes.getOrNull(i + 1))) }.toSet().size > 1
+                }
                 val parts = ArrayList<ArrayList<Node>>()
                 val part = HashMap<Node, Int>()
                 /** Il verso della strada con cui è stato contato. */
@@ -805,7 +858,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     fun crossed(end: Node, sense: Int): Boolean {
                         var n = end
                         for (hop in 0..AHEAD) {
-                            if (on[n].orEmpty().any { (p, i) -> p !in links && abs(p.along(i).let { it.x * u.x + it.y * u.y }) < CROSSED }) return true
+                            if (meets(n, u)) return true
                             n = n.near.filter { (along(it) - along(n)) * sense > SAME_WAY * dist(P(it.x, it.y), P(n.x, n.y)) }.maxByOrNull { (along(it) - along(n)) * sense } ?: return false
                         }
                         return false

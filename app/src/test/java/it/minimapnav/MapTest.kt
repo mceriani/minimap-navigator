@@ -1063,6 +1063,44 @@ class MapTest {
         assertTrue("${space(block + both.filterIndexed { i, _ -> i % 2 == 1 })}", space(block + both.filterIndexed { i, _ -> i % 2 == 1 }) < 0)
     }
 
+    /** Una via che attraversa tutte e due le carreggiate è un incrocio, anche se poco più in là finisce contro una strada a senso unico che torna indietro. */
+    @Test
+    fun aStreetThatGoesThroughIsACrossing() {
+        val wide = lane()
+        val y = wide / 2 - 2.0
+        val side = listOf(at(-250.0, 2.4), at(-40.0, 2.4), at(-25.0, y), at(25.0, y), at(40.0, 2.4), at(250.0, 2.4))
+        val block = listOf(carriageway(*side.map { LL(91.0 - it.lat, it.lon) }.toTypedArray()), carriageway(*side.reversed().toTypedArray()))
+        fun through(from: Double, to: Double) = listOf(-40.0, 40.0).map { street(at(it, from), at(it, to)) }
+        // Ogni pezzo va da una carreggiata a una che va al contrario: tra le due in mezzo, e tra ognuna e quella di fuori, di traverso.
+val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it, 18.0), at(it + 12, 25.0), half = true), street(at(it + 12, -11.0), at(it, -18.0), at(it - 12, -25.0), half = true)) }
+        fun space(l: List<DrawnRoad>) = apart(l).let { it[1].y(0.0) - it[0].y(0.0) } - wide
+        val all = space(block + outer + through(-2.4, 2.4) + through(2.4, 18.0) + through(-18.0, -2.4))
+        assertTrue("$all", all > 1)
+    }
+
+    /** A un incrocio la carreggiata di fronte può mancare per qualche passo: se prima e dopo la strada è scostata lo resta, se no il percorso farebbe una S. */
+    @Test
+    fun aDividedRoadGoesStraightAcrossACrossing() {
+        val y = lane() / 2 - 2.5
+        val ours = carriageway(at(-280.0, -y), at(280.0, -y))
+        val facing = listOf(carriageway(at(280.0, y), at(22.0, y)), carriageway(at(-22.0, y), at(-280.0, y)))
+        val moved = apart(listOf(ours) + facing)[0]
+        assertTrue("${moved.y(100.0)}", moved.y(100.0) < -y - 1.5)
+        assertEquals(moved.y(100.0), moved.y(0.0), 0.5)
+    }
+
+    /** Dove si incrociano due strade divise ognuna tiene il suo scostamento: la strada che attraversa non la riporta indietro. */
+    @Test
+    fun twoDividedRoadsCrossWithoutBending() {
+        val y = lane() / 2 - 2.5
+        // Le due di fronte mancano per qualche passo, come capita dove si incontrano molte strade.
+        val across = listOf(carriageway(at(-280.0, -y), at(y, -y), at(280.0, -y)), carriageway(at(280.0, y), at(22.0, y)), carriageway(at(-22.0, y), at(-280.0, y)))
+        val along = listOf(carriageway(at(y, -280.0), at(y, -y), at(y, 280.0)), carriageway(at(-y, 280.0), at(-y, 22.0)), carriageway(at(-y, -22.0), at(-y, -280.0)))
+        val moved = apart(across + along)[0]
+        assertTrue("${moved.y(100.0)}", moved.y(100.0) < -y - 1.5)
+        for (x in -40..40 step 5) assertEquals("$x", moved.y(100.0), moved.y(x.toDouble()), 1.7)
+    }
+
     /** Tra due ponti divisi la riga in mezzo è larga quanto lo spazio che c'è, e resta anche sopra una strada che corre come loro. */
     @Test
     fun theLineBetweenTwoBridgesIsAsWideAsTheSpace() {

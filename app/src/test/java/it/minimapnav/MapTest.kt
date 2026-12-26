@@ -1248,6 +1248,54 @@ class MapTest {
         assertEquals(0, shapesOf(listOf(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), ramp)).seams.size)
     }
 
+    /** La riga tra due carreggiate si apre dove una strada passa da una all'altra, anche di sbieco come una rampa. Una via che finisce contro la prima non la apre. */
+    @Test
+    fun theLineBetweenCarriagewaysOpensOnlyForWhoCrossesIt() {
+        fun lines(vararg more: DrawnRoad) = shapesOf(listOf(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(-150.0, 8.0), at(150.0, 8.0))) + more).seams
+        fun ramp(vararg p: LL) = street(*p, size = RoadWidths.MAIN, half = true, ramp = true)
+        assertEquals(1, lines().size)
+        assertEquals(1, lines(street(at(0.0, 80.0), at(0.0, 8.0), half = true)).size)
+        val open = lines(ramp(at(-10.0, 0.0), at(10.0, 8.0)))
+        assertEquals(2, open.size)
+        val (left, right) = open.sortedBy { it.points[0].lon }
+        val hole = (right.points.minOf { it.lon } - left.points.maxOf { it.lon }) * 111_320 * Math.cos(Math.toRadians(45.5))
+        assertTrue("$hole", hole in 14.0..26.0)
+        // Una rampa che si affianca senza passare dall'altra parte non la apre.
+        assertEquals(1, lines(ramp(at(-10.0, -8.0), at(10.0, 0.0))).size)
+    }
+
+    /**
+     * Un ponte corto tra due strade alte quanto lui, sopra una carreggiata che gli sfiora il capo senza incontrarlo: si vede che ci passa sotto, con un
+     * bordo per parte da una strada all'altra.
+     */
+    @Test
+    fun aShortBridgeBetweenTwoRaisedRoadsHasBothEdges() {
+        fun up(vararg p: LL) = DrawnRoad(p.toList(), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = false, layer = 1)
+        val roads = listOf(bridge(at(-9.0, 0.0), at(9.0, 0.0)), up(at(-9.0, 0.0), at(-14.0, -2.0)), up(at(9.0, 0.0), at(14.0, -2.0)), up(at(-14.0, 90.0), at(-14.0, -2.0), at(-14.0, -90.0)), up(at(14.0, -90.0), at(14.0, -2.0), at(14.0, 90.0)))
+        val under = listOf(carriageway(at(-3.0, 90.0), at(-3.0, -90.0)), carriageway(at(8.0, -90.0), at(8.0, 90.0)))
+        val rails = shapesOf(roads + under).rails
+        assertEquals("$rails", 2, rails.size)
+        assertTrue(rails.map { DemoRoute.length(it) }.toString(), rails.all { DemoRoute.length(it) > 10 })
+        assertEquals(1, rails.count { it[0].lat > 45.5 })
+        // Se invece la carreggiata ha un punto in comune con il ponte è un incrocio, e da quella parte il bordo si apre.
+        val joined = shapesOf(roads + under[0] + carriageway(at(9.0, -90.0), at(9.0, 0.0), at(9.0, 90.0))).rails
+        assertTrue(joined.map { DemoRoute.length(it) }.toString(), joined.all { DemoRoute.length(it) < 10 })
+    }
+
+    /** Un controviale quasi tutto coperto dalla strada grande si fa di lato, e lei resta dov'è. Se dall'altra parte ha un'altra via no, e nemmeno un ramo corto. */
+    @Test
+    fun aSideStreetHiddenUnderABigRoadMovesAside() {
+        fun y(vararg roads: DrawnRoad) = apart(roads.toList()).map { it.y(0.0) }
+        val big = carriageway(at(-280.0, 0.0), at(280.0, 0.0))
+        val side = street(at(-280.0, 7.0), at(280.0, 7.0), half = true)
+        val (road, lane) = y(big, side)
+        assertEquals(0.0, road, 0.3)
+        assertTrue("$lane", lane > 10)
+        val tight = y(big, side, street(at(280.0, 7.0 + lane()), at(-280.0, 7.0 + lane()), half = true))
+        assertEquals("$tight", 7.0, tight[1], 1.0)
+        assertEquals(7.0, y(big, street(at(-20.0, 7.0), at(20.0, 7.0), half = true))[1], 0.5)
+    }
+
     /** Anche accanto alla strada del viaggio l'uscita è un'altra strada, e tra le due va la riga: è lì che serve di più. */
     @Test
     fun aRampBesideTheTripHasALine() {

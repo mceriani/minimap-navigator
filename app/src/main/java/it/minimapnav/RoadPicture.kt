@@ -104,7 +104,7 @@ class RoadPicture private constructor(private val from: View,
             val start = line?.let { behind(it, done, view, before) } ?: 0.0
             val stop = line?.let { ahead(it, done, endM, view) } ?: 0.0
             val lines = if (!view.roads) RoadLines.still(lanes.roads)
-                else RoadLines.of(lanes.roads, view.middle, view.reachM * RoadShapes.FAR_REACH, view.drawnAt, line?.sharp(start, stop).orEmpty())
+                else RoadLines.of(lanes.roads, view.middle, view.reachM * RoadShapes.FAR_REACH, view.drawnAt, line?.sharp(start, stop).orEmpty(), lanes.tracks)
             val roads = lines.roads
             val shown = line?.let(lines::onto)
             val ridden = shown?.road(start, stop).orEmpty().map { RoadShapes.Ridden(it.points, it.size.toInt()) }
@@ -121,7 +121,7 @@ class RoadPicture private constructor(private val from: View,
                 r.size == RoadWidths.SERVICE && !r.tunnel && (minor || !r.private) && r.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M }
             }
             val (nearLanes, narrowed) = RoadShapes(view.car.lat).lanes(near, roads, view.drawnAt)
-            val tracks = if (!view.roads) emptyList() else Tracks.dashes(lanes.tracks.filter { t -> t.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M } }, roads, view.drawnAt)
+            val tracks = if (!view.roads) emptyList() else Tracks.dashes(lines.tracks.filter { t -> t.points.any { Geo.distance(it.lat, it.lon, view.middle.lat, view.middle.lon) < view.reachM * 1.5 + LANE_MAX_M } }, roads, view.drawnAt)
             return RoadPicture(view, line, shown, lines, start, shapes, ridden, lanes, nearLanes, narrowed, tracks,
                 if (buildings && view.near) Houses.of(view, tiles.toSet(), roads, shown, minor, before?.houses) else Houses.NONE,
                 aside(fuels, before?.fuelPlaces), aside(parkings.map { it.at }, before?.parkingPlaces))

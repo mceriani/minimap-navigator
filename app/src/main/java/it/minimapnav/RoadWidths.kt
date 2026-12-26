@@ -47,7 +47,7 @@ object RoadWidths {
     /** La linea colorata sta dentro la strada: ne occupa metà. */
     val route = ridden.times(0.52)
 
-    fun of(size: Int) = when (size) { SERVICE -> service; STREET -> street; MAIN -> main; else -> fast }
+    fun of(size: Int) = when (size) { TRACK -> track; SERVICE -> service; STREET -> street; MAIN -> main; else -> fast }
 
     /**
      * Il bordo, contando tutti e due i lati: un quarto della via per lato, come nelle immagini approvate, che sono tra i 37 e i 47 all'ora. Da più

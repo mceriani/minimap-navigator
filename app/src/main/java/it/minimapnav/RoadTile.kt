@@ -32,8 +32,8 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
     val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
 }
 
-/** Un prato o un bosco: i suoi contorni, buchi compresi. */
-class Green(private val rings: List<List<LL>>) {
+/** Un prato o un bosco: i suoi contorni, buchi compresi. [park]: un parco di città, non una riserva o un parco naturale, che comprendono strade vere. */
+class Green(private val rings: List<List<LL>>, val park: Boolean = false) {
     private val south = rings.minOf { r -> r.minOf { it.lat } }
     private val north = rings.maxOf { r -> r.maxOf { it.lat } }
 
@@ -156,7 +156,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                         }
                     }
                     "landcover" -> layer.each(AREA) { tags, rings ->
-                        if (tags["class"] in MapStyle.GRASS) greens.add(Green(rings()))
+                        if (tags["class"] in MapStyle.GRASS) greens.add(Green(rings(), park = tags["subclass"] == "park"))
                     }
                 }
             }

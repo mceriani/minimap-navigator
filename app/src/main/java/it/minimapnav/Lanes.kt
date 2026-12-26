@@ -88,6 +88,9 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
         private const val LINK_M = 32.0
         private const val TOUCH_M = 2.0
         private const val STUMP_M = 7.0
+        /** Quanta parte di un viale deve stare nel parco, e ogni quanti metri si guarda. */
+        private const val WALK_INSIDE = 0.9
+        private const val WALK_STEP_M = 10.0
         /** Quanto può distare un punto dalla stessa stradina letta la volta prima. */
         private const val SAME_M = 0.5
 
@@ -106,8 +109,26 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             for (t in tiles) for (n in t.names) names.add(n.points.map(::xy))
             fun named(p: P) = names.at(p).any { it.distance(p) < TOUCH_M }
             fun halves(r: DrawnRoad) = r.points.map(::xy).zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) }
+            val parks = tiles.flatMap { t -> t.greens.filter { it.park } }
+            val dashed = Near()
+            for (r in before?.tracks.orEmpty()) if (r.points.any(seen)) dashed.add(r.points.map(::xy))
+            /**
+             * Un viale sterrato dentro a un parco di città: ha un nome, ma è per chi va a piedi, e largo come una via sembrerebbe una strada in più. Deve starci
+             * quasi tutto: una strada di campagna che attraversa un parco porta da un'altra parte.
+             */
+            fun walk(r: DrawnRoad): Boolean {
+                if (r.size != RoadWidths.TRACK || parks.isEmpty()) return false
+                val points = r.points.zipWithNext().flatMap { (a, b) ->
+                    val n = max(1, (xy(a).let { p -> xy(b).let { q -> hypot(q.x - p.x, q.y - p.y) } } / WALK_STEP_M).toInt())
+                    (0 until n).map { k -> LL(a.lat + (b.lat - a.lat) * (k + 0.5) / n, a.lon + (b.lon - a.lon) * (k + 0.5) / n) }
+                }
+                // Con un riquadro in più il viale può allungarsi: quello che si vedeva resta com'era.
+                val shown = points.filter(seen)
+                if (before != null && shown.isNotEmpty()) return shown.count { p -> xy(p).let { q -> dashed.at(q).any { it.distance(q) < SAME_M } } } * 2 > shown.size
+                return points.count { p -> parks.any { p in it } } >= points.size * WALK_INSIDE
+            }
             // Una strada di campagna con il suo nome è una via come le altre: chi guida la conta, e le indicazioni la chiamano per nome.
-            val (known, others) = country.partition { r -> halves(r).let { l -> l.count(::named) * 2 >= l.size } }
+            val (known, others) = country.partition { r -> halves(r).let { l -> l.count(::named) * 2 >= l.size } && !walk(r) }
             val (narrow, tracks) = others.partition { it.size == RoadWidths.SERVICE }
             val whole = paved + known.map { it.street() } + narrow
             fun back(p: P) = LL(origin.lat + p.y / KY, origin.lon + p.x / kx)

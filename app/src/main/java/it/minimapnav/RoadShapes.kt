@@ -175,12 +175,13 @@ class RoadShapes(lat: Double) {
         val rims = borders.flatMap { rims(it, mouths, joints + opening + gaps, left + ours, zoom, mpd) }
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
-        val beside = underTheEdge(open, ours, under, zoom, mpd, railsOver)
+        val covered = ArrayList<Border>()
+        val beside = underTheEdge(open, ours, under, zoom, mpd, railsOver, covered)
         overTheRing(under, open, ours, gaps, zoom, mpd, railsOver)
         val seams = uncovered(left, middles, RoadWidths.edge(zoom) / 2 * mpd)
-        val strips = strips(left, ours, middles, passing, rims, zoom, mpd, still, seams, railsOver)
+        val strips = strips(left, ours, open.filter { it.ramp && it.bridge && it.size >= RoadWidths.STREET }, middles, passing, rims, zoom, mpd, still, seams, railsOver)
         val twins = twins(left, ours, open.filter { it.bridge && !it.ramp && it.size >= RoadWidths.STREET }, zoom, mpd, still, seams)
-        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims + twins + strips, mouths,
+        return Shapes(rings, islands, joints, gaps, rails(left, open, ours, joints, gaps, passing, zoom, mpd, railsOver, seams, middles), passages, rims + twins + strips + covered, mouths,
             passing + beside + across(cuts, open, RoadWidths.edge(zoom) / 2 * mpd, RoadWidths.street.at(zoom) * mpd), (left + lines.filter { it.tunnel }).filter { it.size >= RoadWidths.STREET && !it.patch }.flatMap { l -> (if (l.tunnel) seen(l, open, middles, RoadWidths.edge(zoom) / 2 * mpd) else listOf(l.points)).map { l.road!!.along(it.map(::toLL)) } + (if (l.tunnel) entrances(l, open).map { l.road!!.along(it.map(::toLL)).open() } else emptyList()) } + far, bridges(left, open, zoom, mpd), railsOver, seams, slits)
     }
 
@@ -630,61 +631,103 @@ class RoadShapes(lat: Double) {
     /**
      * Dove il viaggio corre accanto a un viadotto, un poco sotto: la sua strada, più larga e disegnata sopra a tutte, ne coprirebbe il bordo, e
      * sembrerebbe che il viadotto e lei siano la stessa strada. Lì il viadotto si ripassa sopra, con il suo bordo in [rails]. Se invece il viaggio gli sta
-     * proprio sotto la sua strada resta in vista: se no la linea sembrerebbe correre sul viadotto.
+     * proprio sotto la sua strada resta in vista, con il suo bordo in [own]: se no la linea sembrerebbe correre sul viadotto.
      */
-    private fun underTheEdge(roads: List<Line>, ours: List<Line>, under: List<Circle>, zoom: Double, mpd: Double, rails: MutableList<List<LL>>): List<Shape> {
+    private fun underTheEdge(roads: List<Line>, ours: List<Line>, under: List<Circle>, zoom: Double, mpd: Double, rails: MutableList<List<LL>>, own: MutableList<Border>): List<Shape> {
         val out = ArrayList<Shape>()
         val edge = RoadWidths.edge(zoom) / 2 * mpd
+        val route = RoadWidths.route.at(zoom) * mpd / 2
         val street = RoadWidths.street.at(zoom) * mpd
         fun level(l: Line) = if (l.layer == 0 && l.bridge) 1 else l.layer
         fun Line.near(p: P, room: Double) = points.minOf { it.x } < p.x + room && points.maxOf { it.x } > p.x - room && points.minOf { it.y } < p.y + room && points.maxOf { it.y } > p.y - room
         val bridges = roads.filter { it.bridge && it.size >= RoadWidths.STREET }
+        /** Un tratto della strada del viaggio, passo per passo. */
+        class Ridden(val r: Line, val pts: List<P>, val hides: IntArray, val close: BooleanArray)
+        val all = ArrayList<Ridden>()
         for (r in ours) {
             val (pts, _) = steps(r.points, PASS_STEP_M)
+            /** Da che parte sta il viadotto dove il suo bordo finirebbe sotto alla linea colorata: 1 a sinistra, -1 a destra, 0 dove non succede. */
+            val hides = IntArray(pts.size)
+            /** Dove il viadotto è abbastanza vicino da toccare la strada del viaggio. */
+            val close = BooleanArray(pts.size)
             for (o in bridges) {
                 val room = o.half + r.half + edge
                 if (pts.none { o.near(it, room) }) continue
-                val axis = ArrayList<P>(); val rim = ArrayList<P>()
-                var last: P? = null
-                fun close() {
-                    // Dove a questo ponte se ne unisce un altro il bordo si apre, se no taglierebbe in due l'asfalto: lì accanto al viaggio c'è l'altro.
-                    val others = if (axis.size > BESIDE_STEPS) bridges.filter { it !== o && level(it) >= level(o) } else emptyList()
-                    val bare = rim.map { p -> others.none { it.near(p, it.half) && away(p, it.points) < it.half } }
-                    var from = 0
-                    while (from < rim.size) {
-                        if (!bare[from]) { from++; continue }
-                        var to = from
-                        while (to < rim.size && bare[to]) to++
-                        if (to - from > BESIDE_STEPS) {
-                            out.add(Shape(axis.subList(from, to).map(::toLL), o.size, wide = o.half / street, over = true))
-                            rails.add(rim.subList(from, to).map(::toLL))
-                        }
-                        from = to
-                    }
-                    axis.clear(); rim.clear(); last = null
-                }
+                /** Il punto del viadotto accanto a ogni passo, da che parte sta e quanto dista: dove il suo bordo si ripassa, o dove finirebbe sotto alla linea. */
+                class Foot(val q: P, val far: Double, val side: Int, val hidden: Boolean)
+                val feet = arrayOfNulls<Foot>(pts.size)
                 for ((i, p) in pts.withIndex()) {
                     val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
                     val k = if (o.near(p, room)) (1 until o.points.size).minByOrNull { away(p, o.points[it - 1], o.points[it]) }!! else 0
-                    if (k == 0) { close(); continue }
+                    if (k == 0) continue
                     val a = o.points[k - 1]; val u = toward(a, o.points[k])
                     val far = away(p, a, o.points[k])
-                    val ground = if (far < o.half * ASIDE_SHARE || far > room || !alike(u, d)) null else
-                        roads.filter { l -> l !== o && (1 until l.points.size).any { away(p, l.points[it - 1], l.points[it]) < TOUCH_M && alike(toward(l.points[it - 1], l.points[it]), d) } }.maxOfOrNull(::level)
-                    if (ground == null || ground >= level(o) || bridges.any { level(it) > level(o) && it.near(p, room) && away(p, it.points) < it.half + room }) { close(); continue }
+                    if (far > room || !alike(u, d)) continue
+                    close[i] = true
                     val along = (p.x - a.x) * u.x + (p.y - a.y) * u.y
-                    // Oltre la fine del viadotto non c'è più niente da ripassare: il bordo piegherebbe verso l'ultimo punto.
-                    if (k == 1 && along < 0 || k == o.points.size - 1 && along > dist(a, o.points[k])) { close(); continue }
-                    val t = along.coerceIn(0.0, dist(a, o.points[k]))
-                    val q = P(a.x + u.x * t, a.y + u.y * t)
-                    if (last != null && dist(last!!, q) < 0.1) continue
-                    last = q
+                    val ground = roads.filter { l -> l !== o && (1 until l.points.size).any { away(p, l.points[it - 1], l.points[it]) < TOUCH_M && alike(toward(l.points[it - 1], l.points[it]), d) } }.maxOfOrNull(::level)
+                    if (ground == null || ground >= level(o) || bridges.any { level(it) > level(o) && it.near(p, room) && away(p, it.points) < it.half + room }) continue
+                    // Oltre la fine del viadotto il bordo piegherebbe verso l'ultimo punto: non c'è più niente da ripassare.
+                    val over = if (k == 1 && along < 0) -along else if (k == o.points.size - 1) max(0.0, along - dist(a, o.points[k])) else 0.0
+                    val q = P(a.x + u.x * along, a.y + u.y * along)
+                    val hidden = far < o.half + edge / 2 + route
+                    // La strada del viaggio invece tiene il suo bordo ancora un poco, se quella accanto continua a terra: lì comincia la riga tra le due.
+                    if (over > 0 && !(hidden && over < RIM_TAPER_M && roads.any { l -> l !== o && l.near(q, TOUCH_M) && away(q, l.points) < TOUCH_M && level(l) < level(o) })) continue
+                    // Se il viadotto sporge appena da sotto alla strada del viaggio non c'è niente da dividere.
+                    if (hidden && far + o.half - r.half < edge * STRIP_SEEN) continue
                     // Sopra una rotonda in cui il viaggio gira non si ripassa: la nasconderebbe (vedi [overTheRing]).
-                    if (under.any { it.from(q) < it.r + it.half + o.half / 2 }) { close(); continue }
-                    // Solo la metà verso il viaggio: dall'altra parte coprirebbe la riga tra questo ponte e quello accanto.
-                    axis.add(mix(q, p, o.half / 2 / far)); rim.add(mix(q, p, (o.half + edge / 2) / far))
+                    if (under.any { if (hidden) it.from(p) < it.r + it.half + r.half else it.from(q) < it.r + it.half + o.half / 2 }) continue
+                    feet[i] = Foot(q, far, if ((q.y - p.y) * d.x - (q.x - p.x) * d.y > 0) 1 else -1, hidden)
                 }
-                close()
+                var i = 0
+                while (i < pts.size) {
+                    if (feet[i]?.hidden != false) { feet[i]?.let { hides[i] = it.side }; i++; continue }
+                    val from = i
+                    while (i < pts.size && feet[i]?.hidden == false) i++
+                    // Un pezzetto accanto a dove il bordo non si vedrebbe fa come lui: se no la riga passerebbe dall'uno all'altro per pochi metri.
+                    if ((i - from) * PASS_STEP_M < BESIDE_M && (feet.getOrNull(from - 1) != null || feet.getOrNull(i) != null)) { for (k in from until i) hides[k] = feet[k]!!.side; continue }
+                    // Solo la metà verso il viaggio: dall'altra parte coprirebbe la riga tra questo ponte e quello accanto.
+                    val on = (from until i).filter { k -> k == from || dist(feet[k - 1]!!.q, feet[k]!!.q) >= 0.1 }
+                    val axis = on.map { k -> mix(feet[k]!!.q, pts[k], o.half / 2 / feet[k]!!.far) }
+                    val rim = on.map { k -> mix(feet[k]!!.q, pts[k], (o.half + edge / 2) / feet[k]!!.far) }
+                    // Dove a questo ponte se ne unisce un altro il bordo si apre, se no taglierebbe in due l'asfalto: lì accanto al viaggio c'è l'altro.
+                    val others = if (axis.size > BESIDE_STEPS) bridges.filter { it !== o && level(it) >= level(o) } else emptyList()
+                    val bare = rim.map { p -> others.none { it.near(p, it.half) && away(p, it.points) < it.half } }
+                    var a = 0
+                    while (a < rim.size) {
+                        if (!bare[a]) { a++; continue }
+                        var to = a
+                        while (to < rim.size && bare[to]) to++
+                        if (to - a > BESIDE_STEPS) {
+                            out.add(Shape(axis.subList(a, to).map(::toLL), o.size, wide = o.half / street, over = true))
+                            rails.add(rim.subList(a, to).map(::toLL))
+                        }
+                        a = to
+                    }
+                }
+            }
+            all.add(Ridden(r, pts, hides, close))
+        }
+        // Lì la strada del viaggio, che sta sopra, ha il suo bordo: se no sembrerebbe di essere sul viadotto.
+        for (e in all) {
+            val r = e.r; val pts = e.pts; val hides = e.hides
+            /** Vero dove il bordo deve finire a punta: il viadotto continua sopra, e il tratto dopo del viaggio non ha un bordo suo. */
+            fun ends(k: Int, at: P) = if (k in pts.indices) e.close[k] else all.none { o -> o !== e && o.pts.indices.any { o.hides[it] != 0 && dist(o.pts[it], at) < PASS_STEP_M } }
+            var i = 0
+            while (i < pts.size) {
+                if (hides[i] == 0) { i++; continue }
+                val a = i
+                while (i < pts.size && hides[i] == hides[a]) i++
+                val z = i - 1
+                if (z - a < BESIDE_STEPS) continue
+                fun line(off: (Int) -> Double) = (a..z).map { k ->
+                    val d = toward(pts[max(0, k - 1)], pts[min(pts.size - 1, k + 1)])
+                    toLL(P(pts[k].x - d.y * hides[a] * off(k), pts[k].y + d.x * hides[a] * off(k)))
+                }
+                // Dove il viadotto si allontana il bordo c'è già e continua intero; dove passa sopra finisce a punta.
+                val first = ends(a - 1, pts[a]); val last = ends(z + 1, pts[z])
+                fun full(k: Int) = min(if (first) k - a else pts.size, if (last) z - k else pts.size).let { (1 - it * PASS_STEP_M / RIM_TAPER_M).coerceIn(0.0, 1.0) }.let { 1 - it * it }
+                own.add(Border(line { r.half * 0.6 }, line { r.half }, line { r.half + edge * full(it) }, RIDDEN, r.size))
             }
         }
         return out
@@ -1272,8 +1315,8 @@ class RoadShapes(lat: Double) {
         for (b in big) for (k in b.again.indices) if (dist(b.points[k], b.points[k + 1]) > 0.05) cells.add(b.points[k], b.points[k + 1], b.line.half + edge + biggest, b to k)
         // Gli sbocchi si mettono alla fine, quando si sa dove il bordo si ripassa.
         val later = ArrayList<() -> Unit>()
-        // Tra la strada del viaggio e un'altra carreggiata, o una rampa, si è sulla stessa strada: niente bordo in mezzo.
-        fun same(b: Big, o: Line) = b.line.ridden && (o.size > RoadWidths.STREET || o.ramp || o.bridge)
+        // Tra la strada del viaggio e un'altra carreggiata, o una rampa, si è sulla stessa strada: niente bordo in mezzo. Una stradina no, neanche su un ponte.
+        fun same(b: Big, o: Line) = b.line.ridden && (o.size > RoadWidths.STREET || o.ramp || o.bridge && o.size == RoadWidths.STREET)
         for (o in chains(roads)) {
             val (pts, _) = steps(o.points, 2.0)
             /** Per ogni strada grande vicina: quanto dista da ogni punto di questa, e se lì vanno nella stessa direzione. */
@@ -1515,12 +1558,13 @@ class RoadShapes(lat: Double) {
      * La riga tra due carreggiate che non hanno il posto per scostarsi: disegnate larghe come le altre si toccano, e senza niente in mezzo sarebbero una
      * strada sola, larga il doppio. Le larghezze restano quelle; la riga sta a metà tra le due, si interrompe dove un'altra strada le attraversa, e
      * finisce a punta dove si uniscono davvero. Così anche tra due strade qualsiasi ad altezze diverse, come una via e il corso in trincea che ha accanto. Accanto alla strada del viaggio, che è più larga e sta sopra, la riga è il suo bordo.
+     * Anche mentre sale su un viadotto, [climbs]: i ponti la loro riga ce l'hanno già, ma non accanto al viaggio, e sembrerebbe di essere già arrivati in cima.
      */
-    private fun strips(roads: List<Line>, ours: List<Line>, between: List<List<P>>, passing: List<Shape>, rims: List<Border>, zoom: Double, mpd: Double, still: Double, seams: MutableList<Shape>, railsOver: MutableList<List<LL>>): List<Border> {
+    private fun strips(roads: List<Line>, ours: List<Line>, climbs: List<Line>, between: List<List<P>>, passing: List<Shape>, rims: List<Border>, zoom: Double, mpd: Double, still: Double, seams: MutableList<Shape>, railsOver: MutableList<List<LL>>): List<Border> {
         if (zoom < BORDER_MIN_ZOOM) return emptyList()
         val edge = RoadWidths.edge(zoom) / 2 * mpd
         val big = chains(roads.filter { !it.ramp && !it.patch && !it.bridge && it.size >= RoadWidths.STREET })
-        if (big.isEmpty()) return emptyList()
+        if (big.isEmpty() && climbs.isEmpty()) return emptyList()
         val out = ArrayList<Border>()
         val most = (roads + ours).maxOf { it.half }
         val order = HashMap<Line, Int>()
@@ -1529,6 +1573,11 @@ class RoadShapes(lat: Double) {
         for (l in big) l.points.zipWithNext { a, b -> chain[a to b] = l; chain[b to a] = l }
         val beside = Cells<Triple<Line, P, P>>()
         for (l in big) l.points.zipWithNext { a, b -> if (dist(a, b) > 0.05) beside.add(a, b, l.half + most + edge * (GAP_EDGES * 2 + 3), Triple(l, a, b)) }
+        val decks = Cells<Triple<Line, P, P>>()
+        if (climbs.isNotEmpty()) for (l in chains(roads.filter { it.bridge && it.oneWay && !it.ramp && !it.patch && it.size >= RoadWidths.STREET })) l.points.zipWithNext { a, b ->
+            chain[a to b] = l; chain[b to a] = l
+            if (dist(a, b) > 0.05) decks.add(a, b, l.half + most + edge * (GAP_EDGES * 2 + 3), Triple(l, a, b))
+        }
         val open = Cells<Pair<P, P>>()
         for (l in between) l.zipWithNext { a, b -> if (dist(a, b) > 0.05) open.add(a, b, SLIT_M, a to b) }
         /** Le strade ripassate sopra a quella del viaggio, con quanto sono larghe da ogni lato. */
@@ -1539,16 +1588,18 @@ class RoadShapes(lat: Double) {
         /**
          * Se in [m] un'altra strada passa da una parte all'altra della riga, che va verso [d]: lì c'è un varco. Una via che finisce contro la prima delle due
          * non arriva alla riga e non la apre. Una rampa che le unisce passa di sbieco: il varco è largo quanto è larga davvero, se no sarebbe lungo il doppio.
+         * Quelle più basse di [layer] passano sotto e non contano: anche un'autostrada, sotto a una rampa.
          * Accanto al viaggio la riga può correre proprio lungo il centro della carreggiata vicina, [beside]: quella non è una strada che attraversa.
          * Nemmeno una stradina che corre in mezzo alle due e ne ha preso il colore, anche se piega un poco.
          */
         fun gate(m: P, d: P, layer: Int, beside: Line) = across.at(m).any { (t, u, v) ->
             val from = (u.y - m.y) * d.x - (u.x - m.x) * d.y
             val to = (v.y - m.y) * d.x - (v.x - m.x) * d.y
-            t.layer >= layer && chain[u to v] !== beside && !(t.patch && alike(toward(u, v), d)) && from * to <= 0 && from != to && toward(u, v).let { w -> abs((u.x - m.x) * w.y - (u.y - m.y) * w.x) < if (alike(w, d)) STRIP_GATE_M else t.half }
+            t.layer >= layer && chain[u to v] !== beside && !(t.patch && alike(toward(u, v), d)) && from * to <= 0 && from != to && abs(((u.x - m.x) * d.x + (u.y - m.y) * d.y) * to - ((v.x - m.x) * d.x + (v.y - m.y) * d.y) * from) < STRIP_AHEAD_M * abs(to - from) &&
+                toward(u, v).let { w -> abs((u.x - m.x) * w.y - (u.y - m.y) * w.x) < if (alike(w, d)) STRIP_GATE_M else t.half }
         }
-        /** Dove finisce la strada a [near] metri da [p], di fianco a [d], se dietro ce n'è un'altra che la tocca: a metà tra le due. */
-        fun beyond(p: P, d: P, side: Int, near: Double): Double = beside.at(p).filter { (_, u, v) -> alike(toward(u, v), d) }.map { (_, u, v) -> away(p, u, v).let { far ->
+        /** Dove finisce la strada [o], a [near] metri da [p] di fianco a [d], se dietro ce n'è un'altra che la tocca: a metà tra le due. Dove [o] piega, il suo pezzo dopo non è un'altra. */
+        fun beyond(p: P, d: P, side: Int, near: Double, o: Line): Double = beside.at(p).filter { (t, u, v) -> t !== o && alike(toward(u, v), d) }.map { (_, u, v) -> away(p, u, v).let { far ->
             val s = toward(u, v); val t = (p.x - u.x) * s.x + (p.y - u.y) * s.y
             if (far > near + TOUCH_M && ((u.y + s.y * t - p.y) * d.x - (u.x + s.x * t - p.x) * d.y) * side > far * 0.9) (near + far) / 2 else Double.MAX_VALUE
         } }.minOrNull() ?: Double.MAX_VALUE
@@ -1560,6 +1611,11 @@ class RoadShapes(lat: Double) {
                 val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
                 across.at(pts[i]).filter { (t, u, v) -> !t.ridden && alike(toward(u, v), d) && away(pts[i], u, v) < TOUCH_M }.maxOfOrNull { it.first.layer } ?: 0
             }
+            /** Il ponte su cui il viaggio sale. */
+            val on = arrayOfNulls<Line>(pts.size)
+            if (b.ridden && climbs.isNotEmpty()) for ((i, p) in pts.withIndex()) toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)]).let { d ->
+                on[i] = climbs.firstOrNull { l -> l.points.zipWithNext().any { (u, v) -> away(p, u, v) < TOUCH_M && alike(toward(u, v), d) } }
+            }
             for (side in intArrayOf(1, -1)) {
                 val mids = arrayOfNulls<P>(pts.size)
                 val sides = arrayOfNulls<P>(pts.size)
@@ -1570,7 +1626,9 @@ class RoadShapes(lat: Double) {
                 for ((i, p) in pts.withIndex()) {
                     val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
                     var best = Double.MAX_VALUE; var other: Line? = null; var foot = p
-                    for ((o, u, v) in beside.at(p)) {
+                    // Di due strade che salgono insieme una comincia il ponte qualche metro prima dell'altra: la riga è la stessa.
+                    val climb = on[i] ?: (1..CLIMB_STEPS).firstNotNullOfOrNull { k -> on.getOrNull(i - k) ?: on.getOrNull(i + k) }
+                    for ((o, u, v) in if (climb == null) beside.at(p) else beside.at(p) + decks.at(p).filter { it.first.layer >= climb.layer }) {
                         if (o === b || !alike(toward(u, v), d)) continue
                         val far = away(p, u, v)
                         if (far >= best) continue
@@ -1581,16 +1639,16 @@ class RoadShapes(lat: Double) {
                         best = far; other = o; foot = f
                     }
                     val o = other ?: continue
-                    val layer = layers?.get(i) ?: b.layer
+                    val layer = climb?.layer ?: layers?.get(i) ?: b.layer
                     // Alla stessa altezza, due strade a doppio senso che si toccano sono un incrocio o una piazza.
                     if (o.size != b.size || o.layer == layer && !(o.oneWay && (b.ridden || b.oneWay)) || !b.ridden && order.getValue(o) < order.getValue(b)) continue
                     if (best < STRIP_M) continue
                     // Della strada accanto deve vedersi abbastanza, oltre alla riga. Se subito dopo ce n'è un'altra finisce prima, alla riga tra le due.
-                    if (b.ridden && min(best + o.half, beyond(p, d, side, best) - edge / 2) - b.half < edge * STRIP_SEEN) continue
+                    if (b.ridden && min(best + o.half, beyond(p, d, side, best, o) - edge / 2) - b.half < edge * STRIP_SEEN) continue
                     val m = if (b.ridden) P(p.x - d.y * b.half * side, p.y + d.x * b.half * side) else mix(p, foot, 0.5)
                     // Sotto a un viadotto la riga non si vede: se ne vedrebbe spuntare solo un pezzetto.
                     if (across.at(m).any { (t, u, v) -> t.bridge && t.layer > max(layer, o.layer) && away(m, u, v) < t.half }) continue
-                    if (gate(m, d, if (b.ridden) b.layer else max(b.layer, o.layer), o)) { cut[i] = true; continue }
+                    if (gate(m, d, if (b.ridden) on[i]?.layer ?: b.layer else max(b.layer, o.layer), o)) { cut[i] = true; continue }
                     apart[i] = best >= max(b.still + o.still + RoadWidths.edge(STILL_ZOOM) / 2 * still * GAP_EDGES * 2, b.half + o.half + edge * GAP_EDGES * 2) ||
                         best > b.half + o.half + THIN_M && open.at(m).any { (u, v) -> away(m, u, v) < STRIP_OPEN_M && alike(toward(u, v), d) }
                     mids[i] = m
@@ -2608,6 +2666,10 @@ class RoadShapes(lat: Double) {
         private const val STRIP_ON = 4
         /** Metà di quanto è larga davvero una rampa, e in quante mezze larghezze cercare chi passa attraverso la riga. */
         private const val STRIP_GATE_M = 3.5
+        /** Per quanti passi prima e dopo un ponte del viaggio la strada accanto può essere già, o ancora, sul suo. */
+        private const val CLIMB_STEPS = 7
+        /** Oltre questi metri un'altra strada attraversa la riga più avanti, non qui: in curva una quasi parallela la incontra sempre, prima o poi. */
+        private const val STRIP_AHEAD_M = 20.0
         private const val STRIP_LOOK = 2.5
         private const val TWIN_TURN = 0.9
         /** La riga tra le due non si interrompe per meno di così. */
@@ -2638,9 +2700,8 @@ class RoadShapes(lat: Double) {
         /** Quanti passi più in là si guarda se il viaggio è su una rampa. */
         private const val PASS_BACK = 6
         private const val PASS_SHARED = 2
-        /** Per quanti passi il viaggio deve correre accanto a un viadotto, e quanto fuori dal suo asse, come parte di metà della sua larghezza. */
+        /** Per quanti passi il viaggio deve correre accanto a un viadotto. */
         private const val BESIDE_STEPS = 5
-        private const val ASIDE_SHARE = 0.6
         /** Oltre questi metri lo spazio accanto a una rampa stretta resta da solo. */
         private const val SLIM_KEEP_M = 12.0
         /** I tipi di strada per [RoadGaps]: 0 le corsie spente, poi le altre dalla più piccola, e da qui le rampe. */

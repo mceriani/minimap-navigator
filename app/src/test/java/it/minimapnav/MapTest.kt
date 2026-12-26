@@ -1013,6 +1013,49 @@ class MapTest {
         }
     }
 
+    /** Scostandosi non spinge via la rampa che ha dall'altra parte: occupa solo lo spazio libero. */
+    @Test
+    fun aSlimRampTakesOnlyTheFreeRoom() {
+        val z = 15.918
+        val outer = street(at(-280.0, -36.0), at(-15.0, -36.0), size = RoadWidths.FAST, half = true, ramp = true)
+        val roads = Ramps.slim(rampUp()) + outer
+        assertTrue(roads[1].slim)
+        val drawn = apart(roads, z)
+        // Le tre strade si fanno il solito posto, con un bordo tra una e l'altra. Il terreno in più, che lì non c'è, la rampa non se lo prende.
+        val side = (RoadWidths.drawn(roads[1], z) + RoadWidths.drawn(outer, z)) / 2 * Geo.metersPerDp(z, 45.5)
+        for (x in listOf(-140.0, -110.0, -80.0)) {
+            assertEquals("$x", 13.0, drawn[0].y(x) - drawn[1].y(x), 1.0)
+            assertTrue("$x", drawn[1].y(x) - drawn[4].y(x) in side..side + 4)
+        }
+    }
+
+    /** Dove si unisce alla sua strada ci arriva piano, a ogni velocità: se no farebbe un gomito. */
+    @Test
+    fun aSlimRampMeetsItsRoadGently() {
+        for (z in listOf(16.604, 15.918, 15.36, 14.758)) {
+            val ramp = apart(Ramps.slim(rampUp()), z)[1]
+            val steep = (-230..-110).maxOf { x -> abs(ramp.y(x + 5.0) - ramp.y(x - 5.0)) / 10 }
+            assertTrue("$z: $steep", steep < 0.5)
+        }
+    }
+
+    /** Lo spazio che si è fatta accanto resta vuoto, anche da più lontano dove è appena più stretto: riempito a metà sembrerebbe un graffio. */
+    @Test
+    fun theRoomBesideASlimRampStaysEmpty() {
+        for (z in listOf(16.604, 15.918, 15.36, 14.758, 14.306)) for (layer in 0..1) {
+            val roads = RoadLines.of(Ramps.slim(rampUp(layer = layer)), at(0.0, 0.0), 300.0, z).roads
+            val (road, ramp) = roads.take(2).map { r -> r.points.map { (it.lon - 9.1) * 111_320 * cos(Math.toRadians(45.5)) to (it.lat - 45.5) * 111_320 } }
+            val half = roads.take(2).map { RoadWidths.drawn(it, z) / 2 * Geo.metersPerDp(z, 45.5) }
+            val gaps = shapesOf(roads, z).gaps
+            for (x in -230..-20) {
+                val low = ramp.y(x + 0.5) + half[1]; val high = road.y(x + 0.5) - half[0]
+                if (high - low < 2.5) continue
+                val middle = at(x + 0.5, (low + high) / 2)
+                assertTrue("$z $layer $x", gaps.none { g -> g.points.zipWithNext().count { (a, b) -> a.lat > middle.lat != b.lat > middle.lat && middle.lon < (b.lon - a.lon) * (middle.lat - a.lat) / (b.lat - a.lat) + a.lon } % 2 == 1 })
+            }
+        }
+    }
+
     /** Tutte le altre restano larghe come sono state approvate. */
     @Test
     fun theOtherRampsKeepTheirWidth() {

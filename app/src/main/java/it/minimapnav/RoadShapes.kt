@@ -170,7 +170,7 @@ class RoadShapes(lat: Double) {
         // Anche i pezzi in più di una strada che sbocca aprono il bordo, come lei.
         val opening = joints.mapNotNull { j -> if (j.with >= 0) null else openings.piece(j, ours) }
         val middles = between.map { it.map(::toXY) }
-        val (gaps, slits) = gaps(left, ours, lines.filter { it.tunnel && it.ramp && it.size >= RoadWidths.STREET }, joints, openings, circles, c, still, mpd, gapsM, before?.takeIf { it.scale == kx }, middles + bare)
+        val (gaps, slits) = gaps(left, ours, lines.filter { it.tunnel && it.ramp && it.size >= RoadWidths.STREET }, joints, openings, circles, c, still, mpd, gapsM, before?.takeIf { it.scale == kx }, middles + bare + besideRamps(left + ours))
         val rims = borders.flatMap { rims(it, mouths, joints + opening + gaps, left + ours, zoom, mpd) }
         val passing = passing(open, ours, circles, zoom, mpd)
         val railsOver = ArrayList<List<LL>>()
@@ -1666,6 +1666,30 @@ class RoadShapes(lat: Double) {
     private fun kind(size: Int, quiet: Boolean, ramp: Boolean) = if (quiet) 0 else if (ramp && size >= RoadWidths.STREET) RAMP_KIND + size else size + 2
     private fun kind(l: Line) = kind(l.size, l.quiet, l.ramp) + if (l.bridge) BRIDGE_KIND else 0
 
+    /** In mezzo a una rampa disegnata stretta e alla strada accanto, dove non si toccano: è stata scostata apposta, e quello spazio non si riempie. */
+    private fun besideRamps(roads: List<Line>): List<List<P>> {
+        val out = ArrayList<List<P>>()
+        for (l in roads) if (l.road?.slim == true) {
+            val big = roads.filter { !it.ramp && !it.tunnel && it.size >= l.size && it !== l }
+            val (pts, _) = steps(l.points, 1.0)
+            var run = ArrayList<P>()
+            fun close() { if (run.size > 1) out.add(run); run = ArrayList() }
+            for ((i, p) in pts.withIndex()) {
+                val d = toward(pts[max(0, i - 1)], pts[min(pts.size - 1, i + 1)])
+                val foot = big.flatMap { o -> o.points.zipWithNext { a, b -> Triple(o, a, b) } }.filter { (_, a, b) -> alike(toward(a, b), d) }.minByOrNull { (o, a, b) -> away(p, a, b) - o.half }
+                val room = foot?.let { (o, a, b) -> away(p, a, b) - o.half - l.half } ?: 0.0
+                if (foot == null || room < THIN_M || room > SLIM_KEEP_M) { close(); continue }
+                val (_, a, b) = foot
+                val u = toward(a, b)
+                val t = ((p.x - a.x) * u.x + (p.y - a.y) * u.y).coerceIn(0.0, dist(a, b))
+                val q = P(a.x + u.x * t, a.y + u.y * t)
+                run.add(mix(p, q, (l.half + room / 2) / dist(p, q)))
+            }
+            close()
+        }
+        return out
+    }
+
     private fun gaps(roads: List<Line>, ours: List<Line>, tunnels: List<Line>, joints: List<Shape>, openings: Openings, circles: List<Circle>, c: P, still: Double, mpd: Double, around: Double, before: Slits?, between: List<List<P>>): Pair<List<Shape>, Slits> {
         val out = ArrayList<Shape>()
         val edge = RoadWidths.edge(STILL_ZOOM) / 2 * still
@@ -2418,6 +2442,8 @@ class RoadShapes(lat: Double) {
         /** Quanti passi più in là si guarda se il viaggio è su una rampa. */
         private const val PASS_BACK = 6
         private const val PASS_SHARED = 2
+        /** Oltre questi metri lo spazio accanto a una rampa stretta resta da solo. */
+        private const val SLIM_KEEP_M = 12.0
         /** I tipi di strada per [RoadGaps]: 0 le corsie spente, poi le altre dalla più piccola, e da qui le rampe. */
         private const val RAMP_KIND = 5
         /** Si somma se la strada è un ponte. */

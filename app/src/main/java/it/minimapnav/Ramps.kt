@@ -21,7 +21,7 @@ object Ramps {
     private const val SAME_M = 0.5
     private const val PARALLEL = 0.8
     /** Quanto terreno deve esserci davvero perché siano due strade una di fianco all'altra. */
-    private const val CLEAR_M = 2.0
+    private const val CLEAR_M = 1.0
     /** Quanto spazio, bordi compresi, deve restare attorno alla rampa disegnata perché si riconosca, e per quanti metri. */
     private const val SEEN_M = 5.0
     private const val SHOWN_M = 10.0

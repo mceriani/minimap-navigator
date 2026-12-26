@@ -1411,6 +1411,11 @@ class MapTest {
         assertEquals("$rails", 2, rails.size)
         assertTrue(rails.map { DemoRoute.length(it) }.toString(), rails.all { DemoRoute.length(it) > 10 })
         assertEquals(1, rails.count { it[0].lat > 45.5 })
+        // Anche quando il viaggio passa da una delle due strade alte, un poco di lato: è più largo e copre un pezzo dei bordi, ma restano tutti e due.
+        val trip = listOf(at(-12.5, 90.0), at(-12.5, -90.0))
+        val wide = listOf(bridge(at(-14.0, 0.0), at(10.0, 0.0)), up(at(10.0, 0.0), at(15.0, -2.0)), up(at(-14.0, 90.0), at(-14.0, 0.0), at(-14.0, -90.0)), up(at(15.0, -90.0), at(15.0, -2.0), at(15.0, 90.0)))
+        val along = RoadShapes(45.5).build(wide + under[0] + carriageway(at(9.0, -90.0), at(9.0, 90.0)), emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.MAIN))).rails
+        assertEquals("$along", 2, along.size)
         // Se invece la carreggiata ha un punto in comune con il ponte è un incrocio, e da quella parte il bordo si apre.
         val joined = shapesOf(roads + under[0] + carriageway(at(9.0, -90.0), at(9.0, 0.0), at(9.0, 90.0))).rails
         assertTrue(joined.map { DemoRoute.length(it) }.toString(), joined.all { DemoRoute.length(it) < 10 })

@@ -1021,8 +1021,10 @@ class RoadShapes(lat: Double) {
                     val covered = !under && !split && (between() || trip(0.0) || slit(roads) || (!ground && below.any { inside(p, it) }) ||
                         twin(0.0, if (ground) twins + meeting - lower.toSet() else null, lower.isEmpty()) { joined, u -> joined || alike(u, d) })
                     val open = !covered && (under || roads.isNotEmpty())
+                    // Se su quella strada passa il viaggio, a coprirlo è lui, che è più largo e può correre un poco di lato.
+                    val wide = if (covered && trip(0.0)) above.maxOf { it.half } else 0.0
                     val held = covered && l.layer > 0 && meeting.any { o -> !o.bridge && o.layer == l.layer && (1 until o.points.size).any { k ->
-                        away(p, o.points[k - 1], o.points[k]) < o.half + edge * 0.8 && !alike(toward(o.points[k - 1], o.points[k]), d)
+                        away(p, o.points[k - 1], o.points[k]) < max(o.half + edge * 0.8, if (wide > 0) wide + o.half / 2 else 0.0) && !alike(toward(o.points[k - 1], o.points[k]), d)
                     } }
                     if (open && !under && roads.any { (o, _) -> o.size != l.size }) plain = false
                     if (under) high.add(toLL(beside(l.half + edge / 2))) else { if (high.size > 1) highs.add(high to rail); high = ArrayList() }

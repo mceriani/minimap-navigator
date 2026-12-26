@@ -343,7 +343,7 @@ object MapStyle {
         // Ponti: ridisegnati sopra le altre strade, prima tutti i bordi (vedi RoadShapes.rails).
         if (bridges) put("sponde", "line", RAIL_SOURCE, obj("line-color" to hex(s.roadOutline),
             "line-width" to byZoom(*RoadWidths.street.zooms.map { it to RoadWidths.edge(it) * RoadShapes.RAIL_WIDE }.toTypedArray())), obj("line-join" to "round"), ex("!", ex("has", "sopra")))
-        if (bridges) put("sponde-fessura", "fill", SEAM_SOURCE, obj("fill-color" to hex(s.roadOutline)))
+        if (bridges) put("sponde-fessura", "fill", SEAM_SOURCE, obj("fill-color" to hex(s.roadOutline)), filter = ex("!", ex("has", "sopra")))
         if (bridges) for (g in groups) {
             val f = ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"))
             put("${g.id}-ponte", "line", SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), ROUND, f, sourceLayer = "transportation")
@@ -352,6 +352,8 @@ object MapStyle {
         if (bridges) for (last in booleanArrayOf(false, true)) for (g in groups)
             put(g.id + (if (last) "" else "-rampa") + "-ponte" + NEAR, "line", ROAD_SOURCE, obj("line-color" to hex(g.color), "line-width" to width(g.size)), obj("line-cap" to "butt", "line-join" to "round"),
                 ex("all", inClass(g.classes), ex("==", get("brunnel"), "bridge"), if (last) ex("!", ramp) else ramp), ROADS_MIN_ZOOM)
+        // La riga tra una strada e la sua rampa, quando sono sullo stesso ponte (vedi RoadShapes.twins).
+        if (bridges) put("sponde-riga", "fill", SEAM_SOURCE, obj("fill-color" to hex(s.roadOutline)), filter = ex("has", "sopra"))
         // La strada che si percorre ha il colore suo ma la larghezza di una principale, e sta sopra le altre.
         border(RoadShapes.RIDDEN)
         // Dove il viaggio comincia e finisce la sua strada torna alla larghezza di prima: sopra le altre, come lei.

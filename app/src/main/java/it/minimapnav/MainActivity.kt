@@ -667,7 +667,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             }),
             MapStyle.RAIL_SOURCE to FeatureCollection.fromFeatures(made.shapes.rails.map { Feature.fromGeometry(line(it)) } +
                 made.shapes.railsOver.map { Feature.fromGeometry(line(it)).apply { addBooleanProperty("sopra", true) } }),
-            MapStyle.SEAM_SOURCE to FeatureCollection.fromFeatures(made.shapes.seams.map(::area)),
+            MapStyle.SEAM_SOURCE to FeatureCollection.fromFeatures(made.shapes.seams.map { s -> area(s).apply { if (s.over) addBooleanProperty("sopra", true) } }),
             MapStyle.BORDER_SOURCE to FeatureCollection.fromFeatures(made.shapes.borders.flatMap { b ->
                 (0..MapStyle.RIMS).map { i ->
                     Feature.fromGeometry(ring(b.outline(MapStyle.rimWide(i)))).apply {

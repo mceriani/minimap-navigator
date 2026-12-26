@@ -1090,6 +1090,57 @@ class MapTest {
         assertEquals(0, seams(street(at(-150.0, -80.0), at(-60.0, -y - 6), at(0.0, -y), size = RoadWidths.MAIN, half = true, ramp = true)).size)
     }
 
+    private fun shapesOf(roads: List<DrawnRoad>, zoom: Double = 16.0) = RoadShapes(45.5).build(roads, emptyList(), at(0.0, 0.0), zoom, 300.0, 300.0, emptyList(), emptyList())
+
+    /** Tra una strada e una rampa grande come lei c'è una riga, da dove la rampa si stacca a dove le va sotto: se no sembrano una strada sola, più larga. */
+    @Test
+    fun aRampBesideItsRoadHasALine() {
+        val half = lane() / 2
+        val road = carriageway(at(-280.0, 0.0), at(280.0, 0.0))
+        fun ramp(y: Double) = street(at(-200.0, -60.0), at(-120.0, y), at(60.0, y), at(140.0, 0.0), size = RoadWidths.MAIN, half = true, ramp = true)
+        /** Da dove a dove va la riga sotto alla strada, in metri, e quante sono. */
+        fun lines(vararg roads: DrawnRoad) = shapesOf(roads.toList()).borders.filter { b -> b.with == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } }
+        fun x(p: LL) = (p.lon - 9.1) * 111_320 * Math.cos(Math.toRadians(45.5))
+        val line = lines(road, ramp(-half * 1.6)).single()
+        assertTrue("${line.foot.minOf(::x)} ${line.foot.maxOf(::x)}", line.foot.minOf(::x) < -110 && line.foot.maxOf(::x) in 60.0..140.0)
+        assertTrue(line.foot.all { abs((45.5 - it.lat) * 111_320 - half) < 0.5 })
+        // Se della rampa si vede solo un filo, la riga sembrerebbe un graffio.
+        assertEquals(0, lines(road, ramp(-half * 0.9)).size)
+        assertEquals(0, lines(road).size)
+        // Con un'altra carreggiata in mezzo la rampa sta accanto a quella.
+        assertEquals(0, lines(road, carriageway(at(280.0, -half * 1.2), at(-280.0, -half * 1.2)), ramp(-half * 1.9)).count { b -> b.size == RoadWidths.MAIN && b.foot.any { abs((45.5 - it.lat) * 111_320 - half) < 0.2 } })
+    }
+
+    /** Se la strada e la rampa sono sullo stesso ponte, che si ridisegna sopra ai bordi, la riga gli passa sopra: anche se il ponte è corto. Mai sopra a un ponte che le attraversa. */
+    @Test
+    fun theLineBesideARampGoesOnOverTheBridge() {
+        val y = -lane() * 0.8
+        fun ramp(a: LL, b: LL, bridge: Boolean) = DrawnRoad(listOf(a, b), RoadWidths.MAIN, half = true, ramp = true, tunnel = false, private = false, bridge = bridge, layer = if (bridge) 1 else 0)
+        fun over(low: Boolean): List<RoadShapes.Shape> {
+            fun piece(a: Double, b: Double, up: Boolean) = listOf(if (up) bridge(at(a, 0.0), at(b, 0.0)) else carriageway(at(a, 0.0), at(b, 0.0)), ramp(at(a, y), at(b, y), up))
+            // Se passa di sopra, lì sotto solo la rampa è su un ponte.
+            val cross = if (low) street(at(0.0, -200.0), at(0.0, 200.0)) else bridge(at(0.0, -200.0), at(0.0, 200.0))
+            val amid = piece(-10.0, 10.0, true).let { if (low) it else listOf(carriageway(at(-10.0, 0.0), at(10.0, 0.0)), it[1]) }
+            return shapesOf(piece(-280.0, -10.0, false) + amid + piece(10.0, 280.0, false) + cross).seams.filter { it.over }
+        }
+        val line = over(low = true).single()
+        assertTrue(line.points.minOf { it.lon } < at(-10.0, 0.0).lon && line.points.maxOf { it.lon } > at(10.0, 0.0).lon)
+        assertEquals(0, over(low = false).size)
+    }
+
+    /** Una rampa su un ponte che corre accanto a una carreggiata a terra non le si ridisegna sopra solo perché, allargate o scostate, si toccano. */
+    @Test
+    fun aBridgeBesideARoadIsNotDrawnOverIt() {
+        val ramp = bridge(at(-60.0, 0.0), at(60.0, 0.0), ramp = true)
+        // Dove il ponte sfiora la via è ancora di fianco, più avanti gli arriva quasi sotto.
+        val road = carriageway(at(-280.0, -lane() * 0.8), at(-30.0, -lane() * 0.8), at(40.0, -lane() * 0.15), at(280.0, -lane() * 0.15))
+        /** Una via che si ferma a [y] metri dal ponte. */
+        fun near(y: Double) = street(at(-40.0, 120.0), at(-40.0, y))
+        assertEquals(0, shapesOf(listOf(ramp, road, near(lane() * 0.55))).bridges.size)
+        // Se gli passa davvero sotto, sì.
+        assertEquals(1, shapesOf(listOf(ramp, road, near(-120.0))).bridges.size)
+    }
+
     /** Un ponte da solo con accanto la riga di uno spartitraffico, senza nessun'altra strada attorno, si disegna. */
     @Test
     fun aLonelyBridgeBesideAMedianIsDrawn() {

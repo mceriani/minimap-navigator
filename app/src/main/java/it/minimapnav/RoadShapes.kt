@@ -819,6 +819,21 @@ class RoadShapes(lat: Double) {
         return out
     }
 
+    /** Tra le strade [all] che ha attorno, tutte tranne quella del ponte [l], quali si incontrano davvero con lui. */
+    private fun around(l: Line, all: List<Line>, lines: List<Line>): List<Pair<Line, Boolean>> {
+        fun ends(o: Line) = listOf(o.points.first(), o.points.last())
+        /** I pezzi di questo ponte, uno di seguito all'altro. */
+        val bridge = arrayListOf(l)
+        do { val more = all.filter { o -> o.bridge && o.layer == l.layer && o !in bridge && ends(o).any { e -> bridge.any { b -> ends(b).any { dist(it, e) < TOUCH_M } } } }; bridge += more } while (more.isNotEmpty())
+        val after = all.filter { o -> !o.bridge && ends(o).any { e -> bridge.any { b -> ends(b).any { dist(it, e) < TOUCH_M } } } }
+        // Una che si stacca di lato appena finito il ponte gli arriva accanto, non sotto: è un incrocio come gli altri.
+        fun apart(o: Line, e: P) = o.points.let { p -> if (e === p.first()) toward(p[0], p[1]) else toward(p[p.size - 2], p.last()) }.let { u ->
+            after.any { a -> a !== o && away(e, a.points) < TOUCH_M && (1 until a.points.size).none { k -> away(e, a.points[k - 1], a.points[k]) < TOUCH_M && alike(toward(a.points[k - 1], a.points[k]), u) } }
+        }
+        fun leaves(o: Line) = !o.bridge && ends(o).any { apart(o, it) } && bridge.any { b -> ends(b).any { away(it, o.points) < o.half + l.half } } && bridge.none { b -> steps(b.points, 1.5).first.any { away(it, o.points) < o.still } }
+        return all.map { o -> o to (meet(l, o, lines) || leaves(o)) }
+    }
+
     /**
      * Dove una strada attraversa sotto, il bordo del ponte si disegna sopra di lei, per far capire che il ponte passa sopra. Altrove basta il
      * bordo di tutte le strade: uno in più sarebbe più grosso e più netto, e si vedrebbe dove comincia e dove finisce. Dove accanto corre
@@ -842,24 +857,13 @@ class RoadShapes(lat: Double) {
         /** Fin dove guardare: la strada più larga, e lo spazio tra due ponti. */
         val widest = RoadWidths.fast.at(zoom) * mpd + edge * SEAM
         val areas by lazy { joints.filter { !(it.over && it.with == RIDDEN) }.map { j -> j.points.map(::toXY) } }
-        for (l in left) if (l.bridge && l.size >= RoadWidths.STREET) {
+        // A pezzi: una funzione troppo lunga non viene compilata, e girerebbe molte volte più piano.
+        fun edges(l: Line) {
             val x0 = l.points.minOf { it.x } - widest; val x1 = l.points.maxOf { it.x } + widest
             val y0 = l.points.minOf { it.y } - widest; val y1 = l.points.maxOf { it.y } + widest
             fun meets(p: List<P>) = p.minOf { it.x } < x1 && p.maxOf { it.x } > x0 && p.minOf { it.y } < y1 && p.maxOf { it.y } > y0
             /** Le altre strade qui attorno, e se si incontrano davvero con il ponte. */
-            val others = lines.filter { it.road !== l.road && meets(it.points) }.let { all ->
-                fun ends(o: Line) = listOf(o.points.first(), o.points.last())
-                /** I pezzi di questo ponte, uno di seguito all'altro. */
-                val bridge = arrayListOf(l)
-                do { val more = all.filter { o -> o.bridge && o.layer == l.layer && o !in bridge && ends(o).any { e -> bridge.any { b -> ends(b).any { dist(it, e) < TOUCH_M } } } }; bridge += more } while (more.isNotEmpty())
-                val after = all.filter { o -> !o.bridge && ends(o).any { e -> bridge.any { b -> ends(b).any { dist(it, e) < TOUCH_M } } } }
-                // Una che si stacca di lato appena finito il ponte gli arriva accanto, non sotto: è un incrocio come gli altri.
-                fun apart(o: Line, e: P) = o.points.let { p -> if (e === p.first()) toward(p[0], p[1]) else toward(p[p.size - 2], p.last()) }.let { u ->
-                    after.any { a -> a !== o && away(e, a.points) < TOUCH_M && (1 until a.points.size).none { k -> away(e, a.points[k - 1], a.points[k]) < TOUCH_M && alike(toward(a.points[k - 1], a.points[k]), u) } }
-                }
-                fun leaves(o: Line) = !o.bridge && ends(o).any { apart(o, it) } && bridge.any { b -> ends(b).any { away(it, o.points) < o.half + l.half } } && bridge.none { b -> steps(b.points, 1.5).first.any { away(it, o.points) < o.still } }
-                all.map { o -> o to (meet(l, o, lines) || leaves(o)) }
-            }
+            val others = around(l, lines.filter { it.road !== l.road && meets(it.points) }, lines)
             // La strada del viaggio, disegnata sopra a tutte, nasconde il bordo che attraversa: quello che avanza può essere un pezzetto.
             val above = ours.filter { meets(it.points) }
             // Se però è il ponte a passarle sopra, ripassato (vedi [passing]), il suo bordo attraversa anche lei.
@@ -877,12 +881,17 @@ class RoadShapes(lat: Double) {
             fun follows(j: List<P>, of: List<Line>) = of.maxOfOrNull { o -> j.count { q -> abs(away(q, o.points) - o.half) < RIM_M } } ?: 0
             val (near, below) = areas.filter(::meets).partition { j -> j.any { q -> (meeting + twins).any { away(q, it.points) < it.half / 2 } } && follows(j, meeting + twins + l) >= follows(j, beneath) }
             val middles = between.filter(::meets)
+            /** I tratti di mezzeria abbastanza vicini al ponte da contare (vedi "divided" qui sotto), con la loro direzione. */
+            val beside = l.half + edge * SEAM / 2 + 0.01
+            val halves = middles.flatMap { m -> m.zipWithNext { a, b -> Triple(a, b, toward(a, b)) } }.filter { (a, b) ->
+                min(a.x, b.x) < x1 - widest + beside && max(a.x, b.x) > x0 + widest - beside && min(a.y, b.y) < y1 - widest + beside && max(a.y, b.y) > y0 + widest - beside
+            }
             // Le strade in cui un ponte accanto continua, già a terra.
             val landed = others.map { it.first }.filter { o -> !o.bridge && listOf(o.points.first(), o.points.last()).any { e -> others.any { (b, _) -> b.bridge && min(dist(b.points.first(), e), dist(b.points.last(), e)) < TOUCH_M } } }.toSet()
             // Lo spazio riempito tra le due carreggiate dello stesso ponte: lì sono una strada sola, senza bordo in mezzo.
             val filled = if (twins.isEmpty()) emptyList() else gaps.map { it.points.map(::toXY) }.filter(::meets)
             val (pts, _) = steps(l.points, max(1.5, finest))
-            for (side in intArrayOf(1, -1)) {
+            fun edge(side: Int) {
                 var rail = ArrayList<LL>()
                 /** Lo spazio tra le due carreggiate: il fianco di questa e quello dell'altra. */
                 var seam = ArrayList<Pair<LL, LL>>()
@@ -912,7 +921,8 @@ class RoadShapes(lat: Double) {
                     val p = beside(l.half + edge * 0.6)
                     // Tra due carreggiate divise ognuna ha il suo ponte: il bordo resta anche se lo spazio è poco, e continua la riga che le divide.
                     val rim = beside(l.half)
-                    val amid = middles.minOfOrNull { m -> (1 until m.size).minOf { k -> if (alike(toward(m[k - 1], m[k]), d)) away(rim, m[k - 1], m[k]) else Double.MAX_VALUE } } ?: Double.MAX_VALUE
+                    var amid = Double.MAX_VALUE
+                    for ((a, b, u) in halves) if (alike(u, d)) amid = min(amid, away(rim, a, b))
                     // Lo spartitraffico è di chi gli sta accanto: non della rampa che entra, con il fianco già dentro una delle due carreggiate.
                     val divided = amid < edge * SEAM / 2 && others.none { (o, _) ->
                         o.bridge && o.layer >= l.layer && (1 until o.points.size).any { k -> away(rim, o.points[k - 1], o.points[k]) < o.half - RIM_M && alike(toward(o.points[k - 1], o.points[k]), d) }
@@ -991,7 +1001,10 @@ class RoadShapes(lat: Double) {
                 endSeam()
                 close(last < pts.size - 1 && stopped)
             }
+            edge(1)
+            edge(-1)
         }
+        for (l in left) if (l.bridge && l.size >= RoadWidths.STREET) edges(l)
         // Nei dati un ponte è fatto di più pezzi, anche di pochi metri: il bordo è uno solo, e si guarda intero.
         val rails = ArrayList<List<LL>>()
         val drawn = HashSet<List<LL>>()

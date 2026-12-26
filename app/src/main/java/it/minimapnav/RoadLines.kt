@@ -487,7 +487,12 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
 
         /** Scosta le carreggiate che corrono affiancate, finché tra una e l'altra non c'è [gap]. Restituisce le mezzerie tra quelle divise. */
         private fun divide(paths: List<Path>, trip: Double, all: Collection<Node>, gap: Double, island: Double, alleys: Collection<Path>, seen: Double): Pair<List<List<P>>, List<List<P>>> {
-            class Seg(val path: Path, val order: Int, val i: Int, val a: Node, val b: Node) { val half = path.half(i, trip) }
+            class Seg(val path: Path, val order: Int, val i: Int, val a: Node, val b: Node) {
+                val half = path.half(i, trip)
+                val x = a.x; val y = a.y
+                val ex = b.x - x; val ey = b.y - y
+                val long = sqrt(ex * ex + ey * ey)
+            }
             class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int, val doubt: Boolean = false) {
                 /** Di fianco, verso l'altra strada. */
                 val nx: Double; val ny: Double
@@ -540,66 +545,73 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val apart = ArrayList<Pair2>()
             val rungs = ArrayList<Pair2>()
             val between = ArrayList<List<Pair2>>()
-            for ((order, p) in ranked.withIndex()) {
-                val divided = order < single.size
-                var run = ArrayList<Pair2>()
-                var skipped = 0
-                fun close() { if (run.size > 1) between.add(run); run = ArrayList() }
-                for ((i, n) in p.nodes.withIndex()) {
-                    val u = p.along(i)
-                    // Da ogni parte conta solo la prima strada che si incontra.
-                    val best = arrayOfNulls<Pair2>(2)
-                    val next = arrayOfNulls<Pair2>(2)
-                    val close = doubleArrayOf(1e9, 1e9)
-                    val far = doubleArrayOf(1e9, 1e9)
-                    val slanted = doubleArrayOf(1e9, 1e9)
-                    for (s in cells[key(floor(n.x / CELL_M).toInt(), floor(n.y / CELL_M).toInt())].orEmpty()) {
-                        if (s.path === p) continue
-                        val ex = s.b.x - s.a.x; val ey = s.b.y - s.a.y
-                        val l = sqrt(ex * ex + ey * ey)
-                        if (l < 0.01) continue
-                        val c = (ex * u.x + ey * u.y) / l
-                        if (abs(c) < BRANCH) continue
-                        // Un poco oltre i capi: dove la linea piega, tra un pezzetto e il seguente c'è uno spicchio che non è davanti a nessuno dei due.
-                        val t = (((n.x - s.a.x) * ex + (n.y - s.a.y) * ey) / l / l).let { if (it * l < -WEDGE_M || it * l > l + WEDGE_M) null else it } ?: continue
-                        val qx = s.a.x + ex * t - n.x; val qy = s.a.y + ey * t - n.y
-                        val d = sqrt(qx * qx + qy * qy)
-                        val sum = p.half(i, trip) + s.half + gap
-                        if (d < 0.5 || d > sum + WIDE_M) continue
-                        // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
-                        val level = alongside(p, n, s.path, d)
-                        if (!level && d < sum * BESIDE) continue
-                        val side = if (u.x * qy - u.y * qx > 0) 0 else 1
-                        val both = divided && s.order < single.size && abs(c) >= PARALLEL
-                        if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
-                        if (p in links || s.path in links) continue
-                        // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
-                        // Tra un viadotto e la strada a terra che gli corre accanto ne basta meno: le può passare un poco sopra, il suo bordo le divide lo stesso.
-                        val cover = if (level) 0.0 else COVER_M
-                        if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum) - cover, 1.0, false, i, side) }
-                        if (!both && divided && s.order < single.size && c < 0) slanted[side] = min(slanted[side], d)
-                        if (!both) continue
-                        // A piani diversi non sono le due carreggiate di una strada: basta lo spazio che c'era.
-                        if (!level) continue
-                        // Due sensi opposti sono sempre due carreggiate. Nello stesso verso può essere un ramo che si stacca: finché è quasi tutto dentro
-                        // l'altra strada sono ancora una cosa sola.
-                        val two = two(p, s.path)
-                        val much = if (c < 0) (if (d > two || sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else smooth((d / sum - 0.75) / 0.15)
-                        // Una corsia per svoltare, disegnata sopra la carreggiata, non è un'altra strada: si guarda oltre. Oltre la carreggiata opposta
-                        // no: se è troppo vicina per aprirsi, quella dopo ha lei in mezzo.
-                        if (much == 0.0 && c > 0 && d < sum * INSIDE) continue
-                        if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, sum, much, c < 0, i, side, much == 0.0) else null }
+            // Una funzione a parte: una troppo lunga non viene compilata, e girerebbe molte volte più piano.
+            fun search() {
+                for ((order, p) in ranked.withIndex()) {
+                    val divided = order < single.size
+                    var run = ArrayList<Pair2>()
+                    var skipped = 0
+                    fun close() { if (run.size > 1) between.add(run); run = ArrayList() }
+                    for ((i, n) in p.nodes.withIndex()) {
+                        val u = p.along(i)
+                        // Da ogni parte conta solo la prima strada che si incontra.
+                        val best = arrayOfNulls<Pair2>(2)
+                        val next = arrayOfNulls<Pair2>(2)
+                        val close = doubleArrayOf(1e9, 1e9)
+                        val far = doubleArrayOf(1e9, 1e9)
+                        val slanted = doubleArrayOf(1e9, 1e9)
+                        val widest = p.half(i, trip) + gap + WIDE_M
+                        for (s in cells[key(floor(n.x / CELL_M).toInt(), floor(n.y / CELL_M).toInt())].orEmpty()) {
+                            val ex = s.ex; val ey = s.ey
+                            val l = s.long
+                            // Quasi tutte sono troppo lontane: si scartano prima di fare il resto del conto.
+                            val rx = n.x - s.x; val ry = n.y - s.y
+                            val room = widest + s.half + l + WEDGE_M
+                            if (rx * rx + ry * ry > room * room || l < 0.01 || s.path === p) continue
+                            val c = (ex * u.x + ey * u.y) / l
+                            if (abs(c) < BRANCH) continue
+                            // Un poco oltre i capi: dove la linea piega, tra un pezzetto e il seguente c'è uno spicchio che non è davanti a nessuno dei due.
+                            val t = ((rx * ex + ry * ey) / l / l).let { if (it * l < -WEDGE_M || it * l > l + WEDGE_M) null else it } ?: continue
+                            val qx = s.a.x + ex * t - n.x; val qy = s.a.y + ey * t - n.y
+                            val d = sqrt(qx * qx + qy * qy)
+                            val sum = p.half(i, trip) + s.half + gap
+                            if (d < 0.5 || d > sum + WIDE_M) continue
+                            // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
+                            val level = alongside(p, n, s.path, d)
+                            if (!level && d < sum * BESIDE) continue
+                            val side = if (u.x * qy - u.y * qx > 0) 0 else 1
+                            val both = divided && s.order < single.size && abs(c) >= PARALLEL
+                            if (both && c < 0) rungs.add(Pair2(n, p, s, t, sum, 1.0, true, i, side))
+                            if (p in links || s.path in links) continue
+                            // Chi fa posto a una strada non ne copre un'altra: con chi ha dall'altra parte tiene almeno lo spazio che c'era.
+                            // Tra un viadotto e la strada a terra che gli corre accanto ne basta meno: le può passare un poco sopra, il suo bordo le divide lo stesso.
+                            val cover = if (level) 0.0 else COVER_M
+                            if (d < close[side]) { close[side] = d; next[side] = Pair2(n, p, s, t, min(d, sum) - cover, 1.0, false, i, side) }
+                            if (!both && divided && s.order < single.size && c < 0) slanted[side] = min(slanted[side], d)
+                            if (!both) continue
+                            // A piani diversi non sono le due carreggiate di una strada: basta lo spazio che c'era.
+                            if (!level) continue
+                            // Due sensi opposti sono sempre due carreggiate. Nello stesso verso può essere un ramo che si stacca: finché è quasi tutto dentro
+                            // l'altra strada sono ancora una cosa sola.
+                            val two = two(p, s.path)
+                            val much = if (c < 0) (if (d > two || sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else smooth((d / sum - 0.75) / 0.15)
+                            // Una corsia per svoltare, disegnata sopra la carreggiata, non è un'altra strada: si guarda oltre. Oltre la carreggiata opposta
+                            // no: se è troppo vicina per aprirsi, quella dopo ha lei in mezzo.
+                            if (much == 0.0 && c > 0 && d < sum * INSIDE) continue
+                            if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, sum, much, c < 0, i, side, much == 0.0) else null }
+                        }
+                        for (k in 0..1) { best[k]?.let { pairs.add(it) }; next[k]?.let { apart.add(it) } }
+                        // La mezzeria si segna da tutte e due le carreggiate: nei dati sono fatte a pezzi, e i pezzi di una non finiscono dove finiscono quelli dell'altra.
+                        val f = best.firstOrNull { it != null && it.facing && (it.much > 0.5 || it.doubt) }
+                        // Dove la carreggiata opposta piega per qualche metro davanti c'è già quella dopo: lì in mezzo passa lei, e la mezzeria tira dritto.
+                        if (f != null && slanted[f.side] < far[f.side] - CIRCLE_M && skipped++ < SKIPPED) continue
+                        skipped = 0
+                        if (f != null) run.add(f) else close()
                     }
-                    for (k in 0..1) { best[k]?.let { pairs.add(it) }; next[k]?.let { apart.add(it) } }
-                    // La mezzeria si segna da tutte e due le carreggiate: nei dati sono fatte a pezzi, e i pezzi di una non finiscono dove finiscono quelli dell'altra.
-                    val f = best.firstOrNull { it != null && it.facing && (it.much > 0.5 || it.doubt) }
-                    // Dove la carreggiata opposta piega per qualche metro davanti c'è già quella dopo: lì in mezzo passa lei, e la mezzeria tira dritto.
-                    if (f != null && slanted[f.side] < far[f.side] - CIRCLE_M && skipped++ < SKIPPED) continue
-                    skipped = 0
-                    if (f != null) run.add(f) else close()
+                    close()
                 }
-                close()
             }
+            search()
             // Nei dati le due linee si avvicinano e si allontanano di qualche decimetro: se sono divise prima e dopo, lo sono anche in mezzo.
             val sure = pairs.filter { it.facing && !it.doubt }.mapTo(HashSet()) { it.n }
             val doubts = pairs.filter { it.doubt }.groupBy { it.n }

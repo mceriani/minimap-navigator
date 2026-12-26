@@ -975,6 +975,29 @@ class MapTest {
         assertEquals(0, rows(8.0, 18.0))
     }
 
+    /** Se una carreggiata si scosta, la seguono il percorso, quello nuovo che arriva prima del prossimo disegno, le frecce e i semafori. */
+    @Test
+    fun whatIsOnARoadMovesWithIt() {
+        val y = 3.5
+        val tile = RoadTile(emptyList(), emptyList(), emptyList(), listOf(street(at(-300.0, -y), at(300.0, -y), half = true), street(at(300.0, y), at(-300.0, y), half = true)))
+        val view = RoadPicture.View(at(0.0, 0.0), PI / 2, 16.0, 170.0, round = true)
+        fun line(from: Double) = TripLine(listOf(at(from, -y), at(300.0, -y)), tile.drawn)
+        val first = line(-300.0)
+        val p = RoadPicture.of(view, listOf(tile), first, 300.0, 600.0, true, emptyList(), emptyList(), emptyList())
+        fun low(q: LL) = -(q.lat - 45.5) * 111_320
+        val road = low(p.shown!!.at(300.0))
+        assertTrue("$road", road > y + 0.5)
+        assertTrue(p.onto(first) === p.shown)
+        val next = p.onto(line(-200.0))
+        assertEquals("gli stessi metri", 500.0, next.length, 0.5)
+        assertEquals(0.0, meters(next.at(200.0), p.shown!!.at(300.0)), 0.3)
+        assertEquals("freccia", road, low(p.onto(at(0.0, -y), PI / 2)), 0.3)
+        assertTrue("l'altra carreggiata va dall'altra parte", low(p.onto(at(0.0, y), -PI / 2)) < -y - 0.5)
+        assertEquals("una via che attraversa resta dov'è", 0.0, meters(p.onto(at(0.0, -y), 0.0), at(0.0, -y)), 0.01)
+        val light = TrafficLights.icons(emptyList(), listOf(at(-300.0, -y), at(300.0, -y)), listOf(300.0), 9.0) { p.shown!!.at(it) }.single()
+        assertEquals("semaforo", road + 9, low(light.at), 0.3)
+    }
+
     /** Tra due ponti vicini lo spazio è tutto bordo, anche se un'altra strada ci passa sotto: ne resterebbero trattini chiari. Anche se di là corre il viaggio, che è più largo. */
     @Test
     fun theSpaceBetweenTwoCloseBridgesIsAllEdge() {

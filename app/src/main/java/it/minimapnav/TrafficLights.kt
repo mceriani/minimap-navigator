@@ -148,15 +148,16 @@ class TrafficLights(private val data: ByteArray) {
 
         /**
          * Le icone: quelle dei semafori sul percorso stanno a destra della linea, alla distanza [asideM], così non la
-         * coprono; degli altri una sola per incrocio.
+         * coprono; degli altri una sola per incrocio. [drawn] dice dov'è disegnata la linea a tanti metri, se non è dove dicono i dati.
          */
-        fun icons(all: List<LL>, path: List<LL>, onRoute: List<Double>, asideM: Double): List<LightIcon> {
+        fun icons(all: List<LL>, path: List<LL>, onRoute: List<Double>, asideM: Double, drawn: ((Double) -> LL)? = null): List<LightIcon> {
             val out = ArrayList<LightIcon>()
             val taken = ArrayList<LL>()
             for (d in onRoute) {
                 val (p, dir) = DemoRoute.at(path, d)
                 taken.add(p)
-                out.add(LightIcon(Geo.move(p.lat, p.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true, p, dir))
+                val on = drawn?.invoke(d) ?: p
+                out.add(LightIcon(Geo.move(on.lat, on.lon, dir + PI / 2, asideM).let { LL(it.first, it.second) }, true, p, dir))
             }
             for (p in all) if (taken.none { Geo.distance(it.lat, it.lon, p.lat, p.lon) < SAME_M }) {
                 taken.add(p)

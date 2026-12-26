@@ -449,6 +449,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private val arrowFade = LabelFade(2.0)
     /** Le frecce mandate alla mappa, e dov'era l'auto quando sono state scelte. */
     private var arrowsNear = emptyList<OneWayArrow>()
+    /** Le stesse, sulla strada com'è disegnata (vedi [RoadLines]), e in quale disegno. */
+    private var arrowsDrawn = emptyList<OneWayArrow>()
+    private var arrowsPicture: PictureFeatures? = null
     private var arrowsFrom = LL(0.0, 0.0)
     /** Per ognuna: la linea del percorso la copre. */
     private var arrowsUnder = emptyList<Boolean>()
@@ -466,26 +469,29 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val w = mapView.width.toFloat()
         val h = mapView.height.toFloat()
         val redraw = abs(zoom - arrowsZoom) >= 0.15 || Geo.distance(lat, lon, arrowsFrom.lat, arrowsFrom.lon) > 60 * scale ||
-            arrowsRoute != route.isNotEmpty()
+            arrowsRoute != route.isNotEmpty() || arrowsPicture !== picture
         // Alla mappa vanno solo le frecce vicine allo schermo, con un margine per la strada fino al prossimo ridisegno.
         if (redraw) {
             arrowsNear = OneWayArrows.near(placed, car, (hud.reachDp(w, h) + 150) * scale)
             val lines = route.map { it.points }
-            arrowsUnder = arrowsNear.map { OneWayArrows.covered(it, lines, scale, MapStyle.routeHalf(zoom)) }
+            val made = picture?.made
+            arrowsDrawn = arrowsNear.map { a -> if (made == null) a else OneWayArrow(made.onto(a.at, a.bearing), a.bearing, a.blockM, a.cls) }
+            arrowsUnder = arrowsDrawn.map { OneWayArrows.covered(it, lines, scale, MapStyle.routeHalf(zoom)) }
             arrowsRoute = route.isNotEmpty()
         }
         val areas = hud.areasFromCar(w, h)
         val lights = routeLights.zip(routeLightsSeen).filter { it.second > 0 }.map { TrafficLights.box(it.first, car, heading, scale) }
-        val seen = arrowFade.step(arrowsNear.map { it.at }, arrowsNear.zip(arrowsUnder).map { (a, under) ->
+        val seen = arrowFade.step(arrowsNear.map { it.at }, arrowsDrawn.zip(arrowsUnder).map { (a, under) ->
             if (under) 0.0 else OneWayArrows.visibility(a, car, heading, scale, areas, lights)
         }, dt)
         if (!redraw && seen == arrowsSeen) return
         if (redraw) {
             arrowsZoom = zoom
             arrowsFrom = car
+            arrowsPicture = picture
         }
         arrowsSeen = seen
-        source.setGeoJson(FeatureCollection.fromFeatures(arrowsNear.zip(seen).mapNotNull { (a, visible) ->
+        source.setGeoJson(FeatureCollection.fromFeatures(arrowsDrawn.zip(seen).mapNotNull { (a, visible) ->
             if (visible == 0.0) return@mapNotNull null
             OneWayArrows.outline(a, scale)?.let { o ->
                 Feature.fromGeometry(Polygon.fromLngLats(listOf(o.map { Point.fromLngLat(it.lon, it.lat) }))).apply {
@@ -550,6 +556,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     // --- Strade come nelle immagini: rotonde, raccordi, strada percorsa ---
 
     private var picture: PictureFeatures? = null
+    /** Una linea del viaggio appena fatta, e la stessa sulle strade disegnate: vale finché non arriva il disegno fatto per lei. */
+    private var early: Pair<TripLine, TripLine>? = null
     private var pictureBusy = false
     /** true quando è cambiato qualcosa (riquadri, viaggio, semafori, opzioni) e va rifatta anche da fermi. */
     private var pictureOld = true
@@ -615,9 +623,17 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 picture = features
                 // Lo stile può essere stato cambiato durante il calcolo: vale quello di adesso. Se non è ancora pronto lo riceve da applyStyle.
                 map?.style?.let { pushPicture(it, features) }
+                // Se le strade si sono spostate, la linea colorata le segue subito.
+                ride?.redraw()
             }
         }
     }
+
+    /**
+     * La linea del viaggio [line] come si disegna adesso, sulla sua strada: due carreggiate troppo vicine si scostano (vedi [RoadLines]). I metri
+     * sono gli stessi. Percorso e auto stanno su questa; indicazioni e distanze su quella dei dati.
+     */
+    private fun drawn(line: TripLine): TripLine = picture?.takeIf { it.line === line }?.made?.shown ?: early?.takeIf { it.first === line }?.second ?: line
 
     /** Il disegno già nella forma che vuole la mappa: si prepara insieme al calcolo, perché anche questo prende tempo. */
     private class PictureFeatures(before: PictureFeatures?, private val heights: Boolean, val line: TripLine?, val tiles: Set<TileId>, val made: RoadPicture) {
@@ -726,8 +742,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         lightsBusy = true
         val z = zoom
         val aside = LIGHT_ASIDE_DP * Geo.metersPerDp(z, lat)
+        val line = trip?.let { drawn(it.line) }
         arrowSearch.execute {
-            val icons = TrafficLights.icons(trafficLights.near(here, LIGHTS_M), trip?.path.orEmpty(), ahead, aside)
+            val icons = TrafficLights.icons(trafficLights.near(here, LIGHTS_M), trip?.path.orEmpty(), ahead, aside, line?.let { it::at })
             val features = icons.filter { !it.onRoute }.map { Feature.fromGeometry(Point.fromLngLat(it.at.lon, it.at.lat)) }
             runOnUiThread {
                 lightsBusy = false
@@ -1364,6 +1381,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         fun current(): ShownTrip?
         val done: Double
         fun lightsAhead(): List<Double>
+        /** Ricolora la strada davanti appena può, senza aspettare il suo turno. */
+        fun redraw()
         /** A quale semaforo si gira, contando da qui: 0 se la prossima manovra non è a un semaforo. */
         fun lightsToTurn(m: Maneuver): Int
         fun upcoming(): Pair<Maneuver?, Maneuver?>
@@ -1637,7 +1656,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             }
             val m = glide.step(t.done, if (t.guessed) 0.0 else (journey.clock() - journey.seenAt) / 1000.0, t.speed, dt).coerceAtMost(t.route.length)
             done = s.lineM(m)
-            val p = s.line.at(done)
+            val p = drawn(s.line).at(done)
             if (!onLine) {
                 onLine = true
                 asideLat = lat - p.lat
@@ -1659,7 +1678,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private fun showLine(s: LiveTrip, m: Double) {
             done = m
             val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
-            route = s.line.glow(m + hidden, s.shownTo(m, ROUTE_SHOWN_M))
+            route = drawn(s.line).glow(m + hidden, s.shownTo(m, ROUTE_SHOWN_M))
             lineComing = false
             pushRoute()
         }
@@ -1677,8 +1696,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             making = mine
             tilesUsed = tiles.keys
             val lights = journey.routeLights
+            val roads = picture?.made
             routeSearch.execute {
                 val made = LiveTrip(t.route, t.done, ringsAround.of(tiles.values), tiles.values.flatMap { it.drawn }, lights)
+                val onRoads = roads?.onto(made.line) ?: made.line
                 runOnUiThread {
                     if (making !== mine) return@runOnUiThread
                     making = null
@@ -1688,18 +1709,20 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                         if (made.route === wanted) Log.i(TAG, "linea nuova dopo ${SystemClock.elapsedRealtime() - wantedAt} ms")
                     }
                     shown = made
+                    early = made.line to onRoads
                     pictureOld = true
                 }
             }
         }
 
         override fun current(): ShownTrip? = shown
+        override fun redraw() { lastRouteUpdate = 0L }
         override fun lightsAhead(): List<Double> = shown?.lights.orEmpty().filter { it > done - DemoTrip.LIGHT_PASSED_M }
         override fun lightsToTurn(m: Maneuver): Int = if (m.turn == Turn.ARRIVE || m.turn == Turn.ROUNDABOUT) 0 else m.lights
         /** Fuori dal percorso le indicazioni vecchie non valgono più. */
         override fun upcoming(): Pair<Maneuver?, Maneuver?> = if (journey.arrived) Maneuver(Turn.ARRIVE, 0.0, LL(lat, lon)) to null
             else journey.trip?.takeIf { !it.offRoute }?.let { it.now to it.then } ?: (null to null)
-        override fun end(): LL? = shown?.end
+        override fun end(): LL? = shown?.takeIf { it.end != null }?.let { drawn(it.line).at(it.tripM) }
         override fun remaining(): Double = if (journey.arrived) 0.0 else journey.trip?.leftM ?: 0.0
         override fun remainingS(): Double = if (journey.arrived) 0.0 else journey.trip?.leftS ?: 0.0
         override fun progress(): Float = remaining().let { left -> if (left + journey.drivenM <= 0) 0f else (journey.drivenM / (left + journey.drivenM)).toFloat() }
@@ -1815,7 +1838,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 demoRequested = false
                 autoDemoDone = true
                 demo = DemoDrive(trip)
-                route = trip.line.glow(0.0, minOf(length, tripM, ROUTE_SHOWN_M))
+                route = drawn(trip.line).glow(0.0, minOf(length, tripM, ROUTE_SHOWN_M))
                 pushRoute()
                 hud.showBanner("Simulazione: segui la linea colorata")
                 Log.i(TAG, "simulazione avviata, percorso di ${length.toInt()} m")
@@ -1850,7 +1873,6 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         private var lastExtendTry = -10.0
         private var extended = 0
         private var searching = false
-        private var endPoint: LL? = null
         private val toggleLater = intent.getStringExtra("toggle_later")
             ?.let { n -> MapStyle.Option.values().firstOrNull { it.name == n } }
         /** Per le prove: dieci secondi dopo la fermata passa allo stile seguente. */
@@ -1893,13 +1915,14 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (total < tripM && total - done < 60 && !searching && nearTiles.ready(Geo.tilesAround(path.last(), NEAR_M))) {
                 Log.i(TAG, "simulazione accorciata: nessuna strada oltre ${total.toInt()} m")
                 trip = trip.endingHere()
+                early = trip.line to (picture?.made?.onto(trip.line) ?: trip.line)
             }
             if (done >= total || done >= tripM) {
                 Log.i(TAG, "simulazione arrivata dopo ${done.toInt()} m (allungata $extended volte)")
                 toggleDemo(arrived = true)
                 return
             }
-            val p = trip.line.at(done)
+            val p = drawn(trip.line).at(done)
             setTarget(p.lat, p.lon, trip.mapBearing(done), v.toFloat())
             // Coloro solo la strada ancora da fare, aggiornata 10 volte al secondo.
             if (time - lastRouteUpdate > 0.1) {
@@ -1907,7 +1930,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 // La linea comincia sempre sotto la freccia, che è lunga una trentina di dp: tra un aggiornamento e l'altro
                 // l'auto avanza di pochi dp, quindi l'inizio non si vede mai muovere.
                 val hidden = ROUTE_START_DP * Geo.metersPerDp(zoom, lat)
-                route = trip.line.glow(done + hidden, minOf(tripM, trip.shownTo(done, ROUTE_SHOWN_M)))
+                route = drawn(trip.line).glow(done + hidden, minOf(tripM, trip.shownTo(done, ROUTE_SHOWN_M)))
                 pushRoute()
             }
             // Per le prove automatiche: cambio un'opzione a viaggio in corso (ricarica dello stile).
@@ -1915,6 +1938,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
 
         override fun current(): DemoTrip = trip
+        override fun redraw() { lastRouteUpdate = 0.0 }
 
         override fun lightsAhead(): List<Double> = trip.lightsAhead(done)
 
@@ -1927,7 +1951,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** Il punto d'arrivo, o null finché il viaggio si sta ancora allungando. */
         override fun end(): LL? {
             if (total < tripM) return null
-            return endPoint ?: trip.line.at(tripM).also { endPoint = it }
+            return drawn(trip.line).at(tripM)
         }
 
         /** Con la velocità media finora, tra 25 e 90 km/h. */
@@ -1944,13 +1968,16 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (!nearTiles.ready(around)) return
             searching = true
             val tiles = nearTiles.get(around).values
+            val roads = picture?.made
             // La ricerca può durare qualche decina di millisecondi: fuori dal thread che disegna, così la mappa non scatta.
             routeSearch.execute {
                 val longer = soFar.extended(Roundabouts.direct(tiles.flatMap { it.roads }), tiles.flatMap { it.names }, 1500.0, tiles.flatMap { it.drawn })
+                val onRoads = roads?.onto(longer.line) ?: longer.line
                 runOnUiThread {
                     searching = false
                     if (demo === this && longer.length - soFar.length >= 60) {
                         trip = longer
+                        early = longer.line to onRoads
                         extended++
                         Log.i(TAG, "simulazione allungata a ${total.toInt()} m")
                     }

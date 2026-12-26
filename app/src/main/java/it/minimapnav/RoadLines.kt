@@ -27,7 +27,13 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
     private class Step(val a: P, val b: P, val da: P, val db: P)
 
     /** La linea del viaggio, spostata come la strada che ha sotto. */
-    fun onto(line: TripLine): TripLine = if (moved.isEmpty()) line else line.moved { p, q ->
+    fun onto(line: TripLine): TripLine = if (moved.isEmpty()) line else line.moved(::shift)
+
+    /** Un punto di una strada dei dati che lì va verso [bearing] (radianti, 0 = nord), o al contrario: dov'è la strada disegnata. */
+    fun onto(p: LL, bearing: Double): LL = shift(p, Geo.move(p.lat, p.lon, bearing, 1.0).let { LL(it.first, it.second) })?.let { LL(p.lat + it.lat, p.lon + it.lon) } ?: p
+
+    /** Di quanto si è spostata, in gradi, la strada che passa da [p] verso [q]. Niente se lì non c'è una strada che si è spostata. */
+    private fun shift(p: LL, q: LL): LL? {
         val x = p.lon * kx; val y = p.lat * KY
         val dx = q.lon * kx - x; val dy = q.lat * KY - y
         val l = sqrt(dx * dx + dy * dy)
@@ -41,7 +47,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val d = sqrt((x - s.a.x - ex * t).let { it * it } + (y - s.a.y - ey * t).let { it * it })
             if (d < best) { best = d; out = LL((s.da.y + (s.db.y - s.da.y) * t) / KY, (s.da.x + (s.db.x - s.da.x) * t) / kx) }
         }
-        out
+        return out
     }
 
     /** Un punto delle linee. Quello dove si incontrano più strade è uno solo, così restano attaccate. */

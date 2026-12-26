@@ -216,8 +216,13 @@ class RoadShapes(lat: Double) {
             }
             val found = pts.indices.map(::around).toMutableList()
             // Un pezzetto che spunta appena tra due strade grandi, sotto cui passa prima e dopo: è in mezzo all'incrocio.
-            val on = pts.map { p -> cells.at(p).filter { (o, a, b) -> o.size > l.size && level(o) == level(l) && away(p, a, b) < o.still }.maxByOrNull { it.first.size }?.first }
-            on.indices.filter { on[it] != null }.zipWithNext { a, b -> if (b - a > 1 && at[b] - at[a] < PEEK_M) for (i in a..b) if (found[i] == null) found[i] = listOf(on[a]!!, on[b]!!).minByOrNull { it.size } }
+            val on = pts.map { p -> cells.at(p).filter { (o, a, b) -> o.size > l.size && level(o) == level(l) && away(p, a, b) < o.still }.maxByOrNull { it.first.size } }
+            // Una stradina solo tra due carreggiate: se le due strade si allontanano, in mezzo c'è un'isola, e del loro colore la cancellerebbe.
+            fun carriageways(a: Triple<Line, P, P>, b: Triple<Line, P, P>) = toward(a.second, a.third).let { u -> toward(b.second, b.third).let { v -> abs(u.x * v.x + u.y * v.y) > SAME_ROAD } }
+            on.indices.filter { on[it] != null }.zipWithNext { a, b ->
+                if (b - a > 1 && at[b] - at[a] < PEEK_M && (l.size > RoadWidths.SERVICE || carriageways(on[a]!!, on[b]!!)))
+                    for (i in a..b) if (found[i] == null) found[i] = listOf(on[a]!!.first, on[b]!!.first).minByOrNull { it.size }
+            }
             val out = ArrayList<Line>()
             var from = 0
             var k = 0

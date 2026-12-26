@@ -1203,6 +1203,22 @@ class MapTest {
         assertEquals(0, s.borders.count { b -> b.with == RoadWidths.MAIN && b.size == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } })
     }
 
+    /** Una stradina corta tra due carreggiate prende il loro colore. Se attraversa l'isola tra due strade che si allontanano no: la cancellerebbe. */
+    @Test
+    fun aLaneAcrossATrafficIslandKeepsItsColour() {
+        /** Se a metà tra le due strade la stradina è ancora una stradina. */
+        fun lane(vararg roads: DrawnRoad, from: LL, to: LL): Boolean {
+            val lane = street(from, to, size = RoadWidths.SERVICE)
+            val middle = LL((from.lat + to.lat) / 2, (from.lon + to.lon) / 2)
+            return shapesOf(roads.toList() + lane).joints.none { j ->
+                j.size == RoadWidths.MAIN && j.points.zipWithNext().count { (a, b) -> a.lat > middle.lat != b.lat > middle.lat && middle.lon < (b.lon - a.lon) * (middle.lat - a.lat) / (b.lat - a.lat) + a.lon } % 2 == 1
+            }
+        }
+        val gap = lane() + 9
+        assertFalse(lane(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(150.0, gap), at(-150.0, gap)), from = at(0.0, 0.0), to = at(0.0, gap)))
+        assertTrue(lane(carriageway(at(-150.0, 0.0), at(150.0, 0.0)), carriageway(at(-gap, 0.0), at(gap, gap * 2)), from = at(0.0, 0.0), to = at(0.0, gap)))
+    }
+
     /** Anche accanto alla strada del viaggio l'uscita è un'altra strada, e tra le due va la riga: è lì che serve di più. */
     @Test
     fun aRampBesideTheTripHasALine() {

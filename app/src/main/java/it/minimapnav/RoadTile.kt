@@ -14,16 +14,20 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
                 /** A che piano sta: i ponti sopra lo zero, e uno sopra l'altro. */
                 val layer: Int = 0,
                 /** Una via dove non può entrare chiunque: privata, o chiusa alle auto. */
-                val closed: Boolean = false) {
-    fun along(points: List<LL>, quiet: Boolean = this.quiet, size: Int = this.size) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
+                val closed: Boolean = false,
+                /** Una rampa che si disegna più stretta, se no sarebbe tutt'uno con la strada accanto (vedi [Ramps]). */
+                val slim: Boolean = false) {
+    fun along(points: List<LL>, quiet: Boolean = this.quiet, size: Int = this.size) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
     /** La stessa strada, a senso unico. */
-    fun oneWay() = DrawnRoad(points, size, true, ramp, tunnel, private, bridge, quiet, layer, closed)
+    fun oneWay() = DrawnRoad(points, size, true, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
     /** La stessa strada, fuori dalla galleria. */
-    fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed)
+    fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed, slim)
     /** Lo stesso pezzo, sul ponte. */
-    fun raised(layer: Int) = DrawnRoad(points, size, half, ramp, tunnel, private, true, quiet, layer, closed)
+    fun raised(layer: Int) = DrawnRoad(points, size, half, ramp, tunnel, private, true, quiet, layer, closed, slim)
+    /** La stessa rampa, più stretta. */
+    fun slim() = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed, true)
     /** Uguale per due pezzi che possono essere la stessa strada. */
-    val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed)
+    val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
 }
 
 /** Un prato o un bosco: i suoi contorni, buchi compresi. */

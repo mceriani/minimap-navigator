@@ -59,6 +59,8 @@ object RoadWidths {
     /** Corsie di parcheggio e vie private. */
     const val QUIET = 0.6
     const val RAMP = 0.78
+    /** Le rampe che, larghe come le altre, non si distinguerebbero mai dalla loro strada (vedi [Ramps]). */
+    const val SLIM = 0.65
 
     /** Carreggiata a senso unico di una strada grande: più stretta, le due metà insieme fanno la strada intera. */
     fun half(zoom: Double): Double = 0.6 + (zoom - 14).coerceIn(0.0, 2.0) * 0.08
@@ -68,7 +70,7 @@ object RoadWidths {
         fun at(z: Double) = of(r.size).at(z) * when {
             r.quiet -> QUIET
             r.ramp && r.size <= STREET -> RAMP
-            r.size > STREET && (r.ramp || r.half) -> half(z)
+            r.size > STREET && (r.ramp || r.half) -> half(z) * (if (r.slim) SLIM else 1.0)
             else -> 1.0
         }
         val low = floor(zoom)

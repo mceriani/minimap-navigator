@@ -500,7 +500,7 @@ object MapStyle {
     private const val QUIET_CONTRAST = 1.45
     private const val QUIET_EDGE = 0.7
 
-    /** Larghezza di una strada a ogni zoom: le rampe, e le carreggiate a senso unico delle strade grandi, sono più strette. [add] = in più, in dp. */
+    /** Larghezza di una strada a ogni zoom, come in [RoadWidths.drawn]: le rampe, e le carreggiate a senso unico delle strade grandi, sono più strette. [add] = in più, in dp. */
     private fun width(size: Int, add: (Double) -> Double = { 0.0 }): JSONArray =
         byZoom(*RoadWidths.of(size).zooms.map { z -> z to widthAt(size, z, add(z)) }.toTypedArray())
 
@@ -512,7 +512,7 @@ object MapStyle {
     private fun widthAt(size: Int, z: Double, more: Double): JSONArray {
         val ramp = ex("==", get("ramp"), 1)
         val half = RoadWidths.half(z)
-        val factor = if (size == RoadWidths.MAIN || size == RoadWidths.FAST) ex("case", ramp, half, ONE_WAY, half, 1) else ex("case", ramp, RoadWidths.RAMP, 1)
+        val factor = if (size == RoadWidths.MAIN || size == RoadWidths.FAST) ex("case", ex("has", "stretta"), half * RoadWidths.SLIM, ramp, half, ONE_WAY, half, 1) else ex("case", ramp, RoadWidths.RAMP, 1)
         return ex("+", ex("*", factor, RoadWidths.of(size).at(z)), more)
     }
 

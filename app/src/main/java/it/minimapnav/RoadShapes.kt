@@ -1081,7 +1081,8 @@ class RoadShapes(lat: Double) {
         fun close(l: Line, p: P, d: P) = (1 until l.points.size).minOf { k -> if (alike(toward(l.points[k - 1], l.points[k]), d)) away(p, l.points[k - 1], l.points[k]) else Double.MAX_VALUE }
         fun Line.around(p: P, room: Double) = points.minOf { it.x } < p.x + room && points.maxOf { it.x } > p.x - room && points.minOf { it.y } < p.y + room && points.maxOf { it.y } > p.y - room
         for (l in lines) if (l.ramp && l.size > RoadWidths.STREET) for (o in lines) {
-            if (o.ramp || o.size < RoadWidths.STREET || o.half > l.half - RIM_M || o.layer != l.layer || listOf(l.points.first(), l.points.last()).none { o.around(it, l.half * 2) }) continue
+            // Un riempimento tra due strade non è una carreggiata: di là da lui non c'è lo spartitraffico, c'è altro asfalto.
+            if (o.ramp || o.patch || o.size < RoadWidths.STREET || o.half > l.half - RIM_M || o.layer != l.layer || listOf(l.points.first(), l.points.last()).none { o.around(it, l.half * 2) }) continue
             val (pts, _) = steps(o.points, 1.0)
             for (side in intArrayOf(1, -1)) {
                 var seam = ArrayList<Pair<LL, LL>>()

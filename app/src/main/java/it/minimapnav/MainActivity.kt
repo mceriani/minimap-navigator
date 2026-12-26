@@ -685,6 +685,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             MapStyle.ROAD_SOURCE to FeatureCollection.fromFeatures((made.shapes.roads.map { it to false } + made.shapes.bridges.map { it to true }).map { (r, over) -> Feature.fromGeometry(line(r.points)).apply {
                 addStringProperty("class", MapStyle.roadClass(r.size))
                 if (r.ramp) addNumberProperty("ramp", 1)
+                if (r.slim) addBooleanProperty("stretta", true)
                 if (r.half) addNumberProperty("oneway", 1)
                 if (r.tunnel) addStringProperty("brunnel", "tunnel") else if (over) addStringProperty("brunnel", "bridge")
             } }),

@@ -1,5 +1,6 @@
 package it.minimapnav
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -982,6 +983,79 @@ class MapTest {
             assertTrue("$k: $near", near > 6)
             assertTrue("$k: $middle", drawn[1].y(0.0) - lane() / 2 - middle > 8 * 0.52)
         }
+    }
+
+    /** Una superstrada, una rampa che le corre accanto per [long] metri a [by] metri, e il ponte su cui sale: i primi due sono la carreggiata e la rampa. */
+    private fun rampUp(by: Double = 13.0, long: Double = 180.0, over: Int = RoadWidths.MAIN, layer: Int = 0): List<DrawnRoad> {
+        val y = -6.5
+        fun fast(vararg p: LL) = street(*p, size = RoadWidths.FAST, half = true)
+        return listOf(fast(at(-280.0, y), at(280.0, y)),
+            DrawnRoad(listOf(at(-60.0 - long, y), at(-20.0 - long, y - by), at(-20.0, y - by), at(0.0, y - by - 4)), RoadWidths.FAST, true, ramp = true, tunnel = false, private = false, bridge = layer > 0, layer = layer),
+            fast(at(280.0, -y), at(-280.0, -y)),
+            DrawnRoad(listOf(at(0.0, -200.0), at(0.0, y - by - 4), at(0.0, 200.0)), over, half = false, ramp = false, tunnel = false, private = false, bridge = true, layer = 1))
+    }
+
+    /** Una rampa che, larga come le altre, sarebbe tutt'uno con la sua strada, e il ponte su cui sale sembrerebbe un incrocio: più stretta, si riconosce. */
+    @Test
+    fun aRampOntoABridgeIsNotPartOfTheRoadBelow() {
+        val z = 15.918
+        for (layer in 0..1) {
+            val roads = Ramps.slim(rampUp(layer = layer))
+            assertEquals(listOf(false, true, false, false), roads.map { it.slim })
+            fun ground(l: List<DrawnRoad>, x: Double) = apart(l, z).let { it[0].y(x) - it[1].y(x) } - (RoadWidths.drawn(l[0], z) + RoadWidths.drawn(l[1], z)) / 2 * Geo.metersPerDp(z, 45.5)
+            for (x in listOf(-140.0, -110.0, -80.0)) {
+                assertTrue("$layer $x ${ground(roads, x)}", ground(roads, x) > 3)
+                assertTrue("$layer $x ${ground(rampUp(layer = layer), x)}", ground(rampUp(layer = layer), x) < 1)
+            }
+            // La superstrada non si muove, e la rampa finisce ancora sotto il ponte.
+            assertEquals(apart(rampUp().filterIndexed { i, _ -> i != 1 }, z)[0].y(-100.0), apart(roads, z)[0].y(-100.0), 0.3)
+            assertEquals(0.0, apart(roads, z)[1].last().first, 2.0)
+        }
+    }
+
+    /** Tutte le altre restano larghe come sono state approvate. */
+    @Test
+    fun theOtherRampsKeepTheirWidth() {
+        fun slim(l: List<DrawnRoad>) = Ramps.slim(l).count { it.slim }
+        assertEquals(1, slim(rampUp()))
+        // Da un'autostrada all'altra; già lontana; accanto solo per poco; così vicina che anche nella realtà è una corsia.
+        assertEquals(0, slim(rampUp(over = RoadWidths.FAST)))
+        assertEquals(0, slim(rampUp(by = 30.0)))
+        assertEquals(0, slim(rampUp(long = 30.0)))
+        assertEquals(0, slim(rampUp(by = 10.0)))
+        // Senza un ponte su cui salire.
+        assertEquals(0, slim(rampUp().dropLast(1)))
+    }
+
+    /** Il colore di una strada è largo quanto il suo bordo: il bordo lo calcola l'app, il colore lo stile. */
+    @Test
+    fun aRoadIsPaintedAsWideAsItsEdgesSay() {
+        val style = JSONObject(MapStyle.build(RadarStyle.ALL[0], MapStyle.Detail.entries.last(), MapStyle.Option.entries.toSet()))
+        val layers = style.getJSONArray("layers").let { l -> (0 until l.length()).map { l.getJSONObject(it) } }.filter { it.optString("source") == MapStyle.ROAD_SOURCE && it.getString("type") == "line" }
+        for ((size, name) in listOf(RoadWidths.STREET to "via", RoadWidths.MAIN to "principale", RoadWidths.FAST to "veloce")) for (ramp in listOf(false, true)) for (half in listOf(false, true)) for (slim in listOf(false, true)) {
+            if (slim && (!ramp || size == RoadWidths.STREET)) continue
+            val road = street(at(0.0, 0.0), at(9.0, 0.0), size = size, half = half, ramp = ramp).let { if (slim) it.slim() else it }
+            val tags = listOfNotNull("class" to MapStyle.roadClass(size), if (ramp) "ramp" to 1 else null, if (half) "oneway" to 1 else null, if (slim) "stretta" to true else null).toMap()
+            val paints = layers.filter { it.getString("id").let { i -> i.startsWith(name + (if (ramp) "-rampa" else "")) && "bordo" !in i } }
+            assertTrue(paints.isNotEmpty())
+            for (p in paints) for (z in listOf(14.0, 15.0, 16.0, 17.0)) assertEquals("${p.getString("id")} $tags $z", RoadWidths.drawn(road, z), width(p.getJSONObject("paint").getJSONArray("line-width"), tags, z), 0.01)
+        }
+    }
+
+    /** Il valore di un'espressione dello stile, a uno zoom preciso: solo quello che serve per le larghezze. */
+    private fun width(e: JSONArray, tags: Map<String, Any>, z: Double): Double {
+        fun of(x: Any?): Any = if (x !is JSONArray) x!! else when (val op = x.getString(0)) {
+            "get" -> tags[x.getString(1)] ?: ""
+            "has" -> x.getString(1) in tags
+            "==" -> of(x.get(1)).toString() == of(x.get(2)).toString()
+            "any" -> (1 until x.length()).any { of(x.get(it)) == true }
+            "+" -> (1 until x.length()).sumOf { (of(x.get(it)) as Number).toDouble() }
+            "*" -> (of(x.get(1)) as Number).toDouble() * (of(x.get(2)) as Number).toDouble()
+            "case" -> of(x.get((1 until x.length() - 1 step 2).firstOrNull { of(x.get(it)) == true }?.plus(1) ?: (x.length() - 1)))
+            "interpolate" -> (3 until x.length() step 2).first { x.getDouble(it) == z }.let { of(x.get(it + 1)) }
+            else -> error(op)
+        }
+        return (of(e) as Number).toDouble()
     }
 
     /** Un viadotto che si allarga fa spostare la strada a terra che gli corre accanto: nella realtà si vede, e ne resta in vista almeno metà. */

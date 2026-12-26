@@ -172,6 +172,18 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val SKIPPED = 8
         /** Entro quanti passi oltre il capo di uno spartitraffico si guarda se c'è un incrocio. */
         private const val AHEAD = 10
+        /** Una rampa che in [TURN_M] metri piega più di 40 gradi svolta. */
+        private const val TURN = 0.77
+        private const val TURN_M = 15.0
+        private const val TURN_LEAN_M = 5.0
+        /** Quanto terreno deve vedersi accanto a lei oltre al solito bordo, come parte di quello. */
+        private const val SLIM_ROOM = 2.5
+        /** Di quanto si scosta al massimo: ai capi niente, poi sempre di più per [LEAN_LONG_M] metri, così resta una curva sola. */
+        private const val SLIM_MOST_M = 20.0
+        private const val LEAN = 0.27
+        private const val LEAN_LONG_M = 60.0
+        /** E chi le sta accanto, che le fa posto. */
+        private const val ROAD_MOST_M = 9.0
         /** Quanto un viadotto può sporgere sulla strada a terra che gli corre accanto, in metri. */
         private const val COVER_M = 4.0
         /** Quanta strada, su tutta la sua larghezza, deve spuntare da sotto a un viadotto perché si faccia in modo di vederla. */
@@ -514,7 +526,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 val ex = b.x - x; val ey = b.y - y
                 val long = sqrt(ex * ex + ey * ey)
             }
-            class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int, val doubt: Boolean = false) {
+            class Pair2(val n: Node, val path: Path, val seg: Seg, val t: Double, val need: Double, var much: Double, val facing: Boolean, val i: Int, val side: Int, val doubt: Boolean = false,
+                        /** Si scosta solo lei. */ val alone: Boolean = false) {
                 /** Di fianco, verso l'altra strada. */
                 val nx: Double; val ny: Double
                 init { val u = path.along(i); val k = if (side == 0) 1 else -1; nx = -u.y * k; ny = u.x * k }
@@ -566,6 +579,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val apart = ArrayList<Pair2>()
             /** Le vie quasi nascoste sotto una strada più grande che corre accanto nello stesso verso: quanto le manca per farsi vedere. */
             val slim = LinkedHashMap<Node, ArrayList<Pair2>>()
+            val leans = leans(paths)
             val rungs = ArrayList<Pair2>()
             val between = ArrayList<List<Pair2>>()
             // Una funzione a parte: una troppo lunga non viene compilata, e girerebbe molte volte più piano.
@@ -601,7 +615,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             val sum = p.half(i, trip) + s.half + gap
                             if (d < 0.5 || d > sum + WIDE_M) continue
                             // Una strada che passa sopra l'altra non le fa posto. Se invece le corre di fianco, sì: anche se una delle due è già sul ponte.
-                            val level = alongside(p, n, s.path, d)
+                            // Una rampa stretta si scosta lei, finché accanto si vede il terreno che c'è davvero: anche quando è già sul ponte e l'altra è a terra.
+                            val off = c >= PARALLEL && p.road.slim && !s.path.road.ramp
+                            val level = off || alongside(p, n, s.path, d)
                             // Una che corre accanto a un ponte e nella realtà spunta da sotto è di fianco anche se è vicina: si sposta lei, non il ponte.
                             val seen = if (level || p.level > s.path.level || abs(c) < PARALLEL) 0.0 else ((d + real(p) - real(s.path)) / real(p) / 2).coerceIn(0.0, 0.5)
                             if (!level && d < sum * BESIDE && seen < PEEPS) continue
@@ -623,11 +639,11 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                             // Due sensi opposti sono sempre due carreggiate. Nello stesso verso può essere un ramo che si stacca: finché è quasi tutto dentro
                             // l'altra strada sono ancora una cosa sola.
                             val two = two(p, s.path)
-                            val much = if (c < 0) (if (d > two || sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else smooth((d / sum - 0.75) / 0.15)
+                            val much = if (c < 0) (if (d > two || sum - d < 2 * MOST_M - 0.2) 1.0 else 0.0) else if (off) 1.0 else smooth((d / sum - 0.75) / 0.15)
                             // Una corsia per svoltare, disegnata sopra la carreggiata, non è un'altra strada: si guarda oltre. Oltre la carreggiata opposta
                             // no: se è troppo vicina per aprirsi, quella dopo ha lei in mezzo.
                             if (much == 0.0 && c > 0 && d < sum * INSIDE) continue
-                            if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, sum, much, c < 0, i, side, much == 0.0) else null }
+                            if (d < far[side]) { far[side] = d; best[side] = if (much > 0 || c < 0 && d > DOUBT_M) Pair2(n, p, s, t, if (off) min(sum + gap * SLIM_ROOM, d + leans.getValue(n)) else sum, much, c < 0, i, side, much == 0.0, off) else null }
                         }
                         // Si fa di lato solo fin dove dall'altra parte non c'è nessuno: se no chiuderebbe lo spazio che c'è di là.
                         for (k in 0..1) hid[k]?.let { (q, d) ->
@@ -677,7 +693,8 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             val free = (paths.flatMap { it.nodes } + all).filter { it.near.isNotEmpty() }.distinct().filter { it !in still && it.rail == null }.let { it + it.asReversed() }
             val all2 = pairs + apart
             for (q in pairs) if (q.facing && q.much > 0) q.n.most = max(q.n.most, (q.need - (if (q.doubt) DOUBT_M else two(q.path, q.seg.path))) / 2)
-            repeat(2) { for (q in all2) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most)) }
+            for (q in pairs) if (q.alone) q.n.most = max(q.n.most, min(SLIM_MOST_M, leans.getValue(q.n)))
+            repeat(2) { for (q in all2) q.n.most = max(q.n.most, min(q.seg.a.most, q.seg.b.most).let { if (q.seg.path.road.slim && !q.path.road.slim) min(it, max(q.n.most, ROAD_MOST_M)) else it }) }
             fun other(q: Pair2): P { val s = q.seg; return P(s.a.x + (s.b.x - s.a.x) * q.t + s.a.dx + (s.b.dx - s.a.dx) * q.t, s.a.y + (s.b.y - s.a.y) * q.t + s.a.dy + (s.b.dy - s.a.dy) * q.t) }
             // Il conto si ripete migliaia di volte per punto: sta in elenchi di numeri, perché passando ogni volta dai punti ci vorrebbe il triplo del tempo.
             val order = (moving.filter { it.near.isNotEmpty() } + moving.filter { it.near.isEmpty() } + still).also { for ((i, n) in it.withIndex()) n.id = i }
@@ -762,7 +779,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                         if (miss <= 0) continue
                         // Ognuna delle due fa metà della strada.
                         if (miss > PUSHED_M) pushed[n] = true
-                        if (n < count) { dx[n] -= q.nx * miss / 2; dy[n] -= q.ny * miss / 2 }
+                        if (n < count) { val part = if (q.alone) miss else miss / 2; dx[n] -= q.nx * part; dy[n] -= q.ny * part }
                     }
                     // Chi si attacca tira indietro: quello che manca ancora si chiede in più al giro dopo.
                     for (l in islands) for ((k, side) in l.around.withIndex()) {
@@ -858,7 +875,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     }
                     runs(false, SHORT_CLOSED)
                     if (!l[0].facing) runs(true, SHORT_OPEN)
-                    for ((k, q) in l.withIndex()) if (!open[k] && q.much > 0) { q.much = 0.0; some = true }
+                    for ((k, q) in l.withIndex()) if (!open[k] && q.much > 0 && !q.alone) { q.much = 0.0; some = true }
                 }
                 // Le due carreggiate si dividono insieme o non si dividono: se se ne scosta una sola la strada si allarga e in mezzo non si vede niente.
                 fun agree() {
@@ -1179,11 +1196,51 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
             n.most = max(n.most, by + sqrt(n.dx * n.dx + n.dy * n.dy))
         }
 
+        /** Di quanto si può scostare ogni punto delle rampe strette: niente ai capi della rampa intera, che nei dati può essere fatta di più pezzi. */
+        private fun leans(paths: List<Path>): Map<Node, Double> {
+            val near = HashMap<Node, ArrayList<Node>>()
+            for (p in paths) if (p.road.slim) p.nodes.zipWithNext { a, b -> near.getOrPut(a) { ArrayList(2) }.add(b); near.getOrPut(b) { ArrayList(2) }.add(a) }
+            val out = HashMap<Node, Double>()
+            val left = LinkedHashSet(near.keys)
+            while (left.isNotEmpty()) {
+                val all = arrayListOf(left.first().also { left.remove(it) })
+                var i = 0
+                while (i < all.size) for (m in near.getValue(all[i++])) if (left.remove(m)) all.add(m)
+                fun leaning(from: List<Node>): Map<Node, Double> {
+                    val far = HashMap<Node, Double>()
+                    val next = ArrayDeque(from)
+                    for (n in next) far[n] = 0.0
+                    // I passi sono tutti lunghi uguali: chi si raggiunge prima è anche il più vicino.
+                    while (next.isNotEmpty()) { val n = next.removeFirst(); for (m in near.getValue(n)) if (m !in far) { far[m] = far.getValue(n) + dist(P(n.x, n.y), P(m.x, m.y)); next.add(m) } }
+                    // In mezzo alla rampa di più, senza spigoli.
+                    val part = min(LEAN_LONG_M, far.values.maxOrNull() ?: 0.0)
+                    return far.mapValues { if (part > 0) part * LEAN * smooth(it.value / part) else 0.0 }
+                }
+                val (inside, ends) = all.partition { near.getValue(it).size == 2 }
+                val lean = leaning(ends)
+                // Dove la rampa svolta ci si ferma prima: spingendo la curva di lato farebbe un ricciolo.
+                val turned = leaning(inside.filter { turns(it, near) })
+                for (n in all) out[n] = min(lean[n] ?: 0.0, turned[n]?.let { it + TURN_LEAN_M } ?: 1e9)
+            }
+            return out
+        }
+
+        /** Se in [n], che non è un capo, la rampa cambia direzione: la curva si guarda [TURN_M] prima e dopo, se no una larga non si vedrebbe. */
+        private fun turns(n: Node, near: Map<Node, List<Node>>): Boolean {
+            val (a, b) = near.getValue(n).map { m ->
+                var last = n; var at = m
+                while (dist(P(at.x, at.y), P(n.x, n.y)) < TURN_M && near.getValue(at).size == 2) { val next = near.getValue(at).first { it !== last }; last = at; at = next }
+                at
+            }
+            val ax = n.x - a.x; val ay = n.y - a.y; val bx = b.x - n.x; val by = b.y - n.y
+            return ax * bx + ay * by < TURN * dist(P(0.0, 0.0), P(ax, ay)) * dist(P(0.0, 0.0), P(bx, by))
+        }
+
         /** Da quanto devono essere lontane le linee di due sensi di marcia perché siano di sicuro due carreggiate. */
         private fun two(p: Path, o: Path) = if (listOf(p, o).all { it.road.size == RoadWidths.FAST && !it.road.ramp }) FAST_TWO_M else TWO_M
 
         /** Metà della larghezza che una strada ha più o meno davvero. */
-        private fun real(p: Path) = if (p.road.half || p.road.ramp) 2.5 + p.road.size * 1.25 else 3.5 + p.road.size * 2.0
+        private fun real(p: Path) = Ramps.real(p.road)
 
         /** Riporta il capo di una strada sulla sua rotonda. Anche se lui non si è mosso: può essersi spostata lei. */
         private fun onRail(n: Node) {

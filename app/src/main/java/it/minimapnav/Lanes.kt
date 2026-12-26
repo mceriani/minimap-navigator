@@ -157,7 +157,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             }
             if (before != null) for (l in lanes) keep(l, ::was) { p -> crossing(l, p, streets, every) }
             val chosen = lanes.flatMap { l -> split(l, ::back) }
-            return Lanes(tiles, all.filterNot(::unknown) + chosen, chosen + all.filter { it.closed })
+            return Lanes(tiles, Ramps.slim(all.filterNot(::unknown) + chosen), chosen + all.filter { it.closed })
         }
 
         /** Da un incrocio all'altro, la scelta di prima ([was], null dove non si vedeva) al posto di quella di adesso. */

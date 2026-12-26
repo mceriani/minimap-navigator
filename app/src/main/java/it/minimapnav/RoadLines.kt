@@ -64,6 +64,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         /** Il punto della rotonda dove questa strada si attacca, e la rotonda: può scorrere lungo di lei, non staccarsi. */
         var site = this
         var rail: MutableList<P>? = null
+        /** Se la rotonda si è spostata tutta insieme, dov'è finito il punto dove lui si attaccava, e fin dove può scorrere da lì. */
+        var tied: P? = null
+        var slide = 0.0
         var sx = 0.0; var sy = 0.0
     }
 
@@ -174,7 +177,16 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         /** Quanta strada, su tutta la sua larghezza, deve spuntare da sotto a un viadotto perché si faccia in modo di vederla. */
         private const val PEEPS = 0.2
         /** Di quanto si può spostare una rotonda perché il viadotto accanto non la copra più di quanto fa davvero. */
-        private const val ROUNDABOUT_M = 12.0
+        private const val ROUNDABOUT_M = 14.0
+        /** Da che parte del suo diametro in su lo spostamento di una rotonda è tanto. */
+        private const val FAR = 0.25
+        /** Quanto può scorrere lungo di lei una strada che ci arriva, come parte del suo diametro. */
+        private const val SLIDE = 0.2
+        /** L'isola di una rotonda non si disegna mai più piccola di questa parte del suo raggio. */
+        private const val ISLE = 0.52
+        /** Fino a questo diametro l'isola si fa vedere tutta, e con lei questi metri di strada dall'altra parte. */
+        private const val ISLE_WHOLE_M = 12.0
+        private const val ISLE_ROAD_M = 3.0
         /** Quanta isola deve restare in vista, e quanto ne copre ancora il bordo del viadotto. */
         private const val ISLE_M = 8.0
         private const val EDGE_M = 1.5
@@ -963,8 +975,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 if (led.isNotEmpty()) {
                     // Il viadotto l'ha già spostata: lei non deve spingere lui.
                     for (q in apart) if (q.seg.path in led && q.path.level > q.seg.path.level) q.much = 0.0
-                    // Chi ci arriva si sposta quanto lei, se no resterebbe staccato.
-                    for (n in sliding) for ((ring, by) in led) if (ring.rail === n.rail) n.most = max(n.most, by)
+                    for (n in sliding) for ((ring, by) in led) if (ring.rail === n.rail) tie(n, ring, by)
                     ease()
                     settle()
                 }
@@ -1141,8 +1152,10 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 val right = r - trueHigh; val left = r + trueLow
                 if (max(right, left) <= 0) continue
                 // Di solito basta poco. Di più solo se dell'isola si vedrebbe appena una scheggia: una rotonda grande si riconosce lo stesso, e resta al suo posto.
-                val isle = r - half
-                val most = (min(isle * 2, ISLE_M) + EDGE_M - isle + (if (right >= left) high else -low)).coerceAtMost(ROUNDABOUT_M).coerceAtLeast(half)
+                // Se l'isola è piccola non basta che si veda lei: senza un po' di strada anche dall'altra parte sembrerebbe un morso nel viadotto, non una rotonda.
+                val isle = max(r - half, r * ISLE)
+                val seen = if (isle * 2 < ISLE_WHOLE_M) isle * 2 + ISLE_ROAD_M else ISLE_M
+                val most = (seen + EDGE_M - isle + (if (right >= left) high else -low)).coerceAtMost(ROUNDABOUT_M).coerceAtLeast(half)
                 val by = (if (right >= left) max(0.0, high - trueHigh) else min(0.0, low - trueLow)).coerceIn(-most, most)
                 if (abs(by) < 0.1) continue
                 for (n in l) { n.dx = -u.y * by; n.dy = u.x * by }
@@ -1150,6 +1163,20 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 led[p] = abs(by)
             }
             return led
+        }
+
+        /**
+         * Chi arriva a una rotonda che si è spostata di [by] metri si sposta insieme a lei, se no resterebbe staccato. Se lei si è spostata di parecchio,
+         * cercando solo il punto più vicino a dov'era prima finirebbe dalla parte opposta, attraverso l'isola.
+         */
+        private fun tie(n: Node, ring: Path, by: Double) {
+            n.most = max(n.most, by)
+            val m = ring.nodes[0]
+            val wide = ring.nodes.maxOf { dist(P(it.x, it.y), P(m.x, m.y)) }
+            if (by < wide * FAR) return
+            n.tied = P(n.x + n.dx + m.dx, n.y + n.dy + m.dy)
+            n.slide = wide * SLIDE
+            n.most = max(n.most, by + sqrt(n.dx * n.dx + n.dy * n.dy))
         }
 
         /** Da quanto devono essere lontane le linee di due sensi di marcia perché siano di sicuro due carreggiate. */
@@ -1168,6 +1195,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 val ex = b.x - a.x; val ey = b.y - a.y
                 val t = (((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey).coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
                 val qx = a.x + ex * t; val qy = a.y + ey * t
+                if (n.tied?.let { dist(it, P(qx, qy)) > n.slide } == true) continue
                 val d = (x - qx) * (x - qx) + (y - qy) * (y - qy)
                 if (d < best) { best = d; bx = qx; by = qy }
             }

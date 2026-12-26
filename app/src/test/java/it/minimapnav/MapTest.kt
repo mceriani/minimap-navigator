@@ -964,6 +964,26 @@ class MapTest {
         assertTrue("$middle $edge $half", middle + 9 - half < edge + 0.5)
     }
 
+    /**
+     * Quando la rotonda si sposta con il viadotto, chi ci arriva si sposta insieme a lei: attaccandosi al punto più vicino a dov'era prima le passerebbe
+     * attraverso, sopra all'isola. E di una piccola si vede tutta l'isola, non un morso nel viadotto.
+     */
+    @Test
+    fun aRoadStillMeetsTheRoundaboutThatMovedWithTheViaduct() {
+        val y = 3.5
+        fun spot(k: Int) = (2 * PI * (k % 16) / 16).let { a -> 8 * cos(a) to 8 * Math.sin(a) }
+        val ring = street(*(0..16).map { k -> spot(k).let { at(it.first, it.second - 13) } }.toTypedArray(), half = true)
+        for (k in 9..15) {
+            val (x, z) = spot(k)
+            val drawn = apart(listOf(ring, bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y)), street(at(x * 14, z * 14 - 13), at(x, z - 13))))
+            val middle = drawn[0].let { r -> (r.minOf { it.second } + r.maxOf { it.second }) / 2 }
+            // La strada che arriva resta fuori dall'anello fino al suo capo.
+            val near = drawn[3].zipWithNext().minOf { (a, b) -> (0..20).minOf { t -> Math.hypot(a.first + (b.first - a.first) * t / 20, a.second + (b.second - a.second) * t / 20 - middle) } }
+            assertTrue("$k: $near", near > 6)
+            assertTrue("$k: $middle", drawn[1].y(0.0) - lane() / 2 - middle > 8 * 0.52)
+        }
+    }
+
     /** Un viadotto che si allarga fa spostare la strada a terra che gli corre accanto: nella realtà si vede, e ne resta in vista almeno metà. */
     @Test
     fun aRoadBesideAViaductDoesNotVanishUnderIt() {

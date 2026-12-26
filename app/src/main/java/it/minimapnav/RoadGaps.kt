@@ -66,6 +66,9 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
 
     private val kept = BitSet()
 
+    /** Che tipi di strada sono ponti (vedi [forgetSpecks]). */
+    var bridge: (Int) -> Boolean = { false }
+
     /** Lungo questa riga resta terreno, anche se è stretto: finché non c'è una strada sopra. */
     fun keep(ax: Double, ay: Double, bx: Double, by: Double) {
         val steps = max(1, ceil(hypot(bx - ax, by - ay) / cell * 2).toInt())
@@ -161,6 +164,7 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
         val seed = grid.seed
         val core = (radius + slack).toFloat()
         val deep = (-cell * 2 - under).toFloat()
+        forgetSpecks()
         each { k -> seed[k] = if (away[k] >= core) k else NONE }
         forgetNarrow(needed, before, now)
         if (sliver != null) forgetCovered(needed, sliver, before, now)
@@ -176,7 +180,9 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
             val s = if (away[j] == Float.MAX_VALUE) j else seed[j]
             if (s == NONE) return
             val dx = (x - xs[s]).toFloat(); val dy = (y - (s - xs[s]) / n).toFloat()
-            val d = sqrt(dx * dx + dy * dy) * side - min(away[s] - core, side)
+            // Quanto terreno c'è oltre il seme lo dicono i semi accanto, e ne basta una cella. Lungo una riga da tenere, invece, i semi accanto possono non
+            // esserci: lì conta tutto, fino alle strade. Se no ne resterebbe una striscia, più stretta del vero e con i lati a gradini come la riga.
+            val d = sqrt(dx * dx + dy * dy) * side - (away[s] - core).let { if (it <= side || kept.get(s)) it else side }
             if (d < far[k]) { far[k] = d; seed[k] = s }
         }
         for (y in 0 until n) {
@@ -276,6 +282,43 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
             for (i in 0 until size) if (stays) state[grid.stack[i]] = LEFT else seed[grid.stack[i]] = NONE
         }
         state.fill(NEW, 0, n * n)
+    }
+
+    /**
+     * Anche in mezzo a due carreggiate divise, uno spazio che altre strade coprono quasi tutto non le divide più: ne resta un quadratino scuro
+     * nell'asfalto, come tra i due sensi di un ponte corto, con una via per parte che gli passa sopra. Solo tra due ponti: a terra uno spazio così è
+     * un'isola vera, come quella a triangolo dove si entra in una rotonda, e resta.
+     */
+    private fun forgetSpecks() {
+        val most = (KEPT_SPECK_M / cell).toInt()
+        val met = BitSet()
+        val large = BitSet()
+        val found = ArrayList<Int>()
+        var start = kept.nextSetBit(0)
+        while (start >= 0) {
+            if (!met.get(start) && away[start] > 0) {
+                found.clear()
+                found.add(start)
+                met.set(start)
+                var left = n; var right = -1; var low = n; var high = -1
+                var next = 0
+                var big = false
+                while (next < found.size && !big) {
+                    val k = found[next++]
+                    val x = xs(k); val y = k / n
+                    left = min(left, x); right = max(right, x); low = min(low, y); high = max(high, y)
+                    if (max(right - left, high - low) >= most || x == 0 || y == 0 || x == n - 1 || y == n - 1) { big = true; break }
+                    for (dy in -1..1) for (dx in -1..1) {
+                        val j = k + dy * n + dx
+                        if (large.get(j) || away[j] == Float.MAX_VALUE) big = true
+                        else if (away[j] > 0 && !met.get(j)) { met.set(j); found.add(j) }
+                    }
+                }
+                val fill = !big && found.count { bridge(kind[it].toInt()) } * 2 > found.size
+                for (k in found) if (big) large.set(k) else if (fill) kept.clear(k)
+            }
+            start = kept.nextSetBit(start + 1)
+        }
     }
 
     /**
@@ -546,6 +589,8 @@ class RoadGaps(x: Double, y: Double, reach: Double, private val cell: Double, mo
 
         /** Più corto di così, uno spazio non resta mai. */
         const val SPECK_M = 8.0
+        /** Tra i due sensi di un ponte: sotto questa lunghezza, da ogni lato, di quello che le divide si vede solo un quadratino. */
+        private const val KEPT_SPECK_M = 7.0
         private const val NONE = -1
         /** Cosa si sa di una cella: niente, fa parte dello spazio che si sta guardando, già riempita, da lasciare. */
         private const val NEW: Byte = 0

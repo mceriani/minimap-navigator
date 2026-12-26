@@ -2666,4 +2666,145 @@ val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it
         assertEquals("1.204 km", Guidance.distanceLabel(1_204_000.0))
         assertEquals("12 h 40 min", Guidance.timeLabel(45_600.0))
     }
+
+    /** Con il viaggio acceso su [trip], che è su una strada grande [size]. */
+    private fun ridden(trip: List<LL>, size: Int, roads: List<DrawnRoad>, zoom: Double = 16.0) =
+        RoadShapes(45.5).build(roads, emptyList(), at(0.0, 0.0), zoom, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, size)))
+
+    /** Una rotonda sotto un viadotto resta sotto anche quando il viaggio ci gira. */
+    @Test
+    fun aRoundaboutUnderAViaductStaysBelowEvenForWhoGoesRoundIt() {
+        val ring = (0..16).map { val a = 2 * PI * (it % 16) / 16; at(14 * cos(a), 14 * Math.sin(a)) }
+        val trip = listOf(at(0.0, -150.0)) + ring.subList(12, 17) + ring.subList(1, 5) + at(0.0, 150.0)
+        val roads = listOf(street(*ring.toTypedArray(), size = RoadWidths.MAIN, half = true), street(at(0.0, -150.0), at(0.0, -14.0), size = RoadWidths.MAIN), street(at(0.0, 14.0), at(0.0, 150.0), size = RoadWidths.MAIN))
+        val viaduct = DrawnRoad(listOf(at(-150.0, 5.0), at(150.0, 5.0)), RoadWidths.FAST, half = false, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+        assertFalse(ridden(trip, RoadWidths.MAIN, roads).rings.single().low)
+        assertTrue(ridden(trip, RoadWidths.MAIN, roads + viaduct).rings.single().low)
+    }
+
+    /** Un ponte fatto di due pezzi, che passa sopra al viaggio dove i due si toccano, si ripassa lo stesso: il pezzo dopo non è la strada di sotto. */
+    @Test
+    fun aBridgeInTwoPiecesIsWholeOverTheTrip() {
+        val trip = listOf(at(0.0, -200.0), at(0.0, 200.0))
+        fun piece(a: Double, b: Double) = DrawnRoad(listOf(at(a, 0.0), at(b, 0.0)), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+        val road = street(*trip.toTypedArray(), size = RoadWidths.FAST)
+        val over = ridden(trip, RoadWidths.FAST, listOf(road, piece(-150.0, 0.0), piece(0.0, 150.0))).passing
+        assertEquals(1, over.size)
+        assertTrue(over[0].points.minOf { it.lon } < at(-9.0, 0.0).lon && over[0].points.maxOf { it.lon } > at(9.0, 0.0).lon)
+    }
+
+    /** Due carreggiate che si dividono e poi tornano nello stesso punto sono due strade, non una che torna indietro: in mezzo hanno la riga. */
+    @Test
+    fun carriagewaysThatMeetAtTheirEndsAreNotOneRoad() {
+        val one = carriageway(at(-80.0, 0.0), at(-50.0, 4.0), at(50.0, 4.0), at(80.0, 0.0))
+        val other = carriageway(at(80.0, 0.0), at(50.0, -4.0), at(-50.0, -4.0), at(-80.0, 0.0))
+        val lines = shapesOf(listOf(one, other)).seams
+        assertTrue("${lines.size}", lines.isNotEmpty() && DemoRoute.length(lines[0].points) / 2 > 80)
+    }
+
+    /** Anche una via che corre accanto a una strada più bassa, in trincea, ne resta divisa da una riga. Alla stessa altezza, due strade a doppio senso così vicine no. */
+    @Test
+    fun aStreetBesideALowerRoadHasALineBetweenThem() {
+        fun road(y: Double, layer: Int) = DrawnRoad(listOf(at(-150.0, y), at(150.0, y)), RoadWidths.MAIN, half = false, ramp = false, tunnel = false, private = false, bridge = false, layer = layer)
+        assertEquals(1, shapesOf(listOf(road(0.0, 0), road(9.0, 1))).seams.size)
+        assertEquals(0, shapesOf(listOf(road(0.0, 0), road(9.0, 0))).seams.size)
+    }
+
+    /** Accanto al viaggio, che è più largo, la riga può correre proprio lungo il centro della carreggiata vicina: quella non è una strada che attraversa. */
+    @Test
+    fun theLineBesideTheTripDoesNotTakeTheNextCarriagewayForACrossing() {
+        val y = RoadWidths.ridden.at(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        // Ondeggia appena attorno alla riga, come nei dati veri.
+        val next = carriageway(*(-10..10).map { at(it * 20.0, y + if (it % 2 == 0) 0.3 else -0.3) }.toTypedArray())
+        val line = ridden(trip, RoadWidths.MAIN, listOf(carriageway(*trip.toTypedArray()), next)).borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot.all { it.lat > 45.5 } }
+        assertTrue("${line.size}", line.sumOf { DemoRoute.length(it.foot) } > 250)
+    }
+
+    /** Tra i due sensi di un ponte, dove altre due rampe del ponte li attraversano, non resta un quadratino scuro. A terra lo stesso spazio è un'isola vera. */
+    @Test
+    fun theHoleBetweenTheTwoWaysOfABridgeIsFilled() {
+        fun filled(up: Boolean): Boolean {
+            fun road(a: LL, b: LL) = DrawnRoad(listOf(a, b), RoadWidths.MAIN, half = true, ramp = false, tunnel = false, private = false, bridge = up, layer = if (up) 1 else 0)
+            val s = RoadShapes(45.5).build(listOf(road(at(-60.0, -7.0), at(60.0, -7.0)), road(at(60.0, 7.0), at(-60.0, 7.0)), road(at(-8.0, -60.0), at(-8.0, 60.0)), road(at(8.0, 60.0), at(8.0, -60.0))),
+                emptyList(), at(0.0, 0.0), 15.36, 300.0, 300.0, emptyList(), emptyList(), between = listOf(listOf(at(-60.0, 0.0), at(60.0, 0.0))))
+            // Tutto lo spazio, non solo la parte sopra o sotto alla riga in mezzo.
+            return s.gaps.any { g -> g.points.all { abs(it.lon - 9.1) < 6 / 78_000.0 } && g.points.minOf { it.lat } < 45.5 - 1 / 111_320.0 && g.points.maxOf { it.lat } > 45.5 + 1 / 111_320.0 }
+        }
+        assertTrue(filled(true))
+        assertFalse(filled(false))
+    }
+
+    /** Dove il viaggio entra in una carreggiata più grande quella si ripassa sopra, e con lei la riga che la divide dall'altra: se no ne resterebbe metà. */
+    @Test
+    fun theLineBetweenCarriagewaysIsWholeWhereTheTripComesIn() {
+        val trip = listOf(at(0.0, -150.0), at(0.0, 150.0))
+        val roads = listOf(carriageway(at(-200.0, 0.0), at(200.0, 0.0)), carriageway(at(200.0, 9.0), at(-200.0, 9.0)), street(at(0.0, -150.0), at(0.0, 0.0)))
+        val y = 4.5
+        val over = ridden(trip.take(1) + at(0.0, 0.0), RoadWidths.STREET, roads).railsOver
+        assertTrue("${over.size}", over.any { r -> r.all { abs((it.lat - 45.5) * 111_320 - y) < 0.5 } && DemoRoute.length(r) > 10 })
+    }
+
+    /** Il viaggio corre accanto a un viadotto, un po' sotto: si vede il bordo del viadotto, dritto fino in fondo, e la metà del viadotto verso il viaggio. */
+    @Test
+    fun theViaductBesideTheTripKeepsItsEdge() {
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        val half = RoadWidths.of(RoadWidths.FAST).at(16.0) * RoadWidths.half(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        fun viaduct(layer: Int) = DrawnRoad(listOf(at(-100.0, half + 3), at(100.0, half + 3)), RoadWidths.FAST, half = true, ramp = false, tunnel = false, private = false, bridge = layer > 0, layer = layer)
+        val s = ridden(trip, RoadWidths.MAIN, listOf(carriageway(*trip.toTypedArray()), viaduct(1)))
+        val rim = s.railsOver.single()
+        assertTrue(DemoRoute.length(rim) in 180.0..201.0)
+        val ys = rim.map { (it.lat - 45.5) * 111_320 }
+        assertTrue("$ys", ys.max() - ys.min() < 0.2 && ys.all { it in 0.5..3.0 })
+        // Non tutto il viadotto: dall'altra parte può esserci la riga che lo divide da quello accanto.
+        val wide = s.passing.single { it.over }
+        assertEquals(half, wide.wide * RoadWidths.street.at(16.0) * Geo.metersPerDp(16.0, 45.5), 0.3)
+        assertEquals(0, ridden(trip, RoadWidths.MAIN, listOf(carriageway(*trip.toTypedArray()), viaduct(0))).railsOver.size)
+    }
+
+    /** Una carreggiata che si è scostata finisce in una rotonda piccola, che nei dati è a pezzi: chi la segue ci gira dentro senza mai allontanarsene. */
+    @Test(timeout = 20_000)
+    fun aSmallRoundaboutInPiecesDoesNotGoRoundForEver() {
+        for (r in 8..24 step 4) for (parts in 1..4) for (gap in listOf(7.0, 9.0, 12.0)) for (z in listOf(14.7, 16.0, 16.6)) {
+            fun ring(k: Int): LL { val a = 2 * PI * (k % 24) / 24; return at(r + r * -cos(a), -r * Math.sin(a)) }
+            val roads = (0 until parts).map { p -> street(*(p * 24 / parts..(p + 1) * 24 / parts).map(::ring).toTypedArray(), size = RoadWidths.MAIN, half = true) }
+            // Entra di fianco, nel senso in cui si gira.
+            val arm = carriageway(at(0.0, 150.0), at(0.0, 0.0))
+            val beside = carriageway(at(-gap, 14.0), at(-gap, 150.0))
+            assertTrue(apart(roads + arm + beside, z).size >= 2)
+        }
+    }
+
+    /** Accanto al viaggio corre un'uscita già unita a una seconda rampa: di asfalto se ne vede tanto, e senza riga sembrerebbe una strada sola con il viaggio. */
+    @Test
+    fun twoRampsJoinedBesideTheTripHaveTheLineToo() {
+        val z = 14.758; val mpd = Geo.metersPerDp(z, 45.5)
+        val trip = listOf(at(-200.0, 0.0), at(200.0, 0.0))
+        val edge = RoadWidths.edge(z) / 2 * mpd
+        val ramp = RoadWidths.of(RoadWidths.FAST).at(z) * RoadWidths.half(z) * mpd / 2
+        // Della prima rampa, da sola, si vede troppo poco.
+        val near = RoadWidths.ridden.at(z) * mpd / 2 - ramp + edge * 2
+        fun beside(y: Double) = street(at(-200.0, -y), at(200.0, -y), size = RoadWidths.FAST, half = true, ramp = true)
+        fun line(vararg ramps: DrawnRoad) = ridden(trip, RoadWidths.FAST, listOf(street(*trip.toTypedArray(), size = RoadWidths.FAST, half = true)) + ramps, z)
+            .borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot.all { it.lat < 45.5 } }.sumOf { DemoRoute.length(it.foot) }
+        assertEquals(0.0, line(beside(near)), 0.0)
+        assertTrue(line(beside(near), beside(near + edge * 2)) > 300)
+        // La seconda lontana non conta: in mezzo c'è il terreno.
+        assertEquals(0.0, line(beside(near), beside(near + ramp * 2 + edge * 6)), 0.0)
+    }
+
+    /** Uno spazio che resta aperto perché divide due strade resta aperto tutto, da un ciglio all'altro, con i lati dritti: non una striscia in mezzo. */
+    @Test
+    fun aSpaceKeptOpenIsOpenFromSideToSide() {
+        val grid = RoadGaps(0.0, 0.0, 60.0, 0.6, 5.0)
+        // Lo spazio è largo sette metri; di sbieco rispetto alla griglia, e corto, così da solo si riempirebbe.
+        fun p(m: Double, side: Double) = Pair(m * 0.8 - side * 0.6, m * 0.6 + side * 0.8)
+        fun road(a: Pair<Double, Double>, b: Pair<Double, Double>) = grid.road(a.first, a.second, b.first, b.second, 5.0, 4, false, false, 0.0)
+        road(p(-40.0, 8.5), p(40.0, 8.5)); road(p(-40.0, -8.5), p(40.0, -8.5))
+        road(p(-15.0, -20.0), p(-15.0, 20.0)); road(p(15.0, -20.0), p(15.0, 20.0))
+        val (ax, ay) = p(-15.0, 0.0); val (bx, by) = p(15.0, 0.0)
+        val middle = { g: RoadGaps.Gap -> g.outline.any { (x, y) -> abs(x * 0.8 + y * 0.6) < 6 && abs(-x * 0.6 + y * 0.8) < 3.0 } }
+        grid.keep(ax, ay, bx, by)
+        assertFalse(grid.gaps(1.3, { _, _ -> Double.MAX_VALUE }) { _, _ -> false }.any(middle))
+    }
 }

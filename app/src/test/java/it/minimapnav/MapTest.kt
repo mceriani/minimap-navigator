@@ -1076,6 +1076,34 @@ class MapTest {
         assertEquals(1, edges(RoadWidths.STREET))
     }
 
+    /** Così il ponte di una rampa accanto alla sua strada: tra le due c'è già la riga, un'altra in mezzo all'asfalto sembrerebbe una strada in più. */
+    @Test
+    fun theBridgeOfARampHasNoLineInTheRoadBeside() {
+        val y = -lane() * 0.6
+        fun edges(ramp: Boolean) = shapesOf(listOf(bridge(at(-90.0, y), at(90.0, y), ramp = ramp), carriageway(at(-280.0, 0.0), at(280.0, 0.0)))).rails.size
+        assertEquals(0, edges(ramp = true))
+        // Un viadotto che non è una rampa passa sopra: il suo bordo si vede.
+        assertEquals(1, edges(ramp = false))
+    }
+
+    /** Una rampa che sale su un ponte ne apre il bordo solo dove si vede: la metà che resta sotto alla strada accanto no, se no sembrerebbe che anche quella ci salga. */
+    @Test
+    fun aRampOpensTheEdgeOfABridgeOnlyWhereItShows() {
+        val half = lane() / 2
+        val edge = RoadWidths.edge(16.0) / 2 * Geo.metersPerDp(16.0, 45.5)
+        val y = -half * 1.2
+        val over = bridge(at(0.0, -90.0), at(0.0, y), at(0.0, 90.0))
+        fun roads(ramp: Boolean) = listOf(over, carriageway(at(-280.0, 0.0), at(280.0, 0.0))) + if (ramp) listOf(bridge(at(0.0, y), at(60.0, y), ramp = true), street(at(60.0, y), at(280.0, y), size = RoadWidths.MAIN, half = true, ramp = true)) else emptyList()
+        /** Fin dove arriva verso la rampa il bordo a est del ponte, in metri. */
+        fun List<LL>.end() = filter { it.lon > 9.1 }.minOf { (it.lat - 45.5) * 111_320 }
+        val rail = shapesOf(roads(true)).rails.first { r -> r.all { it.lon > 9.1 } }
+        assertEquals(-half - edge, rail.end(), 2.0)
+        // Lo stesso se sul ponte ci passa il viaggio.
+        val trip = listOf(at(0.0, -90.0), at(0.0, y), at(0.0, 90.0))
+        val rims = RoadShapes(45.5).build(roads(true), emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.MAIN))).borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot.all { it.lon > 9.1 } && b.foot.any { abs(it.lat - 45.5) * 111_320 < 1 } }
+        assertEquals(-half - edge, rims.single().foot.end(), 2.0)
+    }
+
     /** Una rampa più larga della strada in cui entra sporge dall'altra parte: lo spartitraffico si ripassa, se no lì si interromperebbe. */
     @Test
     fun aWideRampDoesNotCoverTheMedian() {

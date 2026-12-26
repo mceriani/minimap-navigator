@@ -915,8 +915,9 @@ class MapTest {
         // Una strada a terra per parte, già attaccata al bordo del viadotto.
         fun beside(more: Double) = listOf(-1, 1).map { street(at(-280.0, it * (y + wide + more)), at(280.0, it * (y + wide + more)), size = RoadWidths.MAIN, half = true) }
         fun viaduct(y: Double) = listOf(bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y)))
-        val drawn = apart(viaduct(y) + beside(0.0))
-        assertTrue("${drawn.map { it.y(0.0) }}", drawn[1].y(0.0) - drawn[0].y(0.0) > wide + 2)
+        // Dall'altra parte ne ha un'altra: non può farsi più in là lei.
+        val drawn = apart(viaduct(y) + beside(0.0) + beside(wide))
+        assertTrue("${drawn.map { it.y(0.0) }}", drawn[1].y(0.0) - drawn[0].y(0.0) > wide + 1.5)
         fun rails(more: Double) = shapes(viaduct(wide / 2 + 3) + beside(5.5 + more), 16.0).rails.map { r -> abs(r[r.size / 2].lat - 45.5) * 111_320 }
         assertEquals("${rails(-2.0)}", 2, rails(-2.0).count { it > wide + 2 })
         // Una rampa che gli si avvicina e subito se ne va non lo fa comparire: sarebbe una riga corta in mezzo all'asfalto.

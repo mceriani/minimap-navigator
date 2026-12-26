@@ -1330,7 +1330,9 @@ class RoadShapes(lat: Double) {
                     val a = i
                     while (i < pts.size && on[i]) i++
                     val z = i - 1
-                    if ((z - a) * TWIN_STEP_M < BESIDE_M || (a..z).count { k -> rest[k].let { it != null && it > edge * TWIN_SEEN } } * TWIN_STEP_M < BESIDE_M) continue
+                    // Una rampa che da terra sale sul suo ponte accanto al viadotto: finché è a terra tra le due c'è già il bordo del viadotto, e la riga lo continua.
+                    val climbs = (a..z).any { above[it] } && (a..z).any { k -> !above[k] && deck(pts[k], dirs[k]) && rest[k] != null }
+                    if ((z - a) * TWIN_STEP_M < BESIDE_M || !climbs && (a..z).count { k -> rest[k].let { it != null && it > edge * TWIN_SEEN } } * TWIN_STEP_M < BESIDE_M) continue
                     // Dove comincia il terreno la riga gli si attacca intera; dove le due si uniscono finisce a punta.
                     fun merges(k: Int) = if (k in rest.indices) !apart[k] else pts[k.coerceIn(rest.indices)].let { p ->
                         // La strada finisce qui: se non ne continua un'altra, anche la riga.

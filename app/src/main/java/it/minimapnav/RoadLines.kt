@@ -175,6 +175,9 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
         private const val PEEPS = 0.2
         /** Di quanto si può spostare una rotonda perché il viadotto accanto non la copra più di quanto fa davvero. */
         private const val ROUNDABOUT_M = 12.0
+        /** Quanta isola deve restare in vista, e quanto ne copre ancora il bordo del viadotto. */
+        private const val ISLE_M = 8.0
+        private const val EDGE_M = 1.5
         /** Coseno sotto cui una strada incrocia l'altra, e non le corre accanto. */
         private const val CROSSED = 0.7
         /** Quanto spazio deve mancare perché una carreggiata si scosti anche per l'altra. */
@@ -938,7 +941,7 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                     // Il viadotto l'ha già spostata: lei non deve spingere lui.
                     for (q in apart) if (q.seg.path in led && q.path.level > q.seg.path.level) q.much = 0.0
                     // Chi ci arriva si sposta quanto lei, se no resterebbe staccato.
-                    for (n in sliding) if (led.any { it.rail === n.rail }) n.most = max(n.most, ROUNDABOUT_M)
+                    for (n in sliding) for ((ring, by) in led) if (ring.rail === n.rail) n.most = max(n.most, by)
                     ease()
                     settle()
                 }
@@ -1085,10 +1088,10 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
 
         /**
          * Una rotonda sotto o accanto a un viadotto si sposta intera insieme a lui: aprendosi, il viadotto la coprirebbe tutta, e le strade finirebbero
-         * contro il suo bordo. Ne resta scoperto quanto se ne vede davvero. Restituisce quelle spostate.
+         * contro il suo bordo. Ne resta scoperto quanto se ne vede davvero. Restituisce quelle spostate, e di quanto.
          */
-        private fun follow(paths: List<Path>, trip: Double): Set<Path> {
-            val led = LinkedHashSet<Path>()
+        private fun follow(paths: List<Path>, trip: Double): Map<Path, Double> {
+            val led = LinkedHashMap<Path, Double>()
             for (p in paths) {
                 if (p.nodes.first() !== p.nodes.last()) continue
                 val l = p.nodes.drop(1)
@@ -1114,11 +1117,14 @@ class RoadLines private constructor(val roads: List<DrawnRoad>, /** La mezzeria 
                 // Da che parte sporge. Se è tutta sotto resta dov'è.
                 val right = r - trueHigh; val left = r + trueLow
                 if (max(right, left) <= 0) continue
-                val by = (if (right >= left) max(0.0, high - trueHigh) else min(0.0, low - trueLow)).coerceIn(-ROUNDABOUT_M, ROUNDABOUT_M)
+                // Di solito basta poco. Di più solo se dell'isola si vedrebbe appena una scheggia: una rotonda grande si riconosce lo stesso, e resta al suo posto.
+                val isle = r - half
+                val most = (min(isle * 2, ISLE_M) + EDGE_M - isle + (if (right >= left) high else -low)).coerceAtMost(ROUNDABOUT_M).coerceAtLeast(half)
+                val by = (if (right >= left) max(0.0, high - trueHigh) else min(0.0, low - trueLow)).coerceIn(-most, most)
                 if (abs(by) < 0.1) continue
                 for (n in l) { n.dx = -u.y * by; n.dy = u.x * by }
                 p.rail?.let { rail -> for (i in rail.indices) rail[i] = P(rail[i].x - u.y * by, rail[i].y + u.x * by) }
-                led.add(p)
+                led[p] = abs(by)
             }
             return led
         }

@@ -955,13 +955,13 @@ class MapTest {
     @Test
     fun aSmallRoundaboutIsNotLostUnderAWiderViaduct() {
         val y = 3.5
-        val ring = street(*(0..16).map { val a = 2 * PI * (it % 16) / 16; at(9 * cos(a), -16 + 9 * Math.sin(a)) }.toTypedArray(), half = true)
+        val ring = street(*(0..16).map { val a = 2 * PI * (it % 16) / 16; at(9 * cos(a), -11 + 9 * Math.sin(a)) }.toTypedArray(), half = true)
         val drawn = apart(listOf(ring, bridge(at(-280.0, -y), at(280.0, -y)), bridge(at(280.0, y), at(-280.0, y))))
         val middle = drawn[0].let { r -> (r.minOf { it.second } + r.maxOf { it.second }) / 2 }
         val half = RoadWidths.drawn(ring, 16.0) * Geo.metersPerDp(16.0, 45.5) / 2
-        assertTrue("$middle", middle < -16 - half - 1)
-        // Il centro dell'isola resta fuori dal viadotto, com'è davvero.
-        assertTrue("$middle ${drawn[1].y(0.0)}", middle < drawn[1].y(0.0) - lane() / 2)
+        val edge = drawn[1].y(0.0) - lane() / 2
+        // Il centro dell'isola resta fuori dal viadotto, com'è davvero, e l'isola non è una scheggia.
+        assertTrue("$middle $edge $half", middle + 9 - half < edge + 0.5)
     }
 
     /** Un viadotto che si allarga fa spostare la strada a terra che gli corre accanto: nella realtà si vede, e ne resta in vista almeno metà. */

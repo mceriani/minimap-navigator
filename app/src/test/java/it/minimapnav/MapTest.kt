@@ -1203,6 +1203,49 @@ class MapTest {
         assertEquals(0, s.borders.count { b -> b.with == RoadWidths.MAIN && b.size == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } })
     }
 
+    /** Anche accanto alla strada del viaggio l'uscita è un'altra strada, e tra le due va la riga: è lì che serve di più. */
+    @Test
+    fun aRampBesideTheTripHasALine() {
+        val half = RoadWidths.ridden.at(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        val trip = listOf(at(-280.0, 0.0), at(280.0, 0.0))
+        fun lines(y: Double) = RoadShapes(45.5).build(listOf(carriageway(trip[0], trip[1]), street(at(-200.0, -60.0), at(-120.0, y), at(60.0, y), at(140.0, 0.0), size = RoadWidths.MAIN, half = true, ramp = true)),
+            emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.MAIN))).borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot.all { it.lat < 45.5 } }
+        val line = lines(-half * 1.5).single()
+        assertTrue(line.foot.minOf { it.lon } < at(-110.0, 0.0).lon && line.foot.maxOf { it.lon } > at(60.0, 0.0).lon)
+        assertTrue(line.foot.all { abs((45.5 - it.lat) * 111_320 - half) < 0.5 })
+        assertEquals(0, lines(-half * 0.5).size)
+    }
+
+    /** Di una rampa che da terra sale sul viadotto si vede poco, ma finché è a terra c'è già il bordo del viadotto: sul ponte la riga lo continua. */
+    @Test
+    fun theLineGoesOnWhereARampClimbsOntoTheViaduct() {
+        val y = -RoadWidths.edge(16.0) / 2 * Geo.metersPerDp(16.0, 45.5) * 2.4
+        fun ramp(a: Double, b: Double, up: Boolean) = DrawnRoad(listOf(at(a, y), at(b, y)), RoadWidths.MAIN, half = true, ramp = true, tunnel = false, private = false, bridge = up, layer = if (up) 1 else 0)
+        fun lines(up: Boolean) = shapesOf(listOf(bridge(at(-280.0, 0.0), at(280.0, 0.0)), ramp(-150.0, 0.0, false), ramp(0.0, 150.0, up))).borders.count { b -> b.with == RoadWidths.MAIN && b.foot.all { it.lat < 45.5 } }
+        assertEquals(1, lines(true))
+        assertEquals(0, lines(false))
+    }
+
+    /** Il viaggio passa su un viadotto sopra una rotonda e le vie che ci arrivano: restano tutte sotto, e il bordo del ponte non si interrompe. */
+    @Test
+    fun theTripOnAViaductPassesWholeOverARoundabout() {
+        val half = RoadWidths.ridden.at(16.0) * Geo.metersPerDp(16.0, 45.5) / 2
+        val trip = (-28..28).map { at(it * 10.0, 0.0) }
+        val viaduct = DrawnRoad(trip, RoadWidths.FAST, half = true, ramp = false, tunnel = false, private = false, bridge = true, layer = 1)
+        val ring = street(*(0..16).map { val a = 2 * PI * (it % 16) / 16; at(14 * cos(a), -8 + 14 * Math.sin(a)) }.toTypedArray(), size = RoadWidths.MAIN, half = true)
+        fun build(vararg roads: DrawnRoad) = RoadShapes(45.5).build(roads.toList() + viaduct, emptyList(), at(0.0, 0.0), 16.0, 300.0, 300.0, trip, listOf(RoadShapes.Ridden(trip, RoadWidths.FAST)))
+        /** Quanti metri di bordo ci sono dalla parte della rotonda, tra due punti lungo il ponte. */
+        fun edge(s: RoadShapes.Shapes, from: Double, to: Double) = s.borders.filter { b -> b.with == RoadShapes.RIDDEN && b.foot[0].lat < 45.5 }
+            .sumOf { b -> b.foot.filter { it.lon > at(from, 0.0).lon && it.lon < at(to, 0.0).lon }.let { if (it.size > 1) DemoRoute.length(it) else 0.0 } }
+        assertTrue(build(ring).rings.single().low)
+        // Una via che comincia sotto al ponte e poi se ne va.
+        val leaves = carriageway(at(0.0, -half * 0.6), at(60.0, -half * 0.8), at(120.0, -90.0))
+        assertTrue("${edge(build(leaves), 5.0, 60.0)}", edge(build(leaves), 5.0, 60.0) > 50)
+        // Una rampa che scende dal ponte ed entra nella rotonda.
+        val ramp = street(at(180.0, -half * 1.2), at(60.0, -half * 1.2), at(14.0, -8.0), size = RoadWidths.FAST, half = true, ramp = true)
+        assertTrue("${edge(build(ring, ramp), -20.0, 10.0)}", edge(build(ring, ramp), -20.0, 10.0) > 25)
+    }
+
     /** Quando la rampa comincia a girare la riga va avanti fino a dove in mezzo si apre il terreno: se no resterebbe una fessura da sola. */
     @Test
     fun theLineBesideARampReachesTheGround() {

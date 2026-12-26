@@ -9,6 +9,8 @@ import kotlin.math.min
  */
 object RoadWidths {
     /** Le grandezze di strada. Le stradine di servizio stanno sotto a tutte. */
+    /** Le strade sterrate senza nome, tra i campi: tratteggiate (vedi [Tracks]), non hanno una larghezza come le altre. */
+    const val TRACK = -2
     const val SERVICE = -1
     const val STREET = 0
     const val MAIN = 1
@@ -32,6 +34,7 @@ object RoadWidths {
     private val ZOOMS = listOf(12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0)
     val street = Table(ZOOMS, listOf(1.5, 1.75, 2.25, 6.1, 14.63, 19.8, 24.0))
     val service = Table(ZOOMS, listOf(0.4, 0.8, 1.2, 3.4, 8.0, 10.5, 13.0))
+    val track = Table(ZOOMS, listOf(0.8, 1.2, 1.6, 2.4, 4.0, 5.2, 6.5))
     val main = street.times(1.5)
     val fast = street.times(2.0)
 

@@ -682,6 +682,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 if (r.quiet) addBooleanProperty("spenta", true)
                 if (r.ramp) addNumberProperty("ramp", 1)
             } }),
+            MapStyle.TRACK_SOURCE to FeatureCollection.fromFeatures(made.tracks.map { Feature.fromGeometry(line(it)) }),
             MapStyle.ROAD_SOURCE to FeatureCollection.fromFeatures((made.shapes.roads.map { it to false } + made.shapes.bridges.map { it to true }).map { (r, over) -> Feature.fromGeometry(line(r.points)).apply {
                 addStringProperty("class", MapStyle.roadClass(r.size))
                 if (r.ramp) addNumberProperty("ramp", 1)

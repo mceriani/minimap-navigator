@@ -19,8 +19,8 @@ object WholeRoads {
     /** Un pezzo di strada dentro il suo riquadro, e se il bordo lo taglia all'inizio e alla fine. */
     private class Piece(val road: DrawnRoad, val points: List<P>, val cutStart: Boolean, val cutEnd: Boolean)
 
-    fun of(tiles: Collection<RoadTile>): List<DrawnRoad> {
-        val origin = tiles.firstNotNullOfOrNull { it.drawn.firstOrNull() }?.points?.first() ?: return emptyList()
+    fun of(tiles: Collection<RoadTile>, roads: (RoadTile) -> List<DrawnRoad> = { it.drawn }): List<DrawnRoad> {
+        val origin = tiles.firstNotNullOfOrNull { roads(it).firstOrNull() }?.points?.first() ?: return emptyList()
         val kx = KY * cos(Math.toRadians(origin.lat))
         fun xy(p: LL) = P((p.lon - origin.lon) * kx, (p.lat - origin.lat) * KY)
         val out = ArrayList<DrawnRoad>()
@@ -28,8 +28,8 @@ object WholeRoads {
         fun back(r: DrawnRoad, l: List<P>) = r.along(l.map { LL(origin.lat + it.y / KY, origin.lon + it.x / kx) })
         for (t in tiles) {
             val s = t.square
-            if (s == null) { out.addAll(t.drawn); continue }
-            for (r in t.drawn) {
+            if (s == null) { out.addAll(roads(t)); continue }
+            for (r in roads(t)) {
                 if (r.points.all { it in s }) { out.add(r); continue }
                 for (p in inside(r, r.points.map(::xy), xy(LL(s.south, s.west)), xy(LL(s.north, s.east)))) if (p.cutStart || p.cutEnd) cut.add(p) else out.add(back(r, p.points))
             }

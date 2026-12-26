@@ -14,7 +14,9 @@ import kotlin.math.min
  */
 class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: List<DrawnRoad>,
                                 /** Le stradine per cui si è dovuto scegliere, ognuna con la sua scelta. */
-                                private val chosen: List<DrawnRoad> = emptyList()) {
+                                private val chosen: List<DrawnRoad> = emptyList(),
+                                /** Le strade di campagna da tratteggiare: le altre sono già tra [roads]. */
+                                val tracks: List<DrawnRoad> = emptyList()) {
     private class P(val x: Double, val y: Double)
     private class Seg(val a: P, val b: P, val of: Any?) {
         val length = hypot(b.x - a.x, b.y - a.y)
@@ -95,13 +97,19 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
          */
         fun of(tiles: Set<RoadTile>, before: Lanes?, seen: (LL) -> Boolean = { false }): Lanes {
             if (before != null && before.tiles == tiles) return before
-            val whole = WholeRoads.of(tiles)
-            val origin = whole.firstOrNull()?.points?.first() ?: return Lanes(tiles, whole)
+            val paved = WholeRoads.of(tiles)
+            val country = WholeRoads.of(tiles) { it.tracks }
+            val origin = (paved.firstOrNull() ?: country.firstOrNull())?.points?.first() ?: return Lanes(tiles, paved)
             val kx = KY * cos(Math.toRadians(origin.lat))
             fun xy(p: LL) = P((p.lon - origin.lon) * kx, (p.lat - origin.lat) * KY)
             val names = Near()
             for (t in tiles) for (n in t.names) names.add(n.points.map(::xy))
             fun named(p: P) = names.at(p).any { it.distance(p) < TOUCH_M }
+            fun halves(r: DrawnRoad) = r.points.map(::xy).zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) }
+            // Una strada di campagna con il suo nome è una via come le altre: chi guida la conta, e le indicazioni la chiamano per nome.
+            val (known, others) = country.partition { r -> halves(r).let { l -> l.count(::named) * 2 >= l.size } }
+            val (narrow, tracks) = others.partition { it.size == RoadWidths.SERVICE }
+            val whole = paved + known.map { it.street() } + narrow
             fun back(p: P) = LL(origin.lat + p.y / KY, origin.lon + p.x / kx)
             val old = Near()
             for (r in before?.chosen.orEmpty()) if (r.points.any(seen)) old.add(r.points.map(::xy), r.quiet)
@@ -111,7 +119,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             // sottile come le corsie dei parcheggi.
             val all = withoutStumps(whole, ::xy, ::back).map { r ->
                 if (!r.closed) return@map r
-                val halves = r.points.map(::xy).zipWithNext { a, b -> P((a.x + b.x) / 2, (a.y + b.y) / 2) }
+                val halves = halves(r)
                 val votes = halves.mapNotNull(::was)
                 val quiet = if (votes.isEmpty()) r.quiet && halves.none(::named) else votes.count { it } * 2 > votes.size
                 r.along(r.points, quiet, if (quiet) RoadWidths.SERVICE else r.size)
@@ -157,7 +165,7 @@ class Lanes private constructor(private val tiles: Set<RoadTile>, val roads: Lis
             }
             if (before != null) for (l in lanes) keep(l, ::was) { p -> crossing(l, p, streets, every) }
             val chosen = lanes.flatMap { l -> split(l, ::back) }
-            return Lanes(tiles, Ramps.slim(all.filterNot(::unknown) + chosen), chosen + all.filter { it.closed })
+            return Lanes(tiles, Ramps.slim(all.filterNot(::unknown) + chosen), chosen + all.filter { it.closed }, tracks)
         }
 
         /** Da un incrocio all'altro, la scelta di prima ([was], null dove non si vedeva) al posto di quella di adesso. */

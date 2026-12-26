@@ -26,6 +26,8 @@ class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp
     fun raised(layer: Int) = DrawnRoad(points, size, half, ramp, tunnel, private, true, quiet, layer, closed, slim)
     /** La stessa rampa, più stretta. */
     fun slim() = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed, true)
+    /** La stessa strada, larga e aperta come una via. */
+    fun street() = DrawnRoad(points, RoadWidths.STREET, half, ramp, tunnel, private = false, bridge = bridge, quiet = false, layer = layer)
     /** Uguale per due pezzi che possono essere la stessa strada. */
     val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
 }
@@ -79,12 +81,14 @@ class Building(val rings: List<List<LL>>, val heightM: Double, val whole: Boolea
 
 /**
  * Quello che l'app legge per conto suo in un riquadro di zoom 14. Per percorso, indicazioni e frecce: strade, nomi delle vie e parcheggi.
- * Per disegnare: tutte le strade con la loro grandezza ([drawn]), i distributori e i prati.
+ * Per disegnare: tutte le strade con la loro grandezza ([drawn]), quelle di campagna ([tracks]), i distributori e i prati.
  */
 class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: List<Parking>, val drawn: List<DrawnRoad> = emptyList(),
                val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(),
                /** Il riquadro senza il margine, che ripete quello che c'è nei riquadri accanto. */
-               val square: Square? = null, readBuildings: () -> List<Building> = { emptyList() }) {
+               val square: Square? = null,
+               /** Le strade tra i campi e nei boschi: larghe come una stradina se sono asfaltate, se no [RoadWidths.TRACK]. Come si disegnano lo decide [Lanes]. */
+               val tracks: List<DrawnRoad> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
     class Square(x: Int, y: Int) {
         val west = x * 360.0 / Geo.TILES - 180
         val east = (x + 1) * 360.0 / Geo.TILES - 180
@@ -112,6 +116,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
             val drawn = ArrayList<DrawnRoad>()
             val fuels = ArrayList<LL>()
             val greens = ArrayList<Green>()
+            val tracks = ArrayList<DrawnRoad>()
             val tile = Reader(bytes, 0, bytes.size)
             while (tile.next()) {
                 if (tile.field != 3) { tile.skip(); continue }
@@ -119,6 +124,12 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                 when (layer.name) {
                     "transportation" -> layer.each(LINE) { tags, lines ->
                         val cls = tags["class"] as? String ?: return@each
+                        if (cls == MapStyle.TRACK) {
+                            val size = if (tags["surface"] == "paved") RoadWidths.SERVICE else RoadWidths.TRACK
+                            for (l in lines()) if (l.size >= 2) tracks.add(DrawnRoad(l, size, half = false, ramp = false, tunnel = tags["brunnel"] == "tunnel", private = MapStyle.isPrivate(tags),
+                                bridge = tags["brunnel"] == "bridge", quiet = MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0))
+                            return@each
+                        }
                         // Una via chiusa c'è sempre: chi ci abita la cerca. Quanto è larga lo decide [Lanes], che sa se ha un nome.
                         val closed = MapStyle.isClosedStreet(cls, tags)
                         val size = MapStyle.sizeOf(cls) ?: return@each
@@ -149,7 +160,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                     }
                 }
             }
-            return RoadTile(roads, names, parkings, drawn, fuels, greens, Square(x, y)) { buildings(data, x, y) }
+            return RoadTile(roads, names, parkings, drawn, fuels, greens, Square(x, y), tracks) { buildings(data, x, y) }
         }
 
         private fun buildings(data: ByteArray, x: Int, y: Int): List<Building> {

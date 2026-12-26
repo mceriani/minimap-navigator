@@ -96,7 +96,7 @@ class MapTest {
             // Le stradine dove si abita non spariscono mai, nemmeno con "Minimo": quelle private solo con il loro interruttore.
             assertEquals(MapStyle.Option.MINOR_ROADS !in opts, layer("servizio").getJSONArray("filter").toString().contains("driveway"))
             // Le sterrate stanno sotto a tutte le strade asfaltate, e sono tratteggiate.
-            assertEquals(MapStyle.Option.TRACKS in opts, ids.contains("sterrate"))
+            assertEquals(MapStyle.Option.DIRT_ROADS in opts, ids.contains("sterrate"))
             if (ids.contains("sterrate")) {
                 assertTrue(ids.indexOf("sterrate") < ids.indexOf("servizio-bordo"))
                 assertTrue(layer("sterrate").getJSONObject("paint").has("line-dasharray"))
@@ -523,7 +523,7 @@ class MapTest {
             assertTrue(far.containsAll(MapStyle.ROAD_LAYERS.toList()))
             for (id in far) {
                 val near = layers["$id-vicino"]!!
-                assertEquals(MapStyle.ROAD_SOURCE, near.getString("source"))
+                assertEquals(if (id == "sterrate") MapStyle.TRACK_SOURCE else MapStyle.ROAD_SOURCE, near.getString("source"))
                 assertEquals("${style.name}, $id", layers[id]!!.getJSONObject("paint").toString(), near.getJSONObject("paint").toString())
             }
         }
@@ -1056,6 +1056,46 @@ class MapTest {
             else -> error(op)
         }
         return (of(e) as Number).toDouble()
+    }
+
+    /** Una strada di campagna con un nome è una via come le altre; senza, è tratteggiata, e il tratteggio comincia sul bordo della strada da cui si stacca. */
+    @Test
+    fun aCountryRoadIsAlwaysOnTheMap() {
+        val road = street(at(-300.0, 0.0), at(300.0, 0.0))
+        val z = 15.918
+        fun track(vararg p: LL, size: Int = RoadWidths.TRACK) = DrawnRoad(p.toList(), size, half = false, ramp = false, tunnel = false, private = true)
+        fun picture(name: Boolean, vararg tracks: DrawnRoad): RoadPicture {
+            val names = if (name) listOf(NamedLine("Strada di prova", tracks[0].points)) else emptyList()
+            return RoadPicture.of(RoadPicture.View(at(0.0, -40.0), 0.0, z, 150.0, true), listOf(RoadTile(emptyList(), names, emptyList(), listOf(road), tracks = tracks.toList())), null, 0.0, 0.0, false, emptyList(), emptyList(), emptyList())
+        }
+        fun length(l: List<List<LL>>) = l.sumOf { DemoRoute.length(it) }
+        val field = track(at(0.0, 100.0), at(0.0, 0.0))
+        val edge = (RoadWidths.street.at(z) + RoadWidths.edge(z)) / 2 * Geo.metersPerDp(z, 45.5)
+        picture(false, field).let { p ->
+            assertTrue(p.shapes.roads.none { r -> r.points.any { it.lat > at(0.0, 20.0).lat } })
+            val dash = p.tracks.single()
+            // Il primo tratto parte dalla strada, che nei dati è la fine, e tocca il suo bordo.
+            assertEquals(edge, meters(dash.first(), at(0.0, 0.0)), 2.6)
+            assertTrue(meters(dash.first(), at(0.0, 0.0)) < edge)
+            assertEquals(0.0, meters(dash.last(), at(0.0, 100.0)), 0.1)
+        }
+        // Tra due strade comincia da tutte e due.
+        picture(false, field, track(at(-60.0, 0.0), at(-60.0, 60.0), at(60.0, 60.0), at(60.0, 0.0))).tracks.let { l ->
+            val near = l.filter { it.first().lat < at(0.0, edge).lat }
+            assertEquals(3, near.size)
+            assertEquals(100 + 240 - 3 * edge, length(l), 6.0)
+        }
+        // Con il suo nome, anche se privata.
+        picture(true, field).let { p ->
+            assertEquals(emptyList<List<LL>>(), p.tracks)
+            assertTrue(p.shapes.roads.any { r -> r.size == RoadWidths.STREET && !r.quiet && r.points.any { meters(it, at(0.0, 100.0)) < 1 } })
+        }
+        // Asfaltata e senza nome è una stradina.
+        val paved = DrawnRoad(field.points, RoadWidths.SERVICE, half = false, ramp = false, tunnel = false, private = false)
+        picture(false, paved).let { p ->
+            assertEquals(emptyList<List<LL>>(), p.tracks)
+            assertTrue(p.nearLanes.any { r -> r.points.any { meters(it, at(0.0, 100.0)) < 1 } })
+        }
     }
 
     /** Un viadotto che si allarga fa spostare la strada a terra che gli corre accanto: nella realtà si vede, e ne resta in vista almeno metà. */
@@ -1804,8 +1844,10 @@ val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it
         fun set(vararg n: String) = n.map { o.getValue(it) }.toSet()
         assertEquals(MapStyle.Option.DEFAULT, MapStyle.Option.load(null, null))
         // Salvate dalla 0.3, che non conosceva i palazzi: dopo l'aggiornamento restano accesi.
-        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
-        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS"), MapStyle.Option.load("", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS", "DIRT_ROADS", "ONEWAY", "NAMES"), MapStyle.Option.load("ONEWAY,NAMES", null))
+        assertEquals(set("GREEN", "MINOR_ROADS", "BUILDINGS", "LIGHTS", "DIRT_ROADS"), MapStyle.Option.load("", null))
+        // Fino alla 0.5 le sterrate partivano spente, e da spente sono state salvate: ora si vedono anche lì. Gli altri interruttori restano com'erano.
+        assertEquals(set("NAMES", "DIRT_ROADS"), MapStyle.Option.load("NAMES", MapStyle.Option.names(MapStyle.Option.values().toList()).replace("DIRT_ROADS", "TRACKS")))
         // Salvate da questa versione: se li ho spenti restano spenti.
         val known = MapStyle.Option.names(MapStyle.Option.values().toList())
         assertEquals(set("ONEWAY"), MapStyle.Option.load("ONEWAY", known))
@@ -1952,7 +1994,7 @@ val outer = listOf(-40.0, 40.0).flatMap { listOf(street(at(it - 12, 11.0), at(it
             o.getString("id") to o.getJSONObject("fields").keys().asSequence().toSet()
         }
         println("Campi: $fields")
-        assertTrue(fields["transportation"]!!.containsAll(listOf("class", "oneway", "brunnel", "ramp")))
+        assertTrue(fields["transportation"]!!.containsAll(listOf("class", "oneway", "brunnel", "ramp", "surface")))
         assertTrue(fields["building"]!!.contains("render_height"))
         assertTrue(fields["transportation_name"]!!.containsAll(listOf("name", "ref", "class")))
         assertTrue(fields["building"]!!.containsAll(listOf("render_height", "render_min_height")))

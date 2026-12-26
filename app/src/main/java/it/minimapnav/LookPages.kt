@@ -131,7 +131,7 @@ object LookPages {
     val GROUPS: List<Pair<String, List<MapStyle.Option>>> = listOf(
         "" to listOf(MapStyle.Option.FOCUS),
         "Strade" to listOf(MapStyle.Option.NAMES, MapStyle.Option.SHIELDS, MapStyle.Option.ONEWAY, MapStyle.Option.BRIDGES,
-            MapStyle.Option.MINOR_ROADS, MapStyle.Option.TRACKS),
+            MapStyle.Option.MINOR_ROADS, MapStyle.Option.DIRT_ROADS),
         "Palazzi e verde" to listOf(MapStyle.Option.BUILDINGS, MapStyle.Option.HEIGHTS, MapStyle.Option.GREEN),
         "Simboli" to listOf(MapStyle.Option.LIGHTS, MapStyle.Option.FUEL, MapStyle.Option.PARKING),
     )

@@ -22,6 +22,8 @@ object MapStyle {
     /** Le strade su cui può passare il viaggio demo: niente passi carrai, parcheggi e strade private. */
     val DEMO_ROADS = HIGHWAYS + MAINS + "minor"
 
+    const val TRACK = "track"
+
     /** La grandezza con cui si disegna una strada (vedi [RoadWidths]), o null se non si disegna. */
     fun sizeOf(cls: String): Int? = when (cls) {
         in STREETS -> RoadWidths.STREET
@@ -76,6 +78,7 @@ object MapStyle {
     /** Lo stesso per le stradine: da vicino le disegna l'app, che riconosce le corsie di parcheggio (vedi [Lanes]). */
     val FAR_LANES = arrayOf("servizio-bordo", "servizio")
     const val LANE_SOURCE = "stradine"
+    const val TRACK_SOURCE = "sterrate"
     /** Lo stesso per le strade vere: da vicino l'app toglie il tratto che si percorre, che ha la sua strada (vedi [RoadShapes.Shapes.roads]). */
     const val ROAD_SOURCE = "strade"
     private const val NEAR = "-vicino"
@@ -116,7 +119,8 @@ object MapStyle {
         /** Accessi privati, passi carrai e corsie dei parcheggi. Le stradine dove si abita ci sono sempre, vedi [localRoads]. */
         MINOR_ROADS("Strade private e accessi", true),
         /** Strade di campagna non asfaltate: tratteggiate, per non confonderle con le altre. */
-        TRACKS("Strade sterrate", false),
+        // Fino alla 0.5 si chiamava TRACKS e partiva spento: con un nome nuovo parte acceso anche su chi l'app ce l'ha già.
+        DIRT_ROADS("Strade sterrate", true),
         ONEWAY("Frecce sensi unici", true),
         BRIDGES("Gallerie e ponti", true),
         LIGHTS("Semafori", true),
@@ -244,10 +248,12 @@ object MapStyle {
         val quiet = quiet(s)
         if (bridges) put("gallerie-servizio", "line", SOURCE, obj("line-color" to hex(blend(s.ground, s.service, 0.35f)), "line-width" to width(RoadWidths.SERVICE)),
             ROUND, ex("all", service, IN_TUNNEL), 14.0, "transportation")
-        // Le sterrate stanno sotto a tutte le strade asfaltate: sottili, tratteggiate e senza bordo.
-        if (Option.TRACKS in options) {
-            put("sterrate", "line", SOURCE, obj("line-color" to hex(s.track), "line-width" to byZoom(12 to 0.8, 15 to 1.6, 17 to 2.6),
-                "line-dasharray" to ex(3, 2)), filter = inClass(listOf("track")), minzoom = 13.0, sourceLayer = "transportation")
+        // Le sterrate stanno sotto a tutte le strade asfaltate: più sottili, tratteggiate e senza bordo. Da vicino quelle con un nome sono vie come le
+        // altre, e le altre le prepara l'app (vedi [Tracks]).
+        if (Option.DIRT_ROADS in options) {
+            val dashes = obj("line-color" to hex(s.track), "line-width" to byZoom(RoadWidths.track), "line-dasharray" to ex(3, 2))
+            put("sterrate", "line", SOURCE, dashes, filter = inClass(listOf(TRACK)), minzoom = 13.0, sourceLayer = "transportation")
+            put("sterrate$NEAR", "line", TRACK_SOURCE, dashes, obj("line-join" to "round"), minzoom = ROADS_MIN_ZOOM)
         }
         val openService = ex("all", service, ex("!", IN_TUNNEL))
         /** Larghezza delle stradine, con le corsie di parcheggio e le vie private ([thin]) più sottili. */
@@ -443,7 +449,7 @@ object MapStyle {
 
         val sources = JSONObject().put(SOURCE, obj("type" to "vector", "url" to SOURCE_URL))
         for (id in listOf(ARROW_SOURCE, LIGHT_SOURCE, ROUTE_LIGHT_SOURCE, PARKING_SOURCE, FUEL_SOURCE, HUD_SOURCE, CLEAR_SOURCE, ROUTE_SOURCE,
-            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SEAM_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE, ROAD_SOURCE)) {
+            RIDDEN_SOURCE, JOINT_SOURCE, ISLAND_SOURCE, RAIL_SOURCE, SEAM_SOURCE, SHADOW_SOURCE, HOUSE_SOURCE, PASSAGE_SOURCE, BORDER_SOURCE, LANE_SOURCE, TRACK_SOURCE, ROAD_SOURCE)) {
             val o = obj("type" to "geojson", "data" to obj("type" to "FeatureCollection", "features" to JSONArray()))
             // Senza, MapLibre semplifica le curve piccole e le rotonde diventano ottagoni.
             when (id) {

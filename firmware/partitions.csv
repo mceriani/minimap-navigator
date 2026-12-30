@@ -1,0 +1,7 @@
+# Due copie del firmware: quella nuova si scrive in quella che non si sta usando.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x10000,  0x8000
+otadata,  data, ota,     0x18000,  0x2000
+phy_init, data, phy,     0x1a000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x400000
+ota_1,    app,  ota_1,   0x420000, 0x400000

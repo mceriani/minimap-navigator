@@ -35,6 +35,9 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact .
       - name: Pubblicazione della mappa, con un GitHub finto
         run: python3 scripts/mappa/prova_pubblica.py 30
+      # Il firmware del display compilato per il computer: le prove dell'app gli parlano come al display vero.
+      - name: Prove del display
+        run: make -C firmware/prove prove schermo
       - name: Prove automatiche
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Compila APK

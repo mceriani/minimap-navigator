@@ -10,3 +10,8 @@ local.properties
 *.p12
 .env
 secrets.properties
+
+# Firmware
+firmware/**/managed_components/
+firmware/**/sdkconfig
+firmware/**/sdkconfig.old

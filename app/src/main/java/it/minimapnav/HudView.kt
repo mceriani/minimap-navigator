@@ -16,6 +16,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -102,9 +103,6 @@ class HudView(context: Context) : View(context) {
     /** Metri e secondi che mancano all'arrivo, null senza percorso. */
     var remainingM: Double? = null
     var remainingS: Double? = null
-    /** true mentre è aperto il menu (tasto con le tre righe). */
-    var menuOpen = false
-    private val menuRows = LinkedHashMap<Button, RectF>()
     /** Spazio libero per la mappa tra il riquadro in alto e la barra in basso (dall'ultimo disegno). */
     private val freeArea = RectF()
 
@@ -115,15 +113,16 @@ class HudView(context: Context) : View(context) {
     fun viewRadiusPx(w: Float, h: Float): Float = if (round) circle(w, h).third else min(w, h) * 0.75f
 
     /** Tasti disegnati sullo schermo: cosa fanno e dove sono (per capire cosa è stato toccato). */
-    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, TOLLS, STYLE, DETAIL, VIEW, LABELS, BARS, OPTIONS, VOICE, DEMO, LICENSES, PAUSE }
-    /** true durante un viaggio vero: c'è il tasto "strada chiusa", e nel menu come finirlo. */
+    enum class Button { MENU, SEARCH, CLOSED, END, REOPEN, PAUSE, FASTER }
+    /** true durante un viaggio vero: c'è il tasto "strada chiusa". */
     var traveling = false
-    /** Quante strade chiuse si possono annullare. */
-    var closedRoads = 0
     /** Appena segnalata una strada chiusa, il tasto per ripensarci sta lì accanto. */
     var offerUndo = false
-    /** I percorsi possono passare da strade a pedaggio. */
-    var tolls = true
+    /** Vista tonda: il tasto "strada chiusa" comparso da solo dopo un'uscita dal percorso, vedi [ClosedOffer.side]. */
+    var closedSide = 0
+    /** Dove era il tasto: "Annulla" compare lì, dove c'è già il dito. */
+    private var undoSide = -1
+    private var sideButton: Pair<Button, RectF>? = null
     private val buttons = LinkedHashMap<Button, RectF>()
     /** true durante la simulazione senza destinazione, anche mentre si prepara. */
     var demoRunning = false
@@ -132,30 +131,14 @@ class HudView(context: Context) : View(context) {
     /** La simulazione è partita e si può mettere in pausa. */
     var canPause = false
     var paused = false
-    /** Nome del livello di dettaglio attuale, scritto sul tasto. */
-    var detailLabel = MapStyle.Detail.MED.label
-
-    /** Opzioni accese, per le spunte del pannello. */
-    var options: Set<MapStyle.Option> = MapStyle.Option.DEFAULT
-    /** true se sulla mappa c'è un percorso da seguire. */
-    var hasRoute = false
-    /** true mentre è aperto il pannello "Opzioni mappa". */
-    var panelOpen = false
-    private val optionRows = LinkedHashMap<MapStyle.Option, RectF>()
-    private val panelRect = RectF()
-
-    /** Nel pannello aperto: l'opzione toccata, oppure null (tocco su "Chiudi" o fuori dal pannello). */
-    fun optionAt(x: Float, y: Float): MapStyle.Option? =
-        optionRows.entries.firstOrNull { (_, r) -> x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }?.key
-
-    /** Nel menu aperto: la voce toccata, oppure null (tocco fuori, che chiude il menu). */
-    fun menuAt(x: Float, y: Float): Button? =
-        menuRows.entries.firstOrNull { (_, r) -> x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }?.key
-
+    /** Quante volte più in fretta del vero va la simulazione: 1, 2 o 4. 0 se non si può cambiare. */
+    var times = 0
+    /** La voce è accesa ma tace, perché la simulazione va veloce. */
+    var silenced = false
     /** Restituisce il tasto che si trova nel punto toccato, oppure null. */
     fun buttonAt(x: Float, y: Float): Button? {
-        if (panelOpen || menuOpen) return null
         val pad = 8 * dp
+        sideButton?.let { (b, r) -> if (x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad) return b }
         return buttons.entries.firstOrNull { (_, r) ->
             x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad
         }?.key
@@ -165,6 +148,7 @@ class HudView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         buttons.clear()
+        sideButton = null
         if (round) drawRound(canvas, w, h) else drawRect(canvas, w, h)
 
         val car = carPoint(w, h)
@@ -179,8 +163,6 @@ class HudView(context: Context) : View(context) {
             drawDetail(canvas, w, if (!round) insetTop + 100 * dp else if (waiting) cy - r + 84 * dp else cy + 40 * dp)
         }
         if (SystemClock.elapsedRealtime() < bannerUntil) pill(canvas, w / 2f, h * 0.42f, banner, 18f)
-        if (menuOpen) drawMenu(canvas, w, h)
-        if (panelOpen) drawPanel(canvas, w, h)
 
         // Attribuzione richiesta dalle licenze dei dati e delle tile, e versione installata.
         text.textSize = 10 * dp
@@ -279,6 +261,7 @@ class HudView(context: Context) : View(context) {
         val m = maneuver
         val under = if (status.isEmpty() && m != null) dialManeuver(canvas, m) else 80f
         if (note.isNotEmpty()) dialNote(canvas, under + 8f)
+        if (closedSide != 0) dialClosed(canvas) else if (offerUndo) dialUndo(canvas)
         canvas.restore()
 
         // Senza indicazione in alto ci va l'avviso, se c'è, oppure il nome della via.
@@ -294,6 +277,7 @@ class HudView(context: Context) : View(context) {
         val by = min(cy + radius + 48 * dp, h - insetBottom - 70 * dp)
         val row = ArrayList<Button>()
         if (canPause) row.add(Button.PAUSE)
+        if (canPause && times > 0) row.add(Button.FASTER)
         if (traveling) row.add(Button.CLOSED) else if (!simulating) row.add(Button.SEARCH)
         row.add(Button.MENU)
         for ((i, b) in row.withIndex()) {
@@ -301,6 +285,7 @@ class HudView(context: Context) : View(context) {
             val r = RectF(x - 30 * dp, by - 30 * dp, x + 30 * dp, by + 30 * dp)
             when (b) {
                 Button.PAUSE -> pauseButton(canvas, r, BUTTON)
+                Button.FASTER -> fasterButton(canvas, r, BUTTON)
                 Button.CLOSED -> closedButton(canvas, r, BUTTON)
                 Button.SEARCH -> {
                     buttons[Button.SEARCH] = r
@@ -317,7 +302,7 @@ class HudView(context: Context) : View(context) {
 
     /** In basso in linea velocità, ora di arrivo e strada che manca, e sotto la riga verde del viaggio. */
     private fun dialInLine(canvas: Canvas) {
-        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h")
+        if (hasPosition) dialNumber(canvas, 360 - Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, "${(speed * 3.6f).roundToInt()}", "km/h")
         val rm = remainingM
         val rs = remainingS
         if (rm != null && rs != null) {
@@ -335,7 +320,7 @@ class HudView(context: Context) : View(context) {
     private fun dialWithBars(canvas: Canvas) {
         dialBar(canvas, true, (speed * 3.6f / 130f).coerceIn(0f, 1f), GREEN)
         progress?.let { dialBar(canvas, false, it, BLUE) }
-        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).toInt()}", "km/h", bold, GREEN_TEXT, small = BARS_UNIT, drop = BARS_DROP)
+        if (hasPosition) dialNumber(canvas, 360 - Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, "${(speed * 3.6f).roundToInt()}", "km/h", bold, GREEN_TEXT, small = BARS_UNIT, drop = BARS_DROP)
         val rm = remainingM ?: return
         val rs = remainingS ?: return
         val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
@@ -573,8 +558,6 @@ class HudView(context: Context) : View(context) {
         labelAreas.clear()
         shade(canvas, 0f, insetTop + 96 * dp, w, true)
         shade(canvas, bottom - 170 * dp, h, w, false)
-        // Il pannello delle opzioni è quasi alto come lo schermo: riquadro e barra spunterebbero a metà.
-        if (panelOpen) return
 
         // In alto: riquadro della prossima indicazione (o un avviso, se c'è un problema).
         val cardTop = insetTop + 10 * dp
@@ -618,7 +601,8 @@ class HudView(context: Context) : View(context) {
             val cy = barTop - 82 * dp
             if (canPause) {
                 pauseButton(canvas, RectF(12 * dp, cy - 32 * dp, 76 * dp, cy + 32 * dp))
-                labelAreas.add(RectF(0f, cy - 36 * dp, 80 * dp, cy + 36 * dp))
+                if (times > 0) fasterButton(canvas, RectF(84 * dp, cy - 32 * dp, 148 * dp, cy + 32 * dp))
+                labelAreas.add(RectF(0f, cy - 36 * dp, if (times > 0) 152 * dp else 80 * dp, cy + 36 * dp))
             }
             // Sopra il tasto, attaccata al bordo: di fianco coprirebbe la strada davanti a chi guarda.
             simulatedPill(canvas, null, cy - 54 * dp)
@@ -793,7 +777,7 @@ class HudView(context: Context) : View(context) {
         // Velocità.
         val sx = r.left + 50 * dp
         text.textSize = 32 * dp
-        canvas.drawText(if (hasPosition) "${(speed * 3.6f).toInt()}" else "–", sx, cy + 6 * dp, text)
+        canvas.drawText(if (hasPosition) "${(speed * 3.6f).roundToInt()}" else "–", sx, cy + 6 * dp, text)
         text.textSize = 14 * dp
         text.color = Color.argb(200, 255, 255, 255)
         canvas.drawText("km/h", sx, cy + 26 * dp, text)
@@ -858,6 +842,38 @@ class HudView(context: Context) : View(context) {
         canvas.drawRoundRect(cx - k * 0.5f, cy - k * 0.14f, cx + k * 0.5f, cy + k * 0.14f, k * 0.04f, k * 0.04f, fill)
     }
 
+    /**
+     * Vista tonda: "strada chiusa" accanto all'auto, dalla parte dove non si gira. Sta sotto la strada che si vede davanti e sopra i numeri, ed
+     * è largo quanto un dito anche sul monitor da 4 pollici (quasi 2 cm).
+     */
+    private fun dialClosed(canvas: Canvas) {
+        undoSide = closedSide
+        val x = 360 + closedSide * SIDE_X
+        val under = buttons[Button.CLOSED]
+        closedButton(canvas, RectF(x - SIDE_R, SIDE_Y - SIDE_R, x + SIDE_R, SIDE_Y + SIDE_R))
+        // Il disegno è lo stesso del tasto di sempre, che sul telefono sta anche sotto il cerchio: qui le misure sono quelle del cerchio.
+        if (under == null) buttons.remove(Button.CLOSED) else buttons[Button.CLOSED] = under
+        val half = widthOf(CLOSED_ASK, 24f, bold) / 2 + 10
+        dialBox(canvas, x - half, SIDE_Y + SIDE_R + 4, 2 * half, 32f, 14f)
+        dialText(canvas, CLOSED_ASK, x, SIDE_Y + SIDE_R + 28, 24f, bold)
+        val wide = max(half, SIDE_R)
+        sideTap(Button.CLOSED, x - wide, SIDE_Y - SIDE_R, x + wide, SIDE_Y + SIDE_R + 36)
+    }
+
+    private fun dialUndo(canvas: Canvas) {
+        val x = 360 + undoSide * SIDE_X
+        fill.color = CARD
+        canvas.drawRoundRect(x - 80, SIDE_Y - 56, x + 80, SIDE_Y + 56, 56f, 56f, fill)
+        dialText(canvas, "Annulla", x, SIDE_Y + 11, 32f, bold)
+        sideTap(Button.REOPEN, x - 80, SIDE_Y - 56, x + 80, SIDE_Y + 56)
+    }
+
+    /** Un tasto dentro il cerchio (720 punti): dove si tocca, e dove la mappa non deve mettere nomi. */
+    private fun sideTap(b: Button, left: Float, top: Float, right: Float, bottom: Float) {
+        dialArea(left, top, right, bottom)
+        sideButton = b to labelAreas.last()
+    }
+
     /** Pausa e riprendi, durante una simulazione. */
     private fun pauseButton(canvas: Canvas, r: RectF, back: Int = CARD) {
         buttons[Button.PAUSE] = r
@@ -879,9 +895,20 @@ class HudView(context: Context) : View(context) {
         }
     }
 
+    /** Quanto va in fretta la simulazione: a ogni tocco 1x, 2x, 4x. Colorato quando non è il passo vero. */
+    private fun fasterButton(canvas: Canvas, r: RectF, back: Int = CARD) {
+        buttons[Button.FASTER] = r
+        fill.color = back
+        canvas.drawCircle(r.centerX(), r.centerY(), r.width() / 2, fill)
+        text.textSize = 22 * dp
+        text.color = if (times > 1) SIMULATED else Color.WHITE
+        canvas.drawText("${times}x", r.centerX(), r.centerY() + 8 * dp, text)
+        text.color = Color.WHITE
+    }
+
     /** "Simulazione", centrata in [px] o, se è null, dal bordo sinistro. */
     private fun simulatedPill(canvas: Canvas, px: Float?, py: Float) {
-        val label = if (paused) "Simulazione in pausa" else "Simulazione"
+        val label = if (paused) "Simulazione in pausa" else if (silenced) "Simulazione veloce, senza voce" else "Simulazione"
         text.textSize = 14 * dp
         val half = text.measureText(label) / 2 + 12 * dp
         val x = px ?: (12 * dp + half)
@@ -902,7 +929,7 @@ class HudView(context: Context) : View(context) {
         canvas.drawText("Annulla", r.centerX(), r.centerY() + 6.5f * dp, text)
     }
 
-    /** Tasto tondo con tre righe: apre il menu con stile, vista, opzioni e simulazione. */
+    /** Tasto tondo con tre righe: apre il menu ([MenuPanel]). */
     private fun menuButton(canvas: Canvas, r: RectF) {
         buttons[Button.MENU] = r
         fill.color = Color.argb(255, 38, 41, 48)
@@ -913,76 +940,6 @@ class HudView(context: Context) : View(context) {
             val y = r.centerY() + k * 7 * dp
             canvas.drawLine(r.centerX() - 10 * dp, y, r.centerX() + 10 * dp, y, stroke)
         }
-    }
-
-    /** Menu: le voci si toccano in grande; stile e dettaglio restano aperti per provarli di fila. */
-    private fun drawMenu(canvas: Canvas, w: Float, h: Float) {
-        menuRows.clear()
-        fill.color = Color.argb(140, 0, 0, 0)
-        canvas.drawRect(0f, 0f, w, h, fill)
-        val items = Button.values().filter {
-            when (it) {
-                Button.MENU, Button.CLOSED, Button.PAUSE -> false
-                Button.LABELS, Button.BARS -> round
-                Button.END -> traveling && !simulating || waiting
-                Button.REOPEN -> traveling && closedRoads > 0
-                Button.SEARCH -> !simulating
-                Button.DEMO -> !traveling || simulating
-                else -> true
-            }
-        }
-        // Sugli schermi più bassi le righe si stringono, così ci stanno sempre tutte.
-        val rowH = min(58 * dp, (h - insetTop - insetBottom - 110 * dp) / items.size)
-        // Largo quanto la barra del viaggio, così la copre senza lasciarne spuntare i bordi.
-        val pw = w - 24 * dp
-        val ph = 20 * dp + items.size * rowH + 52 * dp
-        val left = (w - pw) / 2f
-        val top = h - insetBottom - 30 * dp - ph
-        panelRect.set(left, top, left + pw, top + ph)
-        fill.color = Color.rgb(16, 19, 23)
-        canvas.drawRoundRect(panelRect, 24 * dp, 24 * dp, fill)
-        var y = top + 10 * dp
-        text.textAlign = Paint.Align.LEFT
-        for (b in items) {
-            val r = RectF(left, y, left + pw, y + rowH)
-            menuRows[b] = r
-            val label = when (b) {
-                Button.STYLE -> "Stile mappa: " + style.name
-                Button.DETAIL -> "Dettaglio: $detailLabel"
-                Button.VIEW -> if (round) "Passa alla vista intera" else "Passa alla mappa rotonda"
-                Button.BARS -> "Barre colorate ai lati: " + if (sideBars) "sì" else "no"
-                Button.LABELS -> "Sfondo delle scritte: " + if (solidLabels) "nero" else "trasparente"
-                Button.OPTIONS -> "Opzioni mappa ›"
-                Button.VOICE -> "Voce ›"
-                Button.DEMO -> if (simulating) "■  Ferma la simulazione" else "▶  Simula un viaggio"
-                Button.LICENSES -> "Licenze"
-                Button.SEARCH -> if (traveling) "Cambia destinazione" else "Dove andiamo?"
-                Button.END -> if (traveling) "■  Fine del viaggio" else "Annulla la destinazione"
-                Button.REOPEN -> "Annulla l'ultima strada chiusa"
-                Button.TOLLS -> "Strade a pedaggio: " + if (tolls) "sì" else "no"
-                Button.MENU, Button.CLOSED, Button.PAUSE -> ""
-            }
-            text.textSize = 18 * dp
-            text.color = when (b) {
-                Button.DEMO -> SIMULATED
-                Button.END -> Color.parseColor("#ff8a80")
-                Button.LICENSES -> Color.argb(170, 255, 255, 255)
-                else -> Color.WHITE
-            }
-            canvas.drawText(fit(label, pw - 40 * dp), left + 22 * dp, y + rowH / 2 + 6 * dp, text)
-            if (b != items.last()) {
-                stroke.color = Color.argb(35, 255, 255, 255)
-                stroke.strokeWidth = 1 * dp
-                canvas.drawLine(left + 18 * dp, y + rowH, left + pw - 18 * dp, y + rowH, stroke)
-            }
-            y += rowH
-        }
-        text.color = Color.WHITE
-        text.textAlign = Paint.Align.CENTER
-        text.textSize = 14 * dp
-        text.color = Color.argb(170, 255, 255, 255)
-        canvas.drawText("Tocca fuori per chiudere", w / 2f, y + 32 * dp, text)
-        text.color = Color.WHITE
     }
 
     /** Bandierina a scacchi con l'asta piantata in (x, y). [k] = scala (1 = circa 40 dp di altezza). */
@@ -1011,67 +968,6 @@ class HudView(context: Context) : View(context) {
             fill.color = if ((i + j) % 2 == 0) Color.WHITE else Color.argb(255, 20, 20, 22)
             canvas.drawRect(fx + i * cs, fy + j * (fh / 3), fx + (i + 1) * cs, fy + (j + 1) * (fh / 3), fill)
         }
-    }
-
-    /** Pannello con un interruttore per ogni aggiunta alla mappa. */
-    private fun drawPanel(canvas: Canvas, w: Float, h: Float) {
-        optionRows.clear()
-        fill.color = Color.argb(140, 0, 0, 0)
-        canvas.drawRect(0f, 0f, w, h, fill)
-        val opts = MapStyle.Option.MENU
-        // Sugli schermi più bassi le righe si stringono, così ci stanno sempre tutte.
-        // In fondo allo schermo resta il posto per i crediti della mappa.
-        val free = h - insetTop - insetBottom - CREDITS * dp
-        val rowH = min(52 * dp, (free - (16 + 64 + 60) * dp) / opts.size)
-        val pw = min(w - 32 * dp, 420 * dp)
-        val ph = 64 * dp + opts.size * rowH + 60 * dp
-        val left = (w - pw) / 2f
-        val top = (insetTop + (free - ph) / 2f).coerceAtLeast(insetTop + 8 * dp)
-        panelRect.set(left, top, left + pw, top + ph)
-        fill.color = Color.rgb(16, 19, 23)
-        canvas.drawRoundRect(panelRect, 22 * dp, 22 * dp, fill)
-        text.textSize = 20 * dp
-        canvas.drawText("Opzioni mappa", w / 2f, top + 40 * dp, text)
-        text.textAlign = Paint.Align.LEFT
-        var y = top + 64 * dp
-        for (o in opts) {
-            val r = RectF(left, y, left + pw, y + rowH)
-            optionRows[o] = r
-            val on = o in options
-            text.textSize = 16 * dp
-            text.typeface = Typeface.DEFAULT
-            // Quando un interruttore acceso per ora non cambia niente sulla mappa lo dico qui, altrimenti sembrerebbe rotto.
-            val note = when {
-                o !in options -> ""
-                o == MapStyle.Option.FOCUS && !hasRoute -> " (durante il viaggio)"
-                detailLabel != MapStyle.Detail.MIN.label -> ""
-                o == MapStyle.Option.BUILDINGS -> " (non in \"Minimo\")"
-                o == MapStyle.Option.HEIGHTS -> " (non in \"Minimo\")"
-                o == MapStyle.Option.GREEN -> " (non in \"Minimo\")"
-                else -> ""
-            }
-            // La nota deve leggersi intera anche sugli schermi stretti: se serve la riga si scrive un po' più piccola.
-            val room = pw - 110 * dp
-            val wide = text.measureText(o.label + note)
-            if (wide > room) text.textSize = maxOf(12.5f * dp, text.textSize * room / wide * 0.99f)
-            canvas.drawText(fit(o.label + note, room), left + 20 * dp, y + rowH / 2 + 6 * dp, text)
-            // Interruttore: verde e pallino a destra se acceso, grigio e pallino a sinistra se spento.
-            val sw = 48 * dp
-            val sh = 26 * dp
-            rect.set(left + pw - 20 * dp - sw, y + (rowH - sh) / 2, left + pw - 20 * dp, y + (rowH + sh) / 2)
-            fill.color = if (on) GREEN else Color.argb(90, 255, 255, 255)
-            canvas.drawRoundRect(rect, sh / 2, sh / 2, fill)
-            fill.color = Color.WHITE
-            val kx = if (on) rect.right - sh / 2 else rect.left + sh / 2
-            canvas.drawCircle(kx, rect.centerY(), sh / 2 - 3 * dp, fill)
-            y += rowH
-        }
-        text.textAlign = Paint.Align.CENTER
-        text.typeface = bold
-        text.textSize = 16 * dp
-        text.color = Color.argb(200, 255, 255, 255)
-        canvas.drawText("Tocca fuori per chiudere", w / 2f, y + 36 * dp, text)
-        text.color = Color.WHITE
     }
 
     /** Accorcia un testo finché sta nella larghezza data: prima titoli e nomi propri delle vie, e solo se non basta con "…". */
@@ -1158,12 +1054,15 @@ class HudView(context: Context) : View(context) {
         /** Fondo dei riquadri: opaco, così sotto non si intravedono altre scritte. */
         private val CARD = Color.rgb(12, 14, 18)
         private val BUTTON = Color.rgb(38, 41, 48)
+        /** Tasti dentro il cerchio, accanto all'auto: distanza dal centro, altezza e raggio su 720 punti. */
+        private const val SIDE_X = 185f
+        private const val SIDE_Y = 434f
+        private const val SIDE_R = 66f
+        private const val CLOSED_ASK = "Strada chiusa?"
         /** Tutto quello che riguarda le simulazioni ha questo colore. */
         val SIMULATED = Color.parseColor("#d9a6ff")
         private val CLOSED_RED = Color.rgb(214, 40, 40)
         val BACKGROUND = Color.parseColor("#0b0d10")
-        /** Altezza, dal basso, delle due righe con versione e crediti e di un po' d'aria. */
-        private const val CREDITS = 38f
         const val ATTRIBUTION = "© OpenFreeMap  © OpenMapTiles  © OpenStreetMap contributors"
         private val SOFT = Color.parseColor("#dfe3e8")
         private val SOFT_WHITE = Color.parseColor("#eef0f3")

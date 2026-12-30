@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * L'auto di un viaggio simulato: va da sola lungo il percorso, alla velocità che il motore dà a ogni strada, e rallenta per curve, svolte e
+ * L'auto di un viaggio simulato: va da sola lungo il percorso, alla velocità che si tiene su ogni strada quando è libera, e rallenta per curve, svolte e
  * rotonde. Al viaggio dà le posizioni come farebbe il GPS: una al secondo, e in galleria nessuna.
  */
 class SimulatedCar(from: Fix) {
@@ -50,8 +50,17 @@ class SimulatedCar(from: Fix) {
                 val a = max(0, i - ROAD_STEPS)
                 val b = min(time.size - 1, i + ROAD_STEPS)
                 val s = time[b] - time[a]
-                (if (s > 0) (b - a) * STEP_M / s else SLOWEST_MS).coerceIn(SLOWEST_MS, FASTEST_MS)
+                driven(if (s > 0) (b - a) * STEP_M / s else 0.0)
             }
+        }
+
+        /** Il motore dà la media di chi ci passa, soste e attese comprese: chi guida, quando va, va più forte. */
+        private fun driven(average: Double): Double {
+            val i = SPEEDS.indexOfLast { it.first <= average }
+            if (i < 0) return SPEEDS.first().second
+            val (a0, v0) = SPEEDS[i]
+            val (a1, v1) = SPEEDS.getOrNull(i + 1) ?: return SPEEDS.last().second
+            return v0 + (v1 - v0) * (average - a0) / (a1 - a0)
         }
     }
 
@@ -95,10 +104,13 @@ class SimulatedCar(from: Fix) {
 
     /** Va avanti fino all'ora [timeMs]. Dà la posizione, se è ora di darne una. */
     fun drive(timeMs: Long): Fix? {
-        val dt = ((timeMs - movedAt) / 1000.0).coerceIn(0.0, 1.0)
+        var left = ((timeMs - movedAt) / 1000.0).coerceIn(0.0, 1.0)
         movedAt = timeMs
         val p = pace
-        if (p != null) {
+        // A passi brevi anche quando la simulazione va veloce, altrimenti arriverebbe lunga nelle curve.
+        while (p != null && left > 0) {
+            val dt = min(left, DRIVE_S)
+            left -= dt
             val want = p.at(m)
             speed = if (want > speed) min(want, speed + PUSH_MS2 * dt) else max(want, speed - HARD_BRAKE_MS2 * dt)
             m = min(p.route.length, m + speed * dt)
@@ -120,10 +132,15 @@ class SimulatedCar(from: Fix) {
         const val PUSH_MS2 = 1.6
         const val BRAKE_MS2 = 1.6
         const val HARD_BRAKE_MS2 = 4.0
-        const val SLOWEST_MS = 20 / 3.6
-        const val FASTEST_MS = 130 / 3.6
+        /**
+         * Dalla media di una strada a come ci si va quando è libera: strade private, vie di casa, vie di paese, strade principali di paese, provinciali,
+         * superstrade, autostrade. Le medie sono quelle italiane che usa il motore.
+         */
+        val SPEEDS = listOf(5 to 25, 14 to 35, 19 to 43, 30 to 50, 42 to 65, 48 to 72, 66 to 85, 75 to 95, 88 to 115, 105 to 130)
+            .map { (average, driven) -> average / 3.6 to driven / 3.6 }
         const val LAST_MS = 2.0
         const val ACCURACY_M = 4.0
+        const val DRIVE_S = 0.2
         /** Il percorso nuovo parte da dove si era alla richiesta: l'auto è poco più avanti. */
         const val LOOK_M = 1500.0
         const val SAME_ROAD_M = 15.0

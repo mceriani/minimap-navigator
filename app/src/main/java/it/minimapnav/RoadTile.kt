@@ -8,10 +8,32 @@ import kotlin.math.sinh
 
 /** Una strada come si disegna. [size] è la grandezza (vedi [RoadWidths]); [half]: ha un senso solo, cioè può essere metà di una strada. */
 class DrawnRoad(val points: List<LL>, val size: Int, val half: Boolean, val ramp: Boolean, val tunnel: Boolean, val private: Boolean,
-                val bridge: Boolean = false)
+                val bridge: Boolean = false,
+                /** Corsia di parcheggio o via privata: si vede, ma più sottile e spenta delle strade dove si passa. */
+                val quiet: Boolean = false,
+                /** A che piano sta: i ponti sopra lo zero, e uno sopra l'altro. */
+                val layer: Int = 0,
+                /** Una via dove non può entrare chiunque: privata, o chiusa alle auto. */
+                val closed: Boolean = false,
+                /** Una rampa che si disegna più stretta, se no sarebbe tutt'uno con la strada accanto (vedi [Ramps]). */
+                val slim: Boolean = false) {
+    fun along(points: List<LL>, quiet: Boolean = this.quiet, size: Int = this.size) = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
+    /** La stessa strada, a senso unico. */
+    fun oneWay() = DrawnRoad(points, size, true, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
+    /** La stessa strada, fuori dalla galleria. */
+    fun open() = DrawnRoad(points, size, half, ramp, false, private, bridge, quiet, layer, closed, slim)
+    /** Lo stesso pezzo, sul ponte. */
+    fun raised(layer: Int) = DrawnRoad(points, size, half, ramp, tunnel, private, true, quiet, layer, closed, slim)
+    /** La stessa rampa, più stretta. */
+    fun slim() = DrawnRoad(points, size, half, ramp, tunnel, private, bridge, quiet, layer, closed, true)
+    /** La stessa strada, larga e aperta come una via. */
+    fun street() = DrawnRoad(points, RoadWidths.STREET, half, ramp, tunnel, private = false, bridge = bridge, quiet = false, layer = layer)
+    /** Uguale per due pezzi che possono essere la stessa strada. */
+    val kind: List<Any> get() = listOf(size, half, ramp, tunnel, private, bridge, quiet, layer, closed, slim)
+}
 
-/** Un prato o un bosco: i suoi contorni, buchi compresi. */
-class Green(private val rings: List<List<LL>>) {
+/** Un prato o un bosco: i suoi contorni, buchi compresi. [park]: un parco di città, non una riserva o un parco naturale, che comprendono strade vere. */
+class Green(private val rings: List<List<LL>>, val park: Boolean = false) {
     private val south = rings.minOf { r -> r.minOf { it.lat } }
     private val north = rings.maxOf { r -> r.maxOf { it.lat } }
 
@@ -27,8 +49,8 @@ class Green(private val rings: List<List<LL>>) {
     }
 }
 
-/** Un palazzo: i suoi contorni, cortili compresi, e quanto è alto. */
-class Building(val rings: List<List<LL>>, val heightM: Double) {
+/** Un palazzo: il suo contorno, poi quelli dei cortili, e quanto è alto. [whole]: c'è tutto, non lo taglia il margine del suo riquadro. */
+class Building(val rings: List<List<LL>>, val heightM: Double, val whole: Boolean = true) {
     /**
      * L'ombra, dei soli contorni [near]: la striscia tra ogni muro in ombra e lo stesso muro spostato di [east] e [north] gradi. Così
      * segue tutto il profilo e agli angoli resta attaccata, mentre la sagoma intera spostata sembrerebbe una tettoia sospesa.
@@ -59,11 +81,24 @@ class Building(val rings: List<List<LL>>, val heightM: Double) {
 
 /**
  * Quello che l'app legge per conto suo in un riquadro di zoom 14. Per percorso, indicazioni e frecce: strade, nomi delle vie e parcheggi.
- * Per disegnare: tutte le strade con la loro grandezza ([drawn]), i distributori e i prati.
+ * Per disegnare: tutte le strade con la loro grandezza ([drawn]), quelle di campagna ([tracks]), i distributori e i prati.
  */
 class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: List<Parking>, val drawn: List<DrawnRoad> = emptyList(),
-               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
-    /** Sono tanti e servono solo con "Altezza dei palazzi": si leggono la prima volta che qualcuno li chiede. */
+               val fuels: List<LL> = emptyList(), val greens: List<Green> = emptyList(),
+               /** Il riquadro senza il margine, che ripete quello che c'è nei riquadri accanto. */
+               val square: Square? = null,
+               /** Le strade tra i campi e nei boschi: larghe come una stradina se sono asfaltate, se no [RoadWidths.TRACK]. Come si disegnano lo decide [Lanes]. */
+               val tracks: List<DrawnRoad> = emptyList(), readBuildings: () -> List<Building> = { emptyList() }) {
+    class Square(x: Int, y: Int) {
+        val west = x * 360.0 / Geo.TILES - 180
+        val east = (x + 1) * 360.0 / Geo.TILES - 180
+        val north = edge(y)
+        val south = edge(y + 1)
+        operator fun contains(p: LL) = p.lon > west && p.lon < east && p.lat > south && p.lat < north
+        private fun edge(y: Int) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * y / Geo.TILES))))
+    }
+
+    /** Sono tanti e servono solo con "Palazzi": si leggono la prima volta che qualcuno li chiede. */
     val buildings: List<Building> by lazy(readBuildings)
 
     companion object {
@@ -81,6 +116,7 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
             val drawn = ArrayList<DrawnRoad>()
             val fuels = ArrayList<LL>()
             val greens = ArrayList<Green>()
+            val tracks = ArrayList<DrawnRoad>()
             val tile = Reader(bytes, 0, bytes.size)
             while (tile.next()) {
                 if (tile.field != 3) { tile.skip(); continue }
@@ -88,12 +124,21 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                 when (layer.name) {
                     "transportation" -> layer.each(LINE) { tags, lines ->
                         val cls = tags["class"] as? String ?: return@each
+                        if (cls == MapStyle.TRACK) {
+                            val size = if (tags["surface"] == "paved") RoadWidths.SERVICE else RoadWidths.TRACK
+                            for (l in lines()) if (l.size >= 2) tracks.add(DrawnRoad(l, size, half = false, ramp = false, tunnel = tags["brunnel"] == "tunnel", private = MapStyle.isPrivate(tags),
+                                bridge = tags["brunnel"] == "bridge", quiet = MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0))
+                            return@each
+                        }
+                        // Una via chiusa c'è sempre: chi ci abita la cerca. Quanto è larga lo decide [Lanes], che sa se ha un nome.
+                        val closed = MapStyle.isClosedStreet(cls, tags)
                         val size = MapStyle.sizeOf(cls) ?: return@each
                         val oneway = (tags["oneway"] as? Number)?.toInt() ?: 0
                         val ramp = (tags["ramp"] as? Number)?.toInt() == 1
                         for (l in lines()) if (l.size >= 2) {
                             if (cls in MapStyle.DEMO_ROADS) roads.add(Road(l, oneway, cls))
-                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", MapStyle.isPrivate(tags), tags["brunnel"] == "bridge"))
+                            drawn.add(DrawnRoad(l, size, oneway != 0, ramp, tags["brunnel"] == "tunnel", !closed && MapStyle.isPrivate(tags), tags["brunnel"] == "bridge",
+                                quiet = closed || size == RoadWidths.SERVICE && MapStyle.isPrivate(tags), layer = (tags["layer"] as? Number)?.toInt() ?: 0, closed = closed || tags["access"] == "no" && size == RoadWidths.SERVICE && tags["service"] !in MapStyle.PARKING_LANES))
                         }
                     }
                     "transportation_name" -> layer.each(LINE) { tags, lines ->
@@ -111,25 +156,48 @@ class RoadTile(val roads: List<Road>, val names: List<NamedLine>, val parkings: 
                         }
                     }
                     "landcover" -> layer.each(AREA) { tags, rings ->
-                        if (tags["class"] in MapStyle.GRASS) greens.add(Green(rings()))
+                        if (tags["class"] in MapStyle.GRASS) greens.add(Green(rings(), park = tags["subclass"] == "park"))
                     }
                 }
             }
-            return RoadTile(roads, names, parkings, drawn, fuels, greens) { buildings(data, x, y) }
+            return RoadTile(roads, names, parkings, drawn, fuels, greens, Square(x, y), tracks) { buildings(data, x, y) }
         }
 
         private fun buildings(data: ByteArray, x: Int, y: Int): List<Building> {
             val bytes = unzip(data)
             val out = ArrayList<Building>()
+            val square = Square(x, y)
+            val west = square.west
+            val east = square.east
+            val north = square.north
+            val south = square.south
             val tile = Reader(bytes, 0, bytes.size)
             while (tile.next()) {
                 if (tile.field != 3) { tile.skip(); continue }
                 val layer = Layer(tile.message(), x, y)
                 if (layer.name == "building") layer.each(AREA) { tags, rings ->
-                    out.add(Building(rings(), (tags["render_height"] as? Number)?.toDouble() ?: MapStyle.UNKNOWN_HEIGHT.toDouble()))
+                    val height = (tags["render_height"] as? Number)?.toDouble() ?: MapStyle.UNKNOWN_HEIGHT.toDouble()
+                    // Le case alte uguali sono un elemento solo: ogni contorno in senso orario ne comincia una, quelli al contrario sono i suoi cortili.
+                    val house = ArrayList<List<LL>>()
+                    fun close() {
+                        if (house.isNotEmpty()) out.add(Building(house.toList(), height))
+                        house.clear()
+                    }
+                    for (r in rings()) if (r.size > 2) {
+                        if (r.indices.sumOf { i -> r[(i + 1) % r.size].let { b -> (r[i].lon - west) * (b.lat - south) - (b.lon - west) * (r[i].lat - south) } } < 0) close()
+                        house.add(r)
+                    }
+                    close()
                 }
             }
-            return out
+            // Ogni riquadro va un po' oltre il suo bordo, sempre della stessa misura, e lì le case sono tagliate: sono quelle che arrivano più in là di tutte.
+            val points = out.flatMap { it.rings[0] }
+            if (points.isEmpty()) return out
+            val w = points.minOf { it.lon }.let { if (it < west) it else -999.0 }
+            val e = points.maxOf { it.lon }.let { if (it > east) it else 999.0 }
+            val s = points.minOf { it.lat }.let { if (it < south) it else -999.0 }
+            val n = points.maxOf { it.lat }.let { if (it > north) it else 999.0 }
+            return out.map { b -> if (b.rings[0].all { it.lon > w && it.lon < e && it.lat > s && it.lat < n }) b else Building(b.rings, b.heightM, whole = false) }
         }
 
         /** [data] senza la compressione gzip, se ce l'ha. */

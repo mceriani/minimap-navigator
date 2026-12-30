@@ -48,7 +48,7 @@ class VoicePanel(context: Context, private val voice: Voice, private val key: Go
         val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(text("‹", 34f, Color.WHITE).apply {
             gravity = Gravity.CENTER
-            contentDescription = "Torna alla mappa"
+            contentDescription = "Indietro"
             background = RippleDrawable(ColorStateList.valueOf(PRESSED), null, null)
             setOnClickListener { close() }
         }, LayoutParams(px(44), px(56)))

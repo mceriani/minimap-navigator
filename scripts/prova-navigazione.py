@@ -98,8 +98,8 @@ class Schermo:
         w, h = re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1]
         self.dp = int(re.findall(r"(\d+)", adb("shell", "wm", "density"))[-1]) / 160
         self.w, self.h = int(w) / self.dp, int(h) / self.dp
-        # I tre tasti di Android in basso.
-        self.sotto = 48
+        # I tre tasti di Android in basso, e in alto la barra con l'ora.
+        self.sotto, self.sopra = 48, 52
 
     def tocca(self, x, y):
         adb("shell", "input", "tap", str(round(x * self.dp)), str(round(y * self.dp)))
@@ -117,16 +117,42 @@ class Schermo:
     def menu(self):
         self.tocca(self.w - 50, self.h - self.sotto - 66)
 
-    def tonda(self):
-        """La settima voce di dieci del menu, durante un viaggio con una strada chiusa."""
-        self.tocca(self.w / 2, self.h - self.sotto - 30 - 52 - 10 - 3.5 * 58)
+    def menu_tonda(self):
+        """Sulla vista tonda il menu è il secondo dei due tasti sotto il cerchio."""
+        cerchio = self.sopra + (self.h - self.sopra - self.sotto) * 0.46 + self.w / 2 - 14
+        self.tocca(self.w / 2 + 42, min(cerchio + 48, self.h - self.sotto - 70))
 
-    def voce(self, dal_fondo):
-        """Una voce del menu contata dal basso, da zero, con lo schermo alto: le righe sono di 58."""
-        self.tocca(self.w / 2, self.h - self.sotto - 30 - 52 - 10 - (dal_fondo + 0.5) * 58)
+    # Dentro il menu: le distanze dai tasti di Android sono quelle di MenuPanel e LookPages, con le scritte di grandezza normale.
+    def simula(self):
+        """"Simula un viaggio", il tasto grande a destra."""
+        self.tocca(self.w * 0.73, self.h - self.sotto - 353)
+
+    def aspetto(self):
+        """La voce "Aspetto della mappa"."""
+        self.tocca(self.w / 2, self.h - self.sotto - 207)
+
+    def rotonda(self):
+        """In "Aspetto della mappa", partendo dalla vista intera."""
+        self.tocca(self.w * 0.71, self.h - self.sotto - 466)
+
+    def intera(self):
+        """In "Aspetto della mappa", partendo dalla vista rotonda: lì sotto "Vista" ci sono due interruttori in più."""
+        self.tocca(self.w * 0.29, self.h - self.sotto - 562)
+
+    def neon(self):
+        """In "Aspetto della mappa": il secondo stile."""
+        self.tocca(self.w / 2, self.h - self.sotto - 370)
+
+    def fuori(self):
+        """Un tocco sopra la scheda chiude il menu, a qualunque pagina."""
+        self.tocca(self.w / 2, 120)
 
     def pausa(self):
         self.tocca(44, self.h - self.sotto - 184)
+
+    def veloce(self):
+        """Accanto alla pausa: 1x, 2x, 4x."""
+        self.tocca(116, self.h - self.sotto - 184)
 
 
 def tocca_testo(testo):
@@ -265,16 +291,25 @@ def viaggio():
     a("chiusa", 0, schermo.strada_chiusa)
     a("chiusa", 2, lambda: foto("n5-strada-chiusa"))
     a("chiusa", 8, lambda: foto("n5b-altra-strada"))
+    # La svolta sbagliata si guarda sulla vista tonda: lì "strada chiusa" compare da solo, e dopo il ricalcolo resta 12 secondi.
+    a("chiusa-percorso", 20, schermo.menu)
+    a("chiusa-percorso", 23, schermo.aspetto)
+    a("chiusa-percorso", 26, schermo.rotonda)
+    a("chiusa-percorso", 29, schermo.fuori)
+    a("chiusa-percorso", 34, lambda: foto("n5c-tonda"))
     for s in (6, 9, 12, 16):
         a("uno-sbagliata", s, lambda s=s: foto(f"n6-svolta-sbagliata-{s}s"))
     a("schermo-spento", 0, lambda: adb("shell", "input", "keyevent", "KEYCODE_SLEEP"))
     a("schermo-acceso", 0, lambda: adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"))
     a("schermo-acceso", 1, lambda: adb("shell", "wm", "dismiss-keyguard"))
     a("schermo-acceso", 6, lambda: foto("n7-schermo-riacceso"))
-    a("schermo-acceso", 9, schermo.menu)
+    a("schermo-acceso", 9, schermo.menu_tonda)
     a("schermo-acceso", 11, lambda: foto("n8-menu"))
-    a("schermo-acceso", 14, schermo.tonda)
-    a("schermo-acceso", 20, lambda: foto("n9-tonda"))
+    a("schermo-acceso", 14, schermo.aspetto)
+    a("schermo-acceso", 16, lambda: foto("n8b-aspetto-tonda"))
+    a("schermo-acceso", 19, schermo.intera)
+    a("schermo-acceso", 22, schermo.fuori)
+    a("schermo-acceso", 27, lambda: foto("n9-telefono"))
     a("arrivo", -6, lambda: foto("n10-quasi-arrivati"))
     a("arrivati", 2, lambda: foto("n11-arrivo"))
 
@@ -335,7 +370,7 @@ def simulazione():
         time.sleep(3)
         foto("s0-menu")
         time.sleep(3)
-        schermo.voce(1)
+        schermo.simula()
         time.sleep(4)
         foto("s1-simula-verso-dove")
         time.sleep(3)
@@ -356,12 +391,14 @@ def simulazione():
         time.sleep(3)
         schermo.menu()
         time.sleep(3)
-        schermo.voce(6)
+        schermo.aspetto()
+        time.sleep(3)
+        schermo.neon()
         serve(scritto("stile cambiato"), "in pausa si cambia stile")
         time.sleep(3)
         foto("s4-in-pausa-altro-stile")
         time.sleep(3)
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        schermo.fuori()
         time.sleep(8)
         foto("s4b-menu-chiuso")
         time.sleep(3)
@@ -369,6 +406,14 @@ def simulazione():
         serve(scritto("simulazione ripresa"), "il tasto la fa ripartire")
         time.sleep(15)
         foto("s5-ripartita")
+        time.sleep(3)
+        schermo.veloce()
+        time.sleep(2)
+        schermo.veloce()
+        time.sleep(3)
+        foto("s6-quattro-volte")
+        time.sleep(8)
+        foto("s6b-quattro-volte-dopo")
         time.sleep(3)
         serve(davanti(), "l'app resta davanti anche nella simulazione")
     finally:

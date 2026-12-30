@@ -49,21 +49,17 @@ object Geo {
     const val LANES_RADIUS = 230.0
 
     /**
-     * Metri da mostrare nella vista tonda quando si avvicina una manovra a [turnM] metri. Lontano dalle manovre decide
-     * la velocità ([base]). Quando la manovra può starci tutta, con un pezzo di strada dopo, la mappa mostra fin lì e poi
-     * si stringe piano mentre ci si avvicina, fino a [LANES_RADIUS]: anche in autostrada, così a uscite e bivi si vedono
-     * le corsie. A parità di velocità e distanza lo zoom è quindi sempre lo stesso.
-     * [aheadShare] = parte del raggio libera davanti all'auto. Il limite non scende mai sotto i 400 m: fermi al semaforo
-     * la svolta deve restare in vista, senza che la mappa si stringa e si riallarghi. In autostrada non supera i 600 m
-     * (o [base], se è di più): oltre, le strade diventano fili. [thenM] = distanza della svolta dopo, se è vicina: se ci
-     * stanno si vedono tutte e due; se ci sta solo la prima la mappa resta larga al limite finché entra anche la
-     * seconda, così si allarga una volta sola e poi si stringe soltanto. Se nessuna ci sta resta [base].
+     * Metri da mostrare nella vista tonda quando si avvicina una manovra a [turnM] metri. Decide la velocità ([base]): una
+     * manovra può solo stringere la mappa, mai allargarla, altrimenti in paese, con una svolta ogni cento metri, a velocità
+     * fissa si allargherebbe e stringerebbe di continuo. Sulle strade veloci, quando la manovra ci sta tutta con un pezzo di
+     * strada dopo, la mappa si stringe piano mentre ci si avvicina, fino a [LANES_RADIUS]: così a uscite e bivi si vedono le
+     * corsie. Più piano di così si è già più vicini, e la mappa non si muove.
+     * [aheadShare] = parte del raggio libera davanti all'auto. [thenM] = distanza della svolta dopo, se è vicina: finché ci
+     * stanno si vedono tutte e due.
      */
     fun radiusForTurn(base: Double, turnM: Double, aheadShare: Double, thenM: Double? = null): Double {
-        val limit = max(base, min(max(base * 2.4, 400.0), 600.0))
-        fun need(m: Double) = (m + 50) / aheadShare
-        if (need(turnM) > limit) return base
-        return need(thenM ?: turnM).coerceIn(min(base, LANES_RADIUS), limit)
+        val need = (max(turnM, thenM ?: turnM) + 50) / aheadShare
+        return need.coerceIn(min(base, LANES_RADIUS), base)
     }
 
     /**

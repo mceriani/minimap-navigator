@@ -1,0 +1,88 @@
+name: Prova della mappa d'Italia
+
+# Prepara la mappa intera per più giorni di fila, con dati veri, e misura quanto dura, quanto pesa e quanto cambia. Non pubblica niente.
+# Parte solo se il messaggio del commit contiene "[mappa]", e fa tre notti (circa due ore e mezza): la prima da zero; la seconda dai dati della prima, come
+# succede di solito; la terza ricominciando dal pianeta, come la domenica, con gli stessi giorni della seconda, così si vede quanto costa ricominciare.
+# Con anche "[quattro giorni]" prepara invece quattro giorni passati di fila, per misurare le differenze dei giorni feriali.
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  italia:
+    if: contains(github.event.head_commit.message, '[mappa]')
+    # Dentro il lavoro, non fuori: altrimenti ogni push, anche senza "[mappa]", fermerebbe la prova che sta andando.
+    concurrency:
+      group: mappa-italia
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Spazio e strumenti
+        run: |
+          df -h / /mnt; free -g
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/share/swift /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q osmium-tool > /dev/null
+          df -h / /mnt
+      - name: Come di notte
+        if: ${{ !contains(github.event.head_commit.message, '[quattro giorni]') }}
+        run: |
+          mkdir pubblicata; PRIMA=
+          notte() {
+            echo "######## $1"; SECONDS=0; rm -rf uscita
+            OSM_PBF=$PWD/$2 VERSIONE=$3 scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            echo "######## $1: mappa in $((SECONDS / 60)) minuti"
+            mv uscita/* pubblicata/; PRIMA=$PWD/pubblicata; ls -la pubblicata | grep -v base-
+          }
+          INDIETRO=1 scripts/mappa/dati.sh ieri.osm.pbf; echo "dati dal pianeta: $((SECONDS / 60)) minuti"
+          notte "da zero" ieri.osm.pbf 20260101
+          SECONDS=0; IERI=$PWD/ieri.osm.pbf scripts/mappa/dati.sh oggi.osm.pbf; echo "dati da ieri: $((SECONDS / 60)) minuti"
+          notte "dai dati di ieri" oggi.osm.pbf 20260102
+          SECONDS=0; scripts/mappa/dati.sh domenica.osm.pbf; echo "dati dal pianeta: $((SECONDS / 60)) minuti"
+          notte "come la domenica" domenica.osm.pbf 20260103
+          df -h /
+          python3 - <<'FINE'
+          import json
+          z = json.load(open("pubblicata/indice-1.json"))["basi"][-1]["zone"]
+          print(f'{len(z)} zone, da scaricare {sum(x["peso"] for x in z) / 1e9:.2f} GB, sul telefono {sum(x["spazio"] for x in z) / 1e9:.2f} GB')
+          FINE
+      - name: Le strade di quattro giorni di fila
+        if: contains(github.event.head_commit.message, '[quattro giorni]')
+        run: |
+          mkdir giorni; B=https://download.geofabrik.de/europe
+          # Geofabrik chiude il collegamento a molti server in affitto: se non risponde subito, si parte dal pianeta intero della settimana scorsa.
+          for g in $(seq 1 14); do
+            f=italy-$(date -u -d "-$g day" +%y%m%d).osm.pbf
+            c=$(curl -sSIL -o /dev/null -w '%{http_code}' --connect-timeout 15 $B/$f) || { echo "Geofabrik non risponde"; break; }
+            echo "$f $c"; [ "$c" != 200 ] || echo "$f" >> geofabrik.txt
+          done
+          if [ -s geofabrik.txt ]; then
+            for f in $(sort geofabrik.txt | tail -4); do curl -sSfL --retry 8 --retry-delay 30 --retry-all-errors -o giorni/20${f:6:6}.osm.pbf "$B/$f"; done
+          else
+            scripts/mappa/giorni_dal_pianeta.sh giorni 4
+          fi
+          ls -la giorni; df -h /
+      - name: Un giorno dopo l'altro
+        if: contains(github.event.head_commit.message, '[quattro giorni]')
+        run: |
+          mkdir -p pubblicata; PRIMA=
+          for f in giorni/*.osm.pbf; do
+            v=$(basename "$f" .osm.pbf); echo "######## $v"; SECONDS=0
+            rm -rf uscita
+            OSM_PBF=$PWD/$f VERSIONE=$v scripts/mappa/prepara.sh lavoro uscita $PRIMA
+            echo "######## $v: $((SECONDS / 60)) minuti"
+            mv uscita/* pubblicata/
+            # Tiene l'indice nuovo; i file vecchi servono per rifare la mappa di ieri.
+            PRIMA=$PWD/pubblicata
+            ls -laS pubblicata | grep -v base- ; ls pubblicata | grep -c base-; ls -laS pubblicata | grep base- | head -5; df -h /
+          done

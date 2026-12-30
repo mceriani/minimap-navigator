@@ -115,7 +115,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
-    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL) }
+    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL, PhoneMap.tiles::fetch) }
     private val nearTiles by nearTilesMade
     private val routeSearch = Executors.newSingleThreadExecutor()
     /** Solo per [routeSearch]. */
@@ -180,6 +180,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // Lo schermo resta acceso mentre l'app è aperta (in auto non deve spegnersi).
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         MapLibre.getInstance(this)
+        PhoneMap.install(this)
+        MapJob.schedule(this)
 
         mapView = MapView(this)
         hud = HudView(this)
@@ -289,6 +291,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         tolls = tolls,
         voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
         look = look(),
+        phoneMap = PhoneMap.state(),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -302,6 +305,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         override fun setTolls(on: Boolean) = this@MainActivity.setTolls(on)
         override fun openVoice() = voicePanel.open()
         override fun showLicenses() = this@MainActivity.showLicenses()
+        override fun downloadMap() = MapJob.start(this@MainActivity)
+        override fun stopDownload() = MapJob.stop(this@MainActivity)
+        override fun removeMap() {
+            AlertDialog.Builder(this@MainActivity).setMessage("Tolgo la mappa dal telefono? Senza rete non ci saranno più né strade né percorsi.")
+                .setPositiveButton("Togli") { _, _ -> PhoneMap.remove() }.setNegativeButton("Annulla", null).show()
+        }
         override fun setLook(look: MapLook) = this@MainActivity.setLook(look)
     }
 
@@ -389,7 +398,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     /** Stile, posto e riquadri dell'ultimo calcolo delle frecce dei sensi unici. */
     private var arrowsStyle: Style? = null
     private var arrowsAround = LL(0.0, 0.0)
-    private var arrowsTiles = emptySet<TileId>()
+    /** Con il nome e con il riquadro: vicino al confine uno a metà può diventare intero, e due vuoti sono lo stesso oggetto. */
+    private var arrowsTiles = emptyMap<TileId, RoadTile>()
     private val arrowSearch = Executors.newSingleThreadExecutor()
 
     private var tilesAsked = 0L
@@ -419,7 +429,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val here = LL(lat, lon)
         val tiles = nearTiles.get(Geo.tilesAround(here, ARROWS_M))
         val moved = arrowsStyle !== style || Geo.distance(lat, lon, arrowsAround.lat, arrowsAround.lon) >= ARROWS_EVERY_M
-        if (tiles.isEmpty() || !moved && tiles.keys == arrowsTiles) return
+        if (tiles.isEmpty() || !moved && tiles == arrowsTiles) return
         arrowsBusy = true
         arrowSearch.execute {
             val t0 = System.nanoTime()
@@ -432,7 +442,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 arrowsBusy = false
                 arrowsStyle = style
                 arrowsAround = here
-                arrowsTiles = tiles.keys
+                arrowsTiles = tiles
                 placed = arrows
                 arrowsZoom = 0.0
             }
@@ -525,7 +535,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var parkingsShown = emptySet<LL>()
     private var parkingsAround = LL(0.0, 0.0)
     private var parkingsStep = 0.0
-    private var parkingsTiles = emptySet<TileId>()
+    private var parkingsTiles = emptyMap<TileId, RoadTile>()
     private var parkingsRead = 0L
 
     /** Rimette i parcheggi, uno per zona, quando l'auto si è spostata, quando arrivano riquadri nuovi e quando cambia lo zoom. */
@@ -538,9 +548,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (!moved && step == parkingsStep && now - parkingsRead < 1000) return
         parkingsRead = now
         val tiles = nearTiles.get(Geo.tilesAround(here, NEAR_M))
-        if (!moved && step == parkingsStep && tiles.keys == parkingsTiles) return
-        if (tiles.keys != parkingsTiles) parkings = tiles.values.flatMap { it.parkings }
-        parkingsTiles = tiles.keys
+        if (!moved && step == parkingsStep && tiles == parkingsTiles) return
+        if (tiles != parkingsTiles) parkings = tiles.values.flatMap { it.parkings }
+        parkingsTiles = tiles
         parkingsAround = here
         parkingsStep = step
         val shown = Parkings.pick(parkings, step, parkingsShown)
@@ -561,7 +571,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private var pictureBusy = false
     /** true quando è cambiato qualcosa (riquadri, viaggio, semafori, opzioni) e va rifatta anche da fermi. */
     private var pictureOld = true
-    private var pictureTiles = emptySet<TileId>()
+    private var pictureTiles = emptyMap<TileId, RoadTile>()
     private var pictureTrip: ShownTrip? = null
     private var pictureMinor = true
     private var pictureBuildings = false
@@ -587,11 +597,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val minor = MapStyle.Option.MINOR_ROADS in options
         val buildings = MapStyle.Option.BUILDINGS in options && detail != MapStyle.Detail.MIN
         val heights = buildings && MapStyle.Option.HEIGHTS in options
-        if (tiles.isEmpty() || !pictureOld && tiles.keys == pictureTiles && trip === pictureTrip && minor == pictureMinor && buildings == pictureBuildings && heights == pictureHeights && picture?.made?.covers(view) == true) return
+        if (tiles.isEmpty() || !pictureOld && tiles == pictureTiles && trip === pictureTrip && minor == pictureMinor && buildings == pictureBuildings && heights == pictureHeights && picture?.made?.covers(view) == true) return
         pictureBusy = true
         pictureOld = false
         pictureAt = now
-        pictureTiles = tiles.keys
+        pictureTiles = tiles
         pictureTrip = trip
         pictureMinor = minor
         pictureBuildings = buildings
@@ -984,7 +994,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     override fun onLocationChanged(loc: Location) {
-        lastReal = Journey.fix(loc)
+        lastReal = Journey.fix(loc).also { PhoneMap.near = it.at }
         // Durante la simulazione, e finché c'è scritto "Arrivato!", la mappa non segue il GPS vero.
         if (demo != null || journey.simulated || SystemClock.elapsedRealtime() < holdUntil) return
         dropOldPending()
@@ -1586,7 +1596,11 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             else -> return null
         }
         return what to when {
-            failed == Why.NO_ANSWER -> if (isOnline()) "Il servizio non risponde: riprovo da solo" else "Manca internet: riprovo da solo"
+            failed == Why.NO_ANSWER -> when {
+                isOnline() -> "Il servizio non risponde: riprovo da solo"
+                PhoneMap.engine.outside -> "La mappa sul telefono non arriva fin lì: serve internet"
+                else -> "Manca internet: riprovo da solo"
+            }
             j.wanted == Ask.CLOSED && closing.isNotEmpty() -> "Evito $closing"
             else -> ""
         }
@@ -1607,7 +1621,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private inner class LiveDrive : Ride {
         private var shown: LiveTrip? = null
         private var making: Any? = null
-        private var tilesUsed = emptySet<TileId>()
+        private var tilesUsed = emptyMap<TileId, RoadTile>()
         private var checked = 0L
         private val glide = Glide()
         private var glideOn: Route? = null
@@ -1693,10 +1707,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             if (!stale && now - checked < 1000) return
             checked = now
             val tiles = nearTiles.get(Geo.tilesAround(t.at, NEAR_M))
-            if (!stale && tiles.keys == tilesUsed) return
+            if (!stale && tiles == tilesUsed) return
             val mine = Any()
             making = mine
-            tilesUsed = tiles.keys
+            tilesUsed = tiles
             val lights = journey.routeLights
             val roads = picture?.made
             routeSearch.execute {

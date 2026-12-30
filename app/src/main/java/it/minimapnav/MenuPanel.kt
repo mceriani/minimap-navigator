@@ -31,6 +31,7 @@ data class MenuState(
     /** La voce, a parole: "Accesa, Voce 1". */
     val voice: String = "",
     val look: MapLook = MapLook(),
+    val phoneMap: PhoneMapState = PhoneMapState(),
 )
 
 /** Quello che si può fare dal menu. */
@@ -44,6 +45,10 @@ interface MenuCommands {
     fun setTolls(on: Boolean)
     fun openVoice()
     fun showLicenses()
+    /** Scarica la mappa sul telefono, o guarda se ce n'è una più nuova. */
+    fun downloadMap()
+    fun stopDownload()
+    fun removeMap()
     /** L'aspetto scelto in "Aspetto della mappa". */
     fun setLook(look: MapLook)
 }
@@ -59,6 +64,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         TRIP("Opzioni di viaggio", MAIN),
         LOOK("Aspetto della mappa", MAIN),
         MAP("Cosa si vede sulla mappa", LOOK),
+        PHONE("Mappa sul telefono", TRIP),
     }
 
     private val ui = MenuParts(context)
@@ -149,6 +155,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
             Page.TRIP -> trip(s)
             Page.LOOK -> LookPages.look(ui, rows, s.look, run::setLook) { show(Page.MAP) }
             Page.MAP -> LookPages.map(ui, rows, s.look, run::setLook)
+            Page.PHONE -> phoneMap(s.phoneMap)
         }
     }
 
@@ -173,6 +180,18 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
     /** Qui andranno anche autostrade, traghetti e "a piedi", quando il percorso saprà tenerne conto. */
     private fun trip(s: MenuState) {
         rows.addView(ui.switch("Strade a pedaggio", s.tolls, if (s.tolls) "Si possono usare" else "Da evitare") { run.setTolls(!s.tolls); refresh() })
+        rows.addView(ui.row(null, "Mappa sul telefono", s.phoneMap.short) { show(Page.PHONE) })
+    }
+
+    private fun phoneMap(m: PhoneMapState) {
+        for (t in m.long) rows.addView(ui.text(t, 16f, Color.WHITE).apply { setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(10)) })
+        if (m.trouble.isNotEmpty()) rows.addView(ui.text(m.trouble, 16f, RED).apply { setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(10)) })
+        when {
+            m.working || m.waiting -> rows.addView(ui.wide(MenuIcon.STOP, "Ferma", RED) { run.stopDownload(); refresh() })
+            m.whole -> rows.addView(ui.wide(MenuIcon.MAP, "Controlla se è cambiata", Color.WHITE) { run.downloadMap(); refresh() })
+            else -> rows.addView(ui.wide(MenuIcon.MAP, if (m.present) "Continua a scaricare" else "Scarica la mappa", Color.WHITE) { run.downloadMap(); refresh() })
+        }
+        if (m.present && !m.working && !m.waiting) rows.addView(ui.wide(MenuIcon.CLOSE, "Togli la mappa dal telefono", RED) { run.removeMap() })
     }
 
     private fun pair(a: View, b: View) {

@@ -1,12 +1,12 @@
 /** La pagina: che cosa si può premere, che cosa si legge. Il lavoro sulla scheda sta in scheda.js. */
 import { radioTrouble, reason, shorten, starts } from "./messaggi.js";
-import { backupFiles, backupMinutes, Board, FLASH, inspectBackup, RESUME, Trouble } from "./scheda.js";
+import { backupFiles, backupMinutes, Board, FLASH, inspectBackup, RESUME, Trouble, wholeNotes } from "./scheda.js";
 
 const $ = (id) => document.getElementById(id);
 /** I programmi stanno dentro la pagina: {version, sets: [{name, min, max, files: [{name, address, data}]}]}. */
 const programs = JSON.parse($("programmi").textContent);
 /** Cambia quando cambia la pagina, anche se i programmi restano gli stessi: si legge nei messaggi. */
-const EDITION = 4;
+const EDITION = 5;
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /**
@@ -100,6 +100,18 @@ function programsFor(revision) {
     return set;
 }
 
+/**
+ * Sullo schermo c'è già il nostro programma con i suoi appunti: il telefono abbinato e il verso dell'immagine. Allora si tengono, anche dopo un'installazione
+ * interrotta: gli appunti si scrivono solo quando non ci sono.
+ */
+async function hasNotes() {
+    if (returning || !(await hasOurs())) return false;
+    const f = ours().find((f) => f.name === "nvs");
+    return wholeNotes(await board.read(f.address, f.data.length));
+}
+/** La tabella è nostra, e in fabbrica è diversa. */
+const hasOurs = () => board.has(ours().find((f) => f.name === "tabella"));
+
 async function connect(filters) {
     let port;
     try {
@@ -118,10 +130,11 @@ async function connect(filters) {
         await board.connect();
         programsFor(board.revision);
         board.known = true;
-        // La tabella è nostra e in fabbrica è diversa: se c'è, la copia di fabbrica non si può più fare, e non serve.
-        const mine = !returning && (await board.has(ours().find((f) => f.name === "tabella")));
+        // Se c'è già il nostro programma la copia di fabbrica non si può più fare, e non serve.
+        const mine = !returning && (await hasOurs());
+        const notes = await hasNotes();
         if (mine) copied = true;
-        tell("bene", "Schermo trovato.", mine ? "C'è già il nostro programma: la copia di quello di fabbrica si fa solo la prima volta, quindi salta il punto 2 e premi Installa." : returning ? "Il ritorno al programma di fabbrica non è finito: scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo." : copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica. Se l'hai già salvata, premi Ho già la copia.");
+        tell("bene", "Schermo trovato.", mine ? `C'è già il nostro programma: la copia di quello di fabbrica si fa solo la prima volta, quindi salta il punto 2 e premi Installa.${notes ? " Il telefono abbinato e il verso dell'immagine restano come sono." : ""}` : returning ? "Il ritorno al programma di fabbrica non è finito: scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo." : copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica. Se l'hai già salvata, premi Ho già la copia.");
     });
 }
 
@@ -175,12 +188,15 @@ async function ready() {
 async function install() {
     await ready();
     const set = programsFor(board.revision);
-    say(`installo ${programs.version}, ${set.name}`);
     tell("", "Installo...", "Non staccare il cavo.");
+    const kept = !$("daCapo").checked && (await hasNotes());
+    say(`installo ${programs.version}, ${set.name}, ${kept ? "tenendo gli appunti" : "con gli appunti vuoti"}`);
     setReturning(false);
-    await board.write(filesOf(set), countdown(), RESUME);
-    tell("bene", "Installato, ed è uguale al file.", "Lo schermo riparte. Tra qualche secondo deve comparire «Prova dello schermo». Aspetto che dica com'è andata: può volerci un minuto.");
-    await listen(true);
+    await board.write(filesOf(set).filter((f) => !(kept && f.name === "nvs")), countdown(), RESUME);
+    // Se la pagina resta aperta, la volta dopo si riparte dalla scelta più prudente.
+    $("daCapo").checked = false;
+    tell("bene", "Installato, ed è uguale al file.", `Lo schermo riparte. ${kept ? "Se un telefono era già abbinato, compare che lo schermo lo aspetta" : "Tra qualche secondo deve comparire «Prova dello schermo»"}. Aspetto che dica com'è andata: può volerci un minuto.`);
+    await listen(true, kept);
 }
 
 async function restore(file) {
@@ -199,7 +215,7 @@ async function restore(file) {
 }
 
 /** Lo schermo dice da solo com'è andata: la riga comincia con PROVA. */
-async function listen(ours) {
+async function listen(ours, kept = false) {
     heard = null;
     clearTimeout(listen.timer);
     if (ours) {
@@ -241,7 +257,7 @@ async function listen(ours) {
         // Finite le prove della radio lo schermo dice che cosa l'aveva fermata.
         const why = !dark && m[4] !== "si" && m[7] ? ` (${m[7].trim()})` : "";
         if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.length > 1 ? `${bad.slice(0, -1).join(", ")} e ` : ""}${bad.at(-1)}.`, dark ? "Resta nero, ma non è rovinato: ha provato tre volte e adesso è fermo ad aspettare. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, copia i messaggi e mandali a chi ti aiuta." : m[4] !== "si" ? `Non toccare altro sullo schermo. Resta acceso, ma il telefono non lo può trovare${why}. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, copia i messaggi e mandali a chi ti aiuta.` : "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
-        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, con PRESE USB QUI dalla parte delle prese (se non è dritta tieni premuto il tasto in basso: ogni volta fa un quarto di giro), i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
+        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", (kept ? "Se lo schermo aspetta il telefono già abbinato, per vedere la prova dello schermo spegni il Bluetooth del telefono e tieni premuto «Prova dello schermo» in basso. " : "") + "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, con PRESE USB QUI dalla parte delle prese (se non è dritta tieni premuto il tasto in basso: ogni volta fa un quarto di giro), i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
     });
 }
 

@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync, truncateSync, copyF
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { crc32 } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = process.env.PAGINA ?? join(here, "../creata/installa-schermo.html");
@@ -105,7 +106,7 @@ group("giro completo", async (check) => {
     check(s.efuse === 0, "nessuna scrittura negli eFuse");
     await p.tab.click("#copiaMessaggi");
     const text = await p.tab.evaluate(() => navigator.clipboard.readText());
-    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 4") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
+    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 5") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
     // Dopo l'installazione una copia sarebbe del nostro programma.
     const reads = await p.tab.evaluate(() => scheda.state.reads);
     await p.tab.click("#copia");
@@ -279,6 +280,53 @@ group("sempre da capo", async (check) => {
     await install(check, { speaks: [...fell, "ESP-ROM:a", "I (1) minimap: PROVA tocco=si radio=no versione= bluetooth=no pannello=si avvio=completo causa=in funzione: il programma si è fermato, è caduto il collegamento con la radio"] }, async (q) => {
         check(await q.until("Lo schermo è partito, ma la radio non risponde.") && (await q.text()).includes("è caduto il collegamento con la radio"), "  finite le prove dice che manca la radio, e perché");
     });
+});
+
+group("appunti", async (check) => {
+    const files = programs.sets[0].files, notes = files.find((f) => f.name === "nvs");
+    // Due pagine scritte come le scrive ESP-IDF, le altre vuote.
+    const written = Buffer.alloc(0x8000, 0xff);
+    for (const [at, state] of [[0, 0xfffffffc], [4096, 0xfffffffe]]) {
+        written.writeUInt32LE(state, at);
+        written.writeUInt32LE(at / 4096, at + 4);
+        written[at + 8] = 0xfe;
+        written.writeUInt32LE(crc32(written.subarray(at + 4, at + 28), 0xffffffff), at + 28);
+        written.fill(0x42, at + 64, at + 512);
+    }
+    const put = ({ fs, at, b }) => {
+        for (const f of fs) scheda.state.flash.set(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)), f.address);
+        if (b) scheda.state.flash.set(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)), at);
+    };
+    const now = async (p) => Buffer.from(await p.tab.evaluate(({ at, n }) => Array.from(scheda.state.flash.subarray(at, at + n)), { at: notes.address, n: 0x8000 }));
+    const others = { files: files.filter((f) => f !== notes) };
+    const old = { fs: files.slice(0, 5), at: notes.address, b: written.toString("base64") };
+    const p = await connected(check, {}, put, old);
+    check((await p.text()).includes("Il telefono abbinato e il verso dell'immagine restano"), "c'è già il nostro programma: prima di installare dice che cosa resta");
+    await p.shot("10-appunti");
+    await p.tab.click("#installa");
+    check(await p.until("Lo schermo è partito") && (await now(p)).equals(written) && await same(p, others), "  gli appunti restano identici, il resto è nuovo");
+    check((await p.text()).includes("Se lo schermo aspetta il telefono già abbinato"), "  e dice come vedere la prova dello schermo");
+    await p.shot("11-appunti-tenuti");
+    await p.tab.click("#collega");
+    await p.until("Schermo trovato");
+    await p.tab.check("#daCapo");
+    await p.tab.click("#installa");
+    check(await p.until("Lo schermo è partito") && await same(p, programs.sets[0]) && !(await p.text()).includes("già abbinato"), "ricomincia da zero: gli appunti si svuotano");
+    check(!(await p.tab.isChecked("#daCapo")), "  e la volta dopo non è più scelto");
+    await p.close();
+    const r = await connected(check, { unplugAt: "write" }, put, old);
+    await r.tab.click("#installa");
+    check(await r.until("cavo si è staccato", 20000) && (await now(r)).equals(written), "cavo staccato mentre installa: gli appunti ci sono ancora");
+    await r.close();
+    const broken = Buffer.from(written);
+    broken[4096 + 5] ^= 1;
+    for (const [what, b] of [["la prima installazione si era fermata prima degli appunti: lì c'è ancora roba di fabbrica", null], ["appunti rovinati", broken]]) {
+        const q = await connected(check, {}, put, b === null ? { fs: files.slice(0, 2) } : { ...old, b: b.toString("base64") });
+        check(!(await q.text()).includes("restano"), `${what}: non promette niente`);
+        await q.tab.click("#installa");
+        check(await q.until("Lo schermo è partito") && await same(q, programs.sets[0]), "  e li svuota");
+        await q.close();
+    }
 });
 
 group("velocità", async (check) => {

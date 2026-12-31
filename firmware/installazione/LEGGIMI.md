@@ -8,7 +8,9 @@ La pagina `creata/installa-schermo.html` è un file solo, con dentro tutto: si a
 2. Attacca il cavo USB alla presa dello schermo con scritto **USB TO UART**. Quella di fianco, con scritto USB, non va bene.
 3. Premi «Collega lo schermo», scegli la riga con COM e un numero, premi «Connetti».
 4. Premi «Salva la copia» e aspetta circa 7 minuti. Solo la prima volta: se il nostro programma c'è già la pagina lo riconosce e manda direttamente al punto 5. La copia salvata allora resta buona.
-5. Premi «Installa» e aspetta un paio di minuti. Sullo schermo compare «Prova dello schermo»: la scritta PRESE USB QUI deve stare dalla parte delle prese. Se non è dritta, tieni premuto il tasto in basso: ogni volta fa un quarto di giro.
+5. Premi «Installa» e aspetta un paio di minuti. Sullo schermo compare «Prova dello schermo» (se aspetta un telefono già abbinato: spegni il Bluetooth del telefono e tieni premuto «Prova dello schermo»): la scritta PRESE USB QUI deve stare dalla parte delle prese. Se non è dritta, tieni premuto il tasto in basso: ogni volta fa un quarto di giro.
+
+Se sullo schermo c'è già il nostro programma, l'abbinamento con il telefono e il verso dell'immagine restano. La pagina tiene gli appunti solo se la tabella è la nostra e ogni loro pagina ha l'impronta giusta: dopo una prima installazione interrotta lì c'è ancora roba di fabbrica, e la svuota. Per svuotarli comunque c'è «Ricomincia da zero».
 
 Se qualcosa non va, la pagina dice che cosa fare. Il tasto «Copia i messaggi» copia tutto quello che serve a chi aiuta.
 

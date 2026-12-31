@@ -304,6 +304,32 @@ function* sectors(files) {
 }
 
 /** true se in [b] c'è un programma di avvio per ESP32-P4 intero: 0xE9, il numero del chip (18), e in fondo il byte di controllo che guarda anche il chip. */
+/**
+ * Gli appunti che lo schermo tiene anche spento (NVS di ESP-IDF) sono suoi, interi, e non vuoti? Ogni pagina da 4096 byte è vuota, oppure comincia con uno stato
+ * conosciuto, la versione e un'impronta. Se la prima installazione si è interrotta lì c'è ancora un pezzo del programma di fabbrica, che così si riconosce.
+ */
+export function wholeNotes(b) {
+    let full = 0;
+    for (let at = 0; at < b.length; at += 4096) {
+        const p = b.subarray(at, at + 4096);
+        if (p.every((x) => x === 0xff)) continue;
+        const v = new DataView(p.buffer, p.byteOffset, 32);
+        if (![0xfffffffe, 0xfffffffc, 0xfffffff8].includes(v.getUint32(0, true)) || p[8] !== 0xfe || v.getUint32(28, true) !== crc32(p.subarray(4, 28))) return false;
+        full++;
+    }
+    return full > 0;
+}
+
+/** La stessa di zlib, ma cominciando da 0xffffffff: così la fa ESP-IDF. */
+export function crc32(b) {
+    let c = 0;
+    for (const x of b) {
+        c ^= x;
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+    return ~c >>> 0;
+}
+
 function wholeProgram(b) {
     if (b[0] !== 0xe9 || (b[12] | (b[13] << 8)) !== 18) return false;
     const v = new DataView(b.buffer, b.byteOffset, b.length);

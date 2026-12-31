@@ -95,9 +95,9 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         if (s.sideBars && q.label.isNotEmpty() && q.note.isNotEmpty()) {
             // Tra i due numeri di lato una riga sola non ci sta: due, e più piccole.
             queueRow(q.label, "", "", y, card)
-            return queueRow("", "", q.note, y - 32, card, GOOGLE_SIZE, 8.0)
+            return queueRow("", "", q.brief, y - 32, card, GOOGLE_SIZE, 8.0)
         }
-        queueRow(q.label, q.between, q.note, y, card)
+        queueRow(q.label, q.between, q.note, y, card, if (s.sideBars) GOOGLE_SIZE else 22.0)
     }
 
     private fun Out.queueRow(label: String, between: String, note: String, y: Double, card: Int, size: Double = 22.0, side: Double = 11.0) {

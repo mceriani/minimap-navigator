@@ -331,7 +331,7 @@ class HudView(context: Context) : View(context) {
         val rs = remainingS ?: return
         val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
         dialNumber(canvas, 360 + Geo.BARS_NUMBER_X, Geo.BARS_NUMBER_Y, value, unit, bold, BLUE_TEXT, flag = true, small = BARS_UNIT, drop = BARS_DROP)
-        dialNumber(canvas, 360f, Geo.BARS_ARRIVAL_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT, small = BARS_MINUTES, drop = BARS_DROP)
+        dialArrival(canvas, clockAfter(rs), minutesLeft(rs))
     }
 
     /** Barra sul bordo, da 56,5 gradi sotto il centro a 5,5 sopra, a sinistra o a destra. */
@@ -371,32 +371,46 @@ class HudView(context: Context) : View(context) {
      */
     private fun dialArrival(canvas: Canvas, clock: String, minutes: String) {
         val q = queues
-        if (q == Queues.OFF) return dialNumber(canvas, 360f, Geo.DIAL_NUMBER_Y, clock, minutes, medium, SOFT_WHITE)
-        val y = Geo.DIAL_NUMBER_Y
+        val y = if (sideBars) Geo.BARS_ARRIVAL_Y else Geo.DIAL_NUMBER_Y
+        val small = if (sideBars) BARS_MINUTES else 24f
+        val drop = if (sideBars) BARS_DROP else 28f
+        val soft = if (sideBars) SOFT else SOFT_WHITE
+        if (q == Queues.OFF) return dialNumber(canvas, 360f, y, clock, minutes, medium, soft, small = small, drop = drop)
         val regular = Typeface.DEFAULT
-        val half = max(widthOf(clock, 42f, bold), widthOf(minutes, 24f, medium)) / 2 + 11
+        val half = max(widthOf(clock, 42f, bold), widthOf(minutes, small, medium)) / 2 + 11
+        val back = if (q.red && !solidLabels) Color.argb(230, 9, 11, 15) else labelBack()
         val a = widthOf(q.label, googleSize, regular)
-        val b = widthOf(q.between, 22f, regular)
-        val c = widthOf(q.note, 22f, medium)
+        // Con le barre lo spazio è quello tra i due numeri di lato: l'avviso è più piccolo e, se c'è anche la scritta di Google, sta su un'altra riga.
+        val noteSize = if (sideBars) 18f else 22f
+        val split = sideBars && a > 0 && q.note.isNotEmpty()
+        val b = if (split) 0f else widthOf(q.between, 22f, regular)
+        val c = if (split) 0f else widthOf(q.note, noteSize, medium)
         val row = (a + b + c) / 2 + 11
         val top = y - 73
         val low = y - 45
-        val bottom = y + 43
-        rect.set(360 - half, top, 360 + half, bottom)
+        val bottom = y + drop + 15
         arrow.reset()
-        arrow.addRoundRect(rect.left, top, rect.right, bottom, 14f, 14f, Path.Direction.CW)
+        arrow.addRoundRect(360 - half, top, 360 + half, bottom, 14f, 14f, Path.Direction.CW)
         if (row > half) arrow.addRoundRect(360 - row, top, 360 + row, low, 12f, 12f, Path.Direction.CW)
-        fill.color = if (q.red && !solidLabels) Color.argb(230, 9, 11, 15) else labelBack()
+        fill.color = back
         canvas.drawPath(arrow, fill)
-        dialArea(rect.left, top, rect.right, bottom)
+        dialArea(360 - half, top, 360 + half, bottom)
         if (row > half) dialArea(360 - row, top, 360 + row, low)
         val base = y - 52
         val left = 360 - (a + b + c) / 2
+        val ink = if (q.alert) Queues.RED else Color.WHITE
         if (a > 0) dialText(canvas, q.label, left + a / 2, base, googleSize, regular)
         if (b > 0) dialText(canvas, q.between, left + a + b / 2, base, 22f, regular)
-        if (c > 0) dialText(canvas, q.note, left + a + b + c / 2, base, 22f, medium, if (q.alert) Queues.RED else Color.WHITE)
+        if (c > 0) dialText(canvas, q.note, left + a + b + c / 2, base, noteSize, medium, ink)
+        if (split) {
+            val n = widthOf(q.brief, noteSize, medium) / 2 + 8
+            rect.set(360 - n, top - 30, 360 + n, top - 2)
+            canvas.drawRoundRect(rect, 12f, 12f, fill)
+            dialArea(rect.left, rect.top, rect.right, rect.bottom)
+            dialText(canvas, q.brief, 360f, base - 31, noteSize, medium, ink)
+        }
         dialText(canvas, clock, 360f, y, 42f, bold, if (q.late) Queues.RED else Color.WHITE)
-        dialText(canvas, minutes, 360f, y + 28, 24f, medium, SOFT_WHITE)
+        dialText(canvas, minutes, 360f, y + drop, small, medium, soft)
     }
 
     /** Riga del viaggio: verde la strada già fatta, in fondo la bandierina. */

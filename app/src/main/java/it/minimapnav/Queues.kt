@@ -27,6 +27,8 @@ enum class Queues(
     /** Anche "possibile coda" senza minuti di Google nell'ora viene da lui, e va detto. */
     val label get() = if (google || alert) GOOGLE else ""
     val between get() = if (label.isNotEmpty() && note.isNotEmpty()) "  ·  " else ""
+    /** L'avviso dove lo spazio è poco: nel cerchio con le barre, tra la velocità e i chilometri. */
+    val brief get() = note.replace("code contate", "code")
     val red get() = late || alert
 
     companion object {

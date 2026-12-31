@@ -1,4 +1,5 @@
-# Prove al computer, senza scheda. "make prove" fa tutto; "make schermo" compila lo schermo simulato.
+# Prove al computer, senza scheda. "make prove" fa tutto; "make schermo" compila lo schermo simulato; "make avviso" ridisegna main/avviso.bin.
+# Il programma vero, dentro l'emulatore di Espressif, lo prova emulata/accensione.py.
 CXX ?= g++
 CORE := ../components/minimap
 OUT ?= /tmp/minimap-prove
@@ -8,15 +9,18 @@ SAFE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 ESEMPI := esempi.tsv
 SEMI ?= 1 2 3 4 5 6
 
-.PHONY: prove schermo
-prove: $(OUT)/tentativi $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
+.PHONY: prove schermo avviso
+prove: $(OUT)/tentativi $(OUT)/avviso $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
 	$(OUT)/tentativi
 	$(OUT)/aggiornamenti
+	$(OUT)/avviso prova $(OUT)/avviso.pgm
 	$(OUT)/messaggi esempi $(ESEMPI)
 	$(OUT)/messaggi rotti $(ESEMPI) 200000
 	$(OUT)/disegno $(OUT)/viaggio.tsv 8 $(SEMI)
 
 schermo: $(OUT)/schermo
+avviso: $(OUT)/avviso
+	$(OUT)/avviso ../main/avviso.bin
 
 $(OUT)/safe/%.o: $(CORE)/src/%.cpp
 	@mkdir -p $(@D)
@@ -35,9 +39,11 @@ $(OUT)/viaggio.tsv: viaggio.tsv.gz
 $(OUT)/aggiornamenti: aggiornamenti.cpp ../main/updater.cpp ../main/updater.h finti/scheda.h
 	@mkdir -p $(@D)
 	$(CXX) $(FLAGS) $(SAFE) -Ifinti aggiornamenti.cpp ../main/updater.cpp -o $@
-$(OUT)/tentativi: tentativi.cpp $(CORE)/include/minimap/attempts.h
+$(OUT)/tentativi: tentativi.cpp $(CORE)/include/minimap/attempts.h $(CORE)/include/minimap/boots.h
 	@mkdir -p $(@D)
 	$(CXX) $(FLAGS) $(SAFE) tentativi.cpp -o $@
+$(OUT)/avviso: avviso.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
+	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@
 $(OUT)/schermo: schermo.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/fast/%.o)
 	$(CXX) $(FLAGS) -O2 $(filter %.cpp %.o,$^) -o $@ -lpthread
 

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "minimap/drawing.h"
+#include "minimap/memory.h"
 
 namespace minimap {
 
@@ -14,7 +15,7 @@ namespace minimap {
 class Sheet {
 public:
     /** [side] è un multiplo di 32. [pixels], [side] x [side], lo dà chi chiama: sta nella memoria grande della scheda. */
-    Sheet(int side, uint32_t* pixels) : side_(side), words_(side / 32), pixels_(pixels), plain_(static_cast<size_t>(side) * (side / 32)) {}
+    Sheet(int side, uint32_t* pixels) : side_(side), words_(side / 32), pixels_(pixels), plain_(Memory::Big, static_cast<size_t>(side) * (side / 32)) {}
 
     int side() const { return side_; }
     uint32_t* row(int y) { return pixels_ + static_cast<size_t>(y) * side_; }
@@ -33,8 +34,8 @@ private:
     static constexpr uint32_t kPlain = 0x1000000, kWide4 = 0x2000000, kWide8 = 0x4000000, kColor = 0xffffff;
     int side_, words_;
     uint32_t* pixels_;
-    /** Un bit per pixel: quelli con [kPlain]. */
-    std::vector<uint32_t> plain_;
+    /** Un bit per pixel: quelli con [kPlain]. Lo usa solo [finish], che ha tempo: 128 KB nella memoria del chip non ci starebbero. */
+    Block<uint32_t> plain_;
 };
 
 }  // namespace minimap

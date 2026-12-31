@@ -23,6 +23,17 @@ make -C firmware/prove schermo   # lo schermo simulato, in /tmp/minimap-prove/sc
 Lo schermo simulato legge comandi da tastiera o da un programma (sono in cima a `prove/schermo.cpp`) e salva immagini. È lo stesso codice che gira sulla scheda. `DisplayLinkTest`, tra le
 prove dell'app, lo collega al lato Android e simula pacchetti persi e collegamenti che cadono; `DisplayTripTest` ci fa viaggi interi con svolte, "strada chiusa", GPS perso e internet che manca.
 
+### Il programma vero, senza la scheda
+
+`prove/emulata/accensione.py` accende il firmware compilato per i chip 3.x nell'emulatore di Espressif, che ha il chip, la sua ROM e la sua memoria: tutta l'accensione gira davvero, dal
+programma di avvio al primo fotogramma, a ESP-Hosted e a NimBLE. Pannello, tocco e C6 non ci sono: al loro posto rispondono i segnaposto di `pezzi.py`. Controlla che la memoria basti e che
+un guasto, messo apposta in vari passi, non faccia ripartire il display per sempre. La 0.1.0 lì dentro si ferma nello stesso punto in cui si è fermata sulla scheda.
+
+```
+# qemu-system-riscv32 si scarica da github.com/espressif/qemu/releases, dalla esp-develop-9.2.2-20261109 in poi
+QEMU=/percorso/qemu-system-riscv32 python3 firmware/prove/emulata/accensione.py build/v3
+```
+
 ## Compilarlo
 
 Serve [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32p4/get-started/index.html) 5.5, dalla 5.5.5 in su; provato con la 5.5.7.
@@ -43,11 +54,42 @@ La revisione del chip la scrive il programma di installazione appena si collega 
 La prima installazione passa dal cavo USB-C, dalla pagina di [installazione](installazione/LEGGIMI.md), oppure `idf.py -C firmware -B build/v3 flash monitor`. Dopo, gli aggiornamenti arrivano dal telefono. Un firmware nuovo resta in prova finché il telefono non
 riesce a parlarci: se si riavvia da solo tre volte, se tre collegamenti non riescono o se in mezz'ora nessuno riesce a parlarci, torna quello di prima.
 
+## La memoria del chip
+
+È poca, e ci devono stare insieme il disegno, le pile dei compiti e la radio. Chi chiede un pezzo grosso dice dove lo vuole (`minimap/memory.h`): nessuna impostazione generale decide per lui.
+Misurata nell'emulatore con la 0.1.3; in KB, solo quella che può usare anche la radio:
+
+| | presi | restano |
+| --- | ---: | ---: |
+| all'accensione | | 382 |
+| appunti, pannello, tocco, schermo | 1 | 381 |
+| i due che disegnano: strisce da 16 righe, 69 KB l'uno, e la pila di `strisce` | 152 | 229 |
+| pile di `schermo` e `mappa` | 25 | 204 |
+| ESP-Hosted: pacchetti, code e quattro compiti | 38 | 166 |
+| NimBLE: pila e oggetti; le sue code stanno in quella esterna | 8 | 158 |
+| quando il C6 risponde: due pezzi da 30 KB se ha il programma di fabbrica, tre da 15 se ha il nostro | 61 | 97 |
+| i compiti che ESP-Hosted accende per poco | 4 | **93 di margine** |
+
+Il pezzo intero più grande, prima degli ultimi due, è di 94 KB: ne serve uno da 30. Le ultime due righe non sono misurate, vengono dal codice di ESP-Hosted. Nella memoria esterna stanno le tre immagini del pannello, i due fogli
+della mappa, i loro segni (128 KB l'uno) e chi li prepara: li usa solo chi disegna una mappa nuova, non ogni fotogramma.
+
+## Se il display non parte
+
+Ogni passo dell'accensione scrive nei messaggi quanta memoria resta e si segna in un pezzo di memoria che i riavvii non cancellano (`main/boot.cpp`, `minimap/boots.h`). Se il programma si
+ferma, si blocca o si riavvia da solo, alla partenza dopo lo dice, con il passo, il motivo, il compito e l'indirizzo. Dopo tre partenze finite male di fila parte in **modo minimo**: niente mappa e niente compiti, solo una frase
+già disegnata sul pannello e il Bluetooth, tranne il pezzo che si era fermato, così il telefono può mandare un programma nuovo. Se si ferma due volte anche quello restano solo i messaggi. Ogni
+dieci secondi scrive la riga PROVA, con `avvio=minimo` e la causa:
+
+    PROVA tocco=no radio=si versione=2.13.1 bluetooth=si pannello=si avvio=minimo causa=strisce: il programma si è fermato, abort() was called at PC 0x4008bc71 on core 0, compito main
+
+Il conto riparte da zero dopo un minuto con tutto in funzione, staccando la corrente, o con un programma nuovo. Pannello e radio hanno un conto loro, e quando finisce si va avanti senza. Un
+firmware arrivato dal telefono e ancora in prova torna invece a quello di prima.
+
 ## Se il pannello non si accende
 
 Riavvia fino a tre volte, poi resta acceso con lo schermo nero: il Bluetooth e la porta seriale servono a capire che cosa non va. Ogni dieci secondi scrive una riga come questa, che la pagina di installazione sa leggere:
 
-    PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=no causa=comandi di accensione: ESP_ERR_TIMEOUT
+    PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=no avvio=completo causa=comandi di accensione: ESP_ERR_TIMEOUT
 
 La causa è il passo dell'accensione (`kSteps` in `main/board.cpp`) e l'errore, oppure `bloccato` se non ha mai risposto. Si riprova staccando la corrente, o con un programma nuovo.
 
@@ -58,9 +100,9 @@ spento.
 
 ## Che cosa non è ancora provato
 
-Il firmware compila per tutti e due i tipi di chip, ma **non ha ancora girato su una scheda vera**. Restano da provare lì:
+Su una scheda vera (chip 3.2) ha girato solo la 0.1.0, che si fermava appena acceso il pannello: pannello, tocco e termometro rispondono, la memoria esterna c'è. **Tutto il resto non ha ancora girato su una scheda vera**, e il firmware per i chip prima della 3.0 nemmeno nell'emulatore. Restano da provare lì:
 
-- pannello, colori, tocco, regolazione della luce: quanto si legge al sole e quanto disturba di notte (i valori stanno tutti in `DisplayLight.kt`, nell'app);
+- colori, tocco, regolazione della luce: quanto si legge al sole e quanto disturba di notte (i valori stanno tutti in `DisplayLight.kt`, nell'app);
 - fotogrammi al secondo e quanto è occupata la memoria esterna (tre immagini da 1,5 MB lette di continuo dal pannello);
 - Bluetooth: abbinamento, velocità vera, convivenza con l'audio verso l'autoradio;
 - che il C6 di fabbrica risponda, e i suoi aggiornamenti: finché non sono provati il display non dichiara di saperli fare;
@@ -68,7 +110,7 @@ Il firmware compila per tutti e due i tipi di chip, ma **non ha ancora girato su
 - il C6 che si blocca durante un viaggio;
 - temperatura al sole e leggibilità.
 
-Ogni 10 secondi il firmware scrive sulla seriale fotogrammi al secondo, tempo del fotogramma più lento e della mappa più lenta, temperatura e memoria libera.
+Ogni 10 secondi il firmware scrive sulla seriale fotogrammi al secondo, tempo del fotogramma più lento e della mappa più lenta, temperatura, memoria libera e quanto resta delle pile dei compiti.
 
 ## Licenze
 

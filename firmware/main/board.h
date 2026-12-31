@@ -11,10 +11,12 @@ constexpr int kSide = 720;
 constexpr int kPixelBytes = 3;
 
 /**
- * Accende il pannello, con la luce spenta, il tocco e il termometro. Se il pannello non parte riavvia, fino a tre volte; poi va avanti senza: Bluetooth e porta
- * seriale servono proprio a capire che cosa non va. [powered]: è arrivata la corrente, non un riavvio. [program]: un numero diverso per ogni programma.
+ * Accende il pannello, con la luce spenta. Se non parte riavvia, fino a tre volte; poi va avanti senza: Bluetooth e porta seriale servono proprio a capire che
+ * cosa non va.
  */
-void start(bool powered, uint32_t program);
+void start();
+/** Accende il tocco e il termometro. Senza, il display funziona lo stesso. */
+void startSenses();
 
 /** Il pannello è acceso. Se no [image] e [show] non si possono usare. */
 bool shows();

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "boot.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
 #include "driver/temperature_sensor.h"
@@ -144,9 +145,11 @@ esp_err_t startPanel() {
 }
 
 /** Il pannello può anche non rispondere mai: allora riavvia il cane da guardia, e il conto è già fatto. */
-void tryPanel(bool powered, uint32_t program) {
-    panelTries.wake(powered, program);
-    if (panelTries.begin(kPanelTries)) {
+void tryPanel() {
+    panelTries.wake(boot::fresh(), boot::program());
+    const bool can = panelTries.begin(kPanelTries);
+    boot::at(minimap::Boots::Panel, can ? minimap::Boots::PanelTries : minimap::Boots::Mine);
+    if (can) {
         const bool watched = esp_task_wdt_add(nullptr) == ESP_OK;
         const esp_err_t e = startPanel();
         if (watched) esp_task_wdt_delete(nullptr);
@@ -195,9 +198,13 @@ esp_err_t startTouch() {
 }
 }  // namespace
 
-void start(bool powered, uint32_t program) {
+void start() {
     startLight();
-    tryPanel(powered, program);
+    tryPanel();
+}
+
+void startSenses() {
+    boot::at(minimap::Boots::Touch);
     if (startTouch() != ESP_OK) {
         touch = nullptr;
         ESP_LOGE(TAG, "il tocco non risponde");

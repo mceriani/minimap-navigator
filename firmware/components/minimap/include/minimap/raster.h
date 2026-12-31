@@ -1,7 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
+
+#include "minimap/memory.h"
 
 namespace minimap {
 
@@ -46,7 +47,8 @@ inline Rgb blend(Rgb below, Rgb above, uint32_t part) {
  */
 class Raster {
 public:
-    Raster(int width, int maxRows);
+    /** [where]: chi disegna a ogni fotogramma sta nella memoria veloce, chi ha tempo no. */
+    Raster(int width, int maxRows, Memory where = Memory::Big);
 
     /** Sceglie la striscia: da [top], alta [rows]. */
     void strip(int top, int rows);
@@ -77,9 +79,9 @@ private:
     /** Le righe toccate, per non guardare le altre. */
     int first_, last_ = -1;
     /** Per ogni pixel, quanto cambia la copertura rispetto a quello prima. */
-    std::vector<int16_t> acc_;
+    Block<int16_t> acc_;
     /** Un segno per ogni gruppo di 8 pixel dove qualcosa cambia. */
-    std::vector<uint8_t> touched_;
+    Block<uint8_t> touched_;
 };
 
 }  // namespace minimap

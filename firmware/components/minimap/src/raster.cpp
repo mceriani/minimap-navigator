@@ -35,9 +35,9 @@ int roundUp(int v, int step) { return (v + step - 1) / step * step; }
 }  // namespace
 
 // Un pixel in più a destra raccoglie quello che esce, e le righe sono un numero intero di gruppi.
-Raster::Raster(int width, int maxRows)
-    : width_(width), stride_(roundUp(width + 1, 32)), groups_(stride_ / 8), first_(maxRows), acc_(static_cast<size_t>(maxRows) * stride_),
-      touched_(static_cast<size_t>(maxRows) * groups_) {}
+Raster::Raster(int width, int maxRows, Memory where)
+    : width_(width), stride_(roundUp(width + 1, 32)), groups_(stride_ / 8), first_(maxRows), acc_(where, static_cast<size_t>(maxRows) * stride_),
+      touched_(where, static_cast<size_t>(maxRows) * groups_) {}
 
 void Raster::strip(int top, int rows) {
     top_ = top;

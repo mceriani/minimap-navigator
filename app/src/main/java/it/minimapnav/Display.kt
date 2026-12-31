@@ -95,7 +95,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     private val device: DisplayDevice by lazy { DisplayDevice(app, handler, link) { s -> main.post { told(s) } } }
     private val trip: DisplayTrip = DisplayTrip(link, world, work = { drawing.execute(it) }, back = { handler.post(it) })
     /** Lo stato più recente non ancora letto: se il thread è in ritardo quelli vecchi non servono. */
-    @Volatile private var latest: DisplayTrip.Now? = null
+    private val latest = DisplayNewest<DisplayTrip.Now>()
 
     /** Notizie di un aggiornamento del firmware. */
     var onUpdate: ((FromDisplay.Update) -> Unit)? = null
@@ -169,22 +169,16 @@ class Display private constructor(private val app: Context) : NavigationListener
         override fun run() {
             if (!running) return
             if (status == DisplayDevice.Status.READY) {
-                val waiting = latest != null
-                latest = now()
-                if (!waiting) handler.post(step)
+                if (latest.put(now())) handler.post(step)
             }
             main.postDelayed(this, BEAT_MS)
         }
     }
 
     private val step = Runnable {
-        val n = latest ?: return@Runnable
-        latest = null
+        val n = latest.take() ?: return@Runnable
         trip.step(Journey.now(), n)
-        trip.trouble?.let {
-            trip.trouble = null
-            Log.e(TAG, "disegno per il display saltato", it)
-        }
+        trip.trouble.take()?.let { Log.e(TAG, "disegno per il display saltato", it) }
         device.pump()
     }
 

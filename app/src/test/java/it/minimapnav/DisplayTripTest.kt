@@ -173,7 +173,7 @@ class DisplayTripTest {
                 trip = nav.tick(now)
                 display.step(now, DisplayTrip.Now(look, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, lights = lights, drivenM = m, arrived = arrived, wanted = nav.wanted,
                     online = online, leftS = leftS, queues = queues, faster = faster, utcMs = utc, light = light, arrival = { arrivals.add(it); "9:26" }))
-                assertNull("un disegno è andato male", display.trouble)
+                assertNull("un disegno è andato male", display.trouble.take())
             }
             if (now % 40 == 0L) {
                 hear(device.ask("T $now ${if (finger == null) 0 else 1} ${finger?.first ?: 0} ${finger?.second ?: 0}"))

@@ -350,16 +350,16 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
     private fun <T> guarded(make: () -> T): T? = try {
         make()
     } catch (e: Exception) {
-        trouble = e
+        trouble.put(e)
         null
     } catch (e: OutOfMemoryError) {
-        trouble = e
+        trouble.put(e)
         RoadGaps.forget()
         null
     }
 
     /** L'ultimo disegno non riuscito, per il registro. */
-    @Volatile var trouble: Throwable? = null
+    val trouble = DisplayNewest<Throwable>()
 
     // ------------------------------------------------------------------ le scritte
 

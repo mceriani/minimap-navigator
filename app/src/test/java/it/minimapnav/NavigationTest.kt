@@ -544,4 +544,20 @@ class NavigationTest {
         const val STEP = 300.0
         const val SPEED = 15.0
     }
+
+    /** Un'uscita con tre corsie, come la dà il motore: due vanno dritte e una esce. */
+    @Test fun corsie_prima_di_una_svolta() {
+        fun arrow(d: String, ok: Boolean) = """{"indications":["$d"],"valid":$ok,"active":$ok${if (ok) ""","valid_indication":"$d"""" else ""}}"""
+        fun json(lanes: String) = """{"code":"Ok","routes":[{"distance":300,"duration":30,"geometry":${org.json.JSONObject.quote(Polyline.encode(listOf(LL(45.0, 9.0), LL(45.001, 9.0), LL(45.002, 9.0005))))},"legs":[{"steps":[
+            {"duration":10,"maneuver":{"type":"depart"},"intersections":[{"geometry_index":0,"entry":[true]}]},
+            {"duration":10,"maneuver":{"type":"off ramp","modifier":"slight right"},"intersections":[{"geometry_index":1,"entry":[true,true,false]$lanes}]},
+            {"duration":0,"maneuver":{"type":"arrive"},"intersections":[{"geometry_index":2,"entry":[true]}]}]}]}]}"""
+        fun read(lanes: String) = Route.parse(json(lanes), 1)!!.let { r -> r.lanes(r.plan.first { it.turn == Turn.EXIT_RIGHT }) }
+        val l = read(""","lanes":[${arrow("straight", false)},${arrow("straight", false)},${arrow("slight right", true)}]""")
+        assertEquals(listOf(false, false, true), l.map { it.good })
+        assertEquals(listOf("straight"), l[0].arrows)
+        assertEquals("slight right", l[2].arrow)
+        assertEquals(0, read("").size)
+        assertEquals("nessuna buona: non dice niente", 0, read(""","lanes":[${arrow("straight", false)}]""").size)
+    }
 }

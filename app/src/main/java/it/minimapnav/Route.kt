@@ -2,7 +2,16 @@ package it.minimapnav
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.max
+
+/** Una corsia prima di un incrocio, da sinistra a destra. */
+class TurnLane(
+    /** Le direzioni della freccia dipinta a terra, con i nomi di OSRM: "straight", "slight right". */
+    val arrows: List<String>,
+    /** Da qui si può andare dove va il percorso, e quale delle sue frecce lo dice (vuoto se nessuna). */
+    val good: Boolean, val arrow: String,
+)
 
 /** Un incrocio attraversato dal percorso, e com'è la strada da lì al prossimo. */
 class Crossing(
@@ -17,6 +26,8 @@ class Crossing(
     val road: String = "",
     /** C'è un casello con la sbarra. */
     val gate: Boolean = false,
+    /** Le corsie con cui ci si arriva. Vuoto se la mappa non le ha, ed è così quasi sempre. */
+    val lanes: List<TurnLane> = emptyList(),
 )
 
 /**
@@ -42,6 +53,9 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
         }
         out
     }
+
+    /** Le corsie prima di una manovra di [plan]. Vuoto se non si sanno. */
+    fun lanes(m: Maneuver): List<TurnLane> = if (m.turn == Turn.ARRIVE) emptyList() else crossings.firstOrNull { it.lanes.isNotEmpty() && abs(it.m - m.distanceM) < 1 }?.lanes.orEmpty()
 
     /** Vicino a un casello: la linea passa da una corsia sola, ma chi ne prende un'altra è sulla strada giusta. */
     fun atGate(m: Double) = gates.any { m > it - GATE_BEFORE_M && m < it + GATE_AFTER_M }
@@ -167,7 +181,7 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
                 crossings.add(Crossing(along[i], i, c.getJSONArray("entry").let { e -> (0 until e.length()).count { k -> e.getBoolean(k) } },
                     "motorway" in classes, "tunnel" in classes, "toll" in classes, c.optDouble("duration", 0.0), ref(s.optString("ref")).ifEmpty { s.optString("name") },
                     // I portali senza sbarra non hanno corsie diverse.
-                    c.optJSONObject("toll_collection")?.optString("type") == "toll_booth"))
+                    c.optJSONObject("toll_collection")?.optString("type") == "toll_booth", lanes(c)))
             }
             // L'ultimo incrocio di ogni indicazione arriva senza la sua durata: è quella che manca al totale dell'indicazione.
             var k = 0
@@ -182,7 +196,13 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
             return Route(number, points, crossings, plan(route, steps, number))
         }
 
-        private fun Crossing.timed(s: Double) = Crossing(m, index, ways, motorway, tunnel, toll, s, road, gate)
+        private fun Crossing.timed(s: Double) = Crossing(m, index, ways, motorway, tunnel, toll, s, road, gate, lanes)
+
+        private fun lanes(c: JSONObject): List<TurnLane> {
+            val l = c.optJSONArray("lanes")?.objects()?.map { TurnLane(it.optJSONArray("indications")?.strings().orEmpty(), it.optBoolean("valid"), it.optString("valid_indication")) }.orEmpty()
+            // Se non dicono da che parte stare non servono.
+            return if (l.any { it.good }) l else emptyList()
+        }
 
         private fun plan(route: Route, steps: List<JSONObject>, number: Int): List<Maneuver> {
             val out = ArrayList<Maneuver>()

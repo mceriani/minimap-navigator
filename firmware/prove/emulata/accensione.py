@@ -5,7 +5,10 @@ Accende il firmware vero nell'emulatore di Espressif e controlla che arrivi in f
     python3 accensione.py <cartella di idf.py build> [prova ...]
 
 Serve l'ambiente di ESP-IDF aperto e, in QEMU, il percorso di qemu-system-riscv32 dalla pagina ufficiale github.com/espressif/qemu/releases: dalla 9.2.2-20261109 ha la
-macchina esp32p4. Vale solo per il firmware dei chip dalla 3.0 in su. Quello che l'emulatore non ha, pannello, tocco e C6, è in pezzi.py. Non dice niente sui tempi.
+macchina esp32p4. Vale solo per il firmware dei chip dalla 3.0 in su. Quello che l'emulatore non ha, pannello, tocco, PPA e C6, è in pezzi.py. Non dice niente sui tempi.
+
+Ogni prova va male anche se il programma si ferma o riparte una volta sola senza che lei lo abbia provocato, o senza che sia scritto perché. A un difetto noto
+dell'emulatore rimedia Board.mend, e quante volte è servito resta scritto nel risultato di ogni prova.
 """
 import binascii, os, re, struct, subprocess, sys, tempfile
 
@@ -18,12 +21,26 @@ build = sys.argv[1]
 work = tempfile.mkdtemp(prefix="accensione-")
 elf = os.path.join(build, "minimap-display.elf")
 bad = 0
+faults = {}
 
 
 def check(ok, what):
     global bad
     print("sì  " if ok else "NO  ", what, flush=True)
     bad += not ok
+
+
+def unasked(b, name, own=None):
+    """Nessuna fermata che la prova non abbia provocato. [own]: le ripartenze decise dal programma che in questa prova ci devono essere."""
+    ends = b.ends()
+    b.close()
+    if b.mended:
+        faults[name] = faults.get(name, 0) + b.mended
+        print(f"NOTA   difetto noto dell'emulatore (fflags), rimediato {b.mended} volte: sulla scheda non c'è", flush=True)
+    stops = [line for kind, line in ends if kind == "fermo"]
+    odd = [line for kind, line in ends if kind == "?" or kind == "voluto" and not (own and re.search(own, line))]
+    check(len(stops) == len(b.provoked) and not odd, f"  {len(stops)} fermate, tutte provocate dalla prova" if len(stops) == len(b.provoked) and not odd else
+          f"  FERMATE NON PROVOCATE: {len(stops)} invece di {len(b.provoked)}: {stops + odd}")
 
 
 def flash(trial=False, notes=()):
@@ -62,8 +79,10 @@ def board(name, **o):
     b = Board(os.environ.get("QEMU", "qemu-system-riscv32"), elf, flash(o.get("trial", False), o.get("notes", ())), os.path.join(work, name + ".txt"))
     pezzi.memory(b, o.get("memory", True))
     pezzi.panel(b, o.get("panel", True))
+    b.mend()
     pezzi.others(b)
-    pezzi.radio(b, o.get("radio", True))
+    pezzi.ppa(b, o.get("ppa", False))
+    pezzi.radio(b, o.get("radio", True), o.get("version", (2, 13, 1)), o.get("sleeps", False))
     return b
 
 
@@ -71,7 +90,7 @@ def starts(m): return len(re.findall(r"app_init: App version", m))
 def causes(m): return re.findall(r"PROVA .*causa=(.*?)\r?\n", m)
 def tell(m):
     for line in m.splitlines():
-        if re.search(r"avvio: |minimap: |PROVA|abort|radio: |Guru|fotogrammi", line): print("      ", re.sub(r"\x1b\[[0-9;]*m", "", line))
+        if re.search(r"avvio: |minimap: |PROVA|abort|radio: |Guru|fotogrammi|TEMPI|VELOCITA|velocità|scrive: ", line): print("      ", re.sub(r"\x1b\[[0-9;]*m", "", line))
 
 
 def picture(b, name):
@@ -91,7 +110,147 @@ def normal():
     check("Bluetooth avviato" in m, "arriva in fondo: schermo, disegno, compiti, ESP-Hosted e NimBLE hanno la loro memoria")
     check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > 5, f"disegna: {b.hits.get('esp_lcd_panel_draw_bitmap', 0)} fotogrammi")
     check(picture(b, "normale"), "  e l'ultimo si legge: normale.ppm")
-    b.close()
+    check(b.asked == [1], "  a un C6 aggiornato si chiede di accendere il Bluetooth")
+    unasked(b, "normale")
+
+
+def factory():
+    """Il C6 come esce dalla fabbrica: non dice la versione, non risponde alle domande, e il Bluetooth è già acceso. Non si deve aspettare niente."""
+    b = board("c6-di-fabbrica", version=None)
+    b.run(60, r"PROVA .*\n")
+    m = b.messages()
+    tell(m)
+    check("bluetooth=si" in m and b.asked == [0], "c6-di-fabbrica: si parte subito con il Bluetooth com'è")
+    check("eh_host_sys_get_cp_fw_version" not in b.hits and "eh_host_bt_controller_init" not in b.hits, "  e non gli si fa nessuna domanda: ognuna costerebbe 5 secondi")
+    unasked(b, "c6-di-fabbrica")
+
+
+def asleep():
+    """Un C6 che non dice la versione ma tiene il Bluetooth spento: glielo si chiede, più tardi."""
+    b = board("c6-spento", version=None, sleeps=True)
+    b.run(60, r"PROVA .*\n")
+    m = b.messages()
+    tell(m)
+    check("bluetooth=si" in m and b.hits.get("eh_host_bt_controller_enable") == 1 and starts(m) == 1, "c6-spento: glielo si chiede una volta, e parte")
+    unasked(b, "c6-spento")
+
+
+def turned(p):
+    """L'immagine girata di un quarto in senso antiorario."""
+    out = bytearray(len(p))
+    side = 720
+    for y in range(side):
+        line = bytearray(side * 3)
+        for c in range(3): line[c::3] = p[(side - 1 - y) * 3 + c::side * 3][:side]
+        out[y * side * 3:(y + 1) * side * 3] = line
+    return bytes(out)
+
+
+def body(name):
+    with open(os.path.join(work, name + ".ppm"), "rb") as f: return f.read()[-720 * 720 * 3:]
+
+
+def sideways():
+    """La scelta salvata è "prese a destra": la prova dello schermo deve uscire girata. Girandola indietro è quella di sempre, tranne dove si dice da che parte sono le prese."""
+    b = board("girata-0")
+    b.run(60, r"PROVA .*\n")
+    b.run(3)
+    picture(b, "girata-0")
+    unasked(b, "girata")
+    b = board("girata-3", notes=[("scelte", "girato", "u8", 3)])
+    b.run(60, r"PROVA .*\n")
+    b.run(3)
+    picture(b, "girata-3")
+    # Tre quarti in senso orario: si torna dritti con altri quattro meno tre.
+    straight, back = body("girata-0"), body("girata-3")
+    for _ in range(3): back = turned(back)
+    card = [i for y in range(130, 580, 3) for x in range(80, 620, 3) for i in [(y * 720 + x) * 3]]
+    off = sum(max(abs(straight[i + c] - back[i + c]) for c in range(3)) > 24 for i in card)
+    check(off == 0 and straight != back, f"girata: al centro è la stessa immagine, girata ({off} punti diversi su {len(card)})")
+    unasked(b, "girata")
+
+
+def noticed():
+    """Gli appunti si aprono una volta sola, poi il programma si ferma sempre: la frase del modo minimo deve uscire nel verso che si era scelto."""
+    b = board("avviso-girato", notes=[("scelte", "girato", "u8", 3)])
+
+    def stop(b):
+        if "nvs_open" not in b.stubbed: b.stubbed.append("nvs_open")
+        return die(b)
+    b.stubbed = []
+    b.fake("minimap::Screen::draw", stop)
+    b.fake("nvs_open", lambda b: pezzi.TIMEOUT if b.stubbed else None)
+    b.run(120, r"avvio=minimo.*\n", 2)
+    tell(b.messages())
+    picture(b, "avviso-girato")
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../main/avviso.bin"), "rb") as f: plain = f.read()
+    rows = len(plain) * 4 // 720
+    right = bytearray(720 * 720 * 3)
+    for i in range(720 * rows):
+        v = (plain[i // 4] >> i % 4 * 2 & 3) * 85
+        at = ((720 - rows) // 2 * 720 + i) * 3
+        right[at:at + 3] = bytes((v, v, v))
+    right = turned(bytes(right))
+    check(body("avviso-girato") == bytes(right), "avviso-girato: la frase è girata come si era scelto, anche se gli appunti non si aprono più")
+    unasked(b, "avviso-girato")
+
+
+def imitated():
+    """Con una PPA imitata: la prova iniziale, le strisce che vanno e tornano, il mezzo giro. E poi smette di rispondere."""
+    b = board("ppa-imitata", ppa=True, notes=[("scelte", "girato", "u8", 1)])
+    b.run(200, r"PROVA .*\n")
+    b.run(5)
+    m = b.messages()
+    tell(m)
+    check("l'immagine la porta al pannello la PPA" in m, "ppa-imitata: supera la prova iniziale, byte per byte")
+    check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > 0 and "da adesso l'immagine la portano" not in m, f"  disegna {b.hits.get('esp_lcd_panel_draw_bitmap', 0)} fotogrammi con lei")
+    picture(b, "ppa-imitata")
+    good = body("ppa-imitata")
+    b.unfake("ppa_do_scale_rotate_mirror")
+    b.fake("ppa_do_scale_rotate_mirror", 0)
+    b.run(60, r"da adesso l'immagine la portano i processori")
+    b.run(5)
+    check("la PPA non risponde più: da adesso l'immagine la portano i processori" in b.messages(), "  poi non risponde più: si va avanti con i processori")
+    picture(b, "ppa-persa")
+    check(body("ppa-persa") == good, "  e l'immagine è identica")
+    unasked(b, "ppa-imitata")
+
+
+def jammed():
+    """Il programma si ferma accendendo la PPA: alla terza partenza non la si accende, e il display funziona del tutto."""
+    b = board("ppa-ferma")
+    b.fake("writer::start", die)
+    b.run(120, r"PROVA .*\n")
+    m = b.messages()
+    tell(m)
+    check(starts(m) == 3 and "avvio=completo" in m and "bluetooth=si" in m, f"ppa-ferma: {starts(m)} partenze, poi va senza")
+    unasked(b, "ppa-ferma")
+
+
+def speed():
+    """Il tasto della prova di velocità, tenuto premuto da un dito finto, fino ai risultati e oltre. I numeri qui non vogliono dire niente."""
+    b = board("velocita")
+    pezzi.finger(b)
+    b.run(60, r"PROVA .*\n")
+    b.run(4)
+    b.touching = (464, 620)
+    b.run(40, r"comincia la prova di velocità")
+    b.touching = None
+    b.run(20)
+    picture(b, "velocita-mappa")
+    b.run(200, r"VELOCITA verso=270.*\n")
+    b.run(3)
+    picture(b, "velocita")
+    m = b.messages()
+    tell(m)
+    rows = re.findall(r"VELOCITA verso=(\d+) .*fotogrammi=(\d+)", m)
+    check([v for v, _ in rows] == ["0", "90", "180", "270"] and all(int(n) > 0 for _, n in rows), f"velocita: una riga per posizione: {rows}")
+    b.touching = (300, 300)
+    b.run(10, r"finita la prova di velocità")
+    b.touching = None
+    b.run(5)
+    check("finita la prova di velocità" in b.messages() and starts(m) == 1, "  un tocco e si torna alla prova dello schermo: velocita.ppm")
+    unasked(b, "velocita")
 
 
 def broken(name, expect, **o):
@@ -108,11 +267,12 @@ def broken(name, expect, **o):
         check(starts(m) == n and n <= 9, f"{name}: smette dopo {n} partenze")
         check(any(re.search(expect, c) for c in causes(m)), f"  e dice perché: {(causes(m) or ['niente'])[-1]}")
         if o.get("panel", True) and o.get("memory", True) and "bare" not in o: check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > 0, "  con la frase sullo schermo")
-        b.close()
+        unasked(b, name, o.get("own"))
     return go
 
 
 def die(b):
+    b.stopped()
     b.reg(32, b.symbols["abort"])
     return "salta"
 
@@ -127,7 +287,7 @@ def back():
     tell(m)
     check(o[-1] == "0x20000" and set(o[:-1]) == {"0x420000"} and len(o) <= 5, f"in-prova: {len(o) - 1} partenze di quello nuovo, poi quello di prima")
     check("avvio=completo" in m and "avvio=minimo" not in m, "  che parte del tutto")
-    b.close()
+    unasked(b, "in-prova")
 
 
 def fallen(name, how, after=0, times=1000, most=5):
@@ -142,6 +302,7 @@ def fallen(name, how, after=0, times=1000, most=5):
 
         def drop(b):
             b.unfake("esp_vApplicationIdleHook")
+            b.stopped()
             b.reg(32, to)
             return "salta"
         falls = 0
@@ -170,19 +331,26 @@ def fallen(name, how, after=0, times=1000, most=5):
             tries, boots = (b.symbols[s] for s in ("radioTries", "boots"))
             check(b.word(tries) == 0 and b.word(boots + 4) == 0, "  e i conti sono di nuovo a zero")
         else: check("è caduto il collegamento" in causes(m)[-1] or how == "abort" and "abort()" in causes(m)[-1], f"  e dice perché: {causes(m)[-1]}")
-        b.close()
+        unasked(b, name)
     return go
 
 
 TESTS = {
     "normale": normal,
+    "c6-di-fabbrica": factory,
+    "c6-spento": asleep,
+    "girata": sideways,
+    "avviso-girato": noticed,
+    "ppa-imitata": imitated,
+    "ppa-ferma": jammed,
+    "velocita": speed,
     "appunti": broken("appunti", r"^appunti: il programma si è fermato", stop=("nvs_flash_init", die)),
     # Non risponde nemmeno la memoria del programma, e con lei né pannello né radio.
     "memoria-guasta": broken("memoria-guasta", r"il programma si è fermato", stop=("esp_ldo_acquire_channel", lambda b: pezzi.TIMEOUT), until=r"avvio=minimo.*\n", times=8, bare=True),
     "disegnatore": broken("disegnatore", r"il programma si è fermato, abort.*compito (strisce|schermo)", stop=("minimap::Screen::draw", die)),
-    "compito": broken("compito", r"il compito mappa non parte", stop=("xTaskCreatePinnedToCore", lambda b: 0xffffffff if b.text(b.reg(11)) == "mappa" else None)),
-    "senza-memoria-esterna": broken("senza-memoria-esterna", r"la memoria esterna non basta", memory=False),
-    "senza-radio": broken("senza-radio", r"^$", radio=False, until=r"fotogrammi al secondo.*\n", times=1),
+    "compito": broken("compito", r"il compito mappa non parte", stop=("xTaskCreatePinnedToCore", lambda b: 0xffffffff if b.text(b.reg(11)) == "mappa" else None), own="prima di ripartire"),
+    "senza-memoria-esterna": broken("senza-memoria-esterna", r"la memoria esterna non basta", memory=False, own="prima di ripartire"),
+    "senza-radio": broken("senza-radio", r"^$", radio=False, until=r"fotogrammi al secondo.*\n", times=1, own="riavvio, tentativo"),
     "radio-ferma": broken("radio-ferma", r"^radio: il programma si è fermato", stop=("esp_hosted_bt_host_stack_setup", die), until=r"fotogrammi al secondo.*\n", times=1, seconds=60),
     "anche-il-minimo": broken("anche-il-minimo", r"il programma si è fermato", stop=("esp_lcd_panel_draw_bitmap", die), until=r"avvio=minimo.*\n", times=3, bare=True),
     "in-prova": back,
@@ -190,11 +358,12 @@ TESTS = {
     "radio-cade-senza-dirlo": fallen("radio-cade-senza-dirlo", "abort"),
     "radio-cade-una-volta": fallen("radio-cade-una-volta", "collegamento", times=1),
     "radio-cade-dopo": fallen("radio-cade-dopo", "collegamento", after=120, times=4),
-    "senza-pannello": broken("senza-pannello", r"alimentazione", panel=False, times=2),
+    "senza-pannello": broken("senza-pannello", r"alimentazione", panel=False, times=2, own="il pannello non parte, tentativo"),
 }
 for name in sys.argv[2:] or TESTS:
     print(name)
     TESTS[name]()
 print("messaggi in", work)
+print(f"difetto noto dell'emulatore (fflags), rimediato: {', '.join(f'{k} {n}' for k, n in faults.items()) or 'mai'}")
 print("tutto bene" if bad == 0 else "PROVE ANDATE MALE")
 sys.exit(bad != 0)

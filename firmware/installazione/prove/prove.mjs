@@ -225,6 +225,7 @@ group("chip e scritture", async (check) => {
     });
     await install(check, { speaks: ["I (1) display: PROVA tocco=si radio=si versione=1.4.0 bluetooth=no"] }, async (p) => {
         check(await p.until("il Bluetooth non parte"), "Bluetooth fermo: lo dice");
+        check((await p.tab.textContent("#spiega")).startsWith("Non toccare altro sullo schermo"), "  e per prima cosa dice di non toccare altro");
         await p.shot("4-bluetooth-fermo");
     });
     const dark = "PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=no causa=comandi di accensione: ESP_ERR_TIMEOUT";

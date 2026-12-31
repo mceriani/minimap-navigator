@@ -44,6 +44,8 @@ class Board:
         self.waiting = b""
         self.stubs = {}
         self.hits = {}
+        # Le partenze che la prova ha fermato apposta.
+        self.provoked = set()
         self.command("qSupported:multiprocess+")
         self.command("?")
 
@@ -137,6 +139,43 @@ class Board:
     def stop(self):
         self.s.sendall(b"\x03")
         while self.receive(3) is not None: pass
+
+    def mend(self):
+        """
+        Rimedia a un difetto noto dell'emulatore. Quando un compito usa per la prima volta i numeri con la virgola la prima istruzione fallisce apposta: il sistema gli dà i
+        registri e la ripete. Che sia una di quelle lo dice un registro del chip, e se l'istruzione legge o scrive fflags, frm o fcsr l'emulatore non lo riempie: il sistema
+        la crede un errore vero e si ferma, "Illegal instruction". Qui, nel punto in cui lo decide, si guarda l'istruzione, e solo se è una di quelle tre si fa la strada
+        giusta. Quante volte è servito resta in [mended], e la prova lo scrive.
+        """
+        self.mended = 0
+
+        def look(b):
+            code = b.reg(5)
+            if b.reg(8) != 2 or code & 127 != 0x73 or not code >> 12 & 3 or code >> 20 not in (1, 2, 3): return None
+            b.mended += 1
+            b.reg(PC, b.symbols["rtos_save_fpu_coproc"])
+            return "salta"
+        self.fake("_panic_handler_not_coproc", look)
+
+    def stopped(self):
+        """La prova sta per fermare apposta il programma. Se lo fanno insieme i due processori la fermata è una."""
+        self.provoked.add(self.messages().count("ESP-ROM:"))
+
+    def ends(self):
+        """
+        Com'è finita ogni partenza tranne l'ultima: "fermo" se il programma si è fermato, "voluto" se ha deciso lui di ripartire, e lo ha scritto, "?" se non si sa. La
+        seconda parola è la riga da leggere.
+        """
+        out = []
+        boots = self.messages().split("ESP-ROM:")[1:]
+        for k, m in enumerate(boots):
+            # A inizio riga: le stesse parole, dopo, sono la causa ripetuta dal display.
+            stopped = re.search(r"(?m)^(?:Guru Meditation Error|abort\(\) was called)[^\r\n]*", m)
+            if stopped: out.append(("fermo", stopped[0].strip()))
+            elif k < len(boots) - 1:
+                why = re.findall(r"[^\r\n]*(?:prima di ripartire|riavvio, tentativo|il pannello non parte, tentativo)[^\r\n]*", m)
+                out.append(("voluto", why[-1]) if why else ("?", m[-200:].strip()))
+        return out
 
     def messages(self): return open(self.log, "rb").read().decode("utf8", "replace")
 

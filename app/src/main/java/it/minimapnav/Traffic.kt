@@ -29,6 +29,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
             field = v
             trouble = ""
             clear()
+            searchAt = 0L
         }
     /** Perché il traffico non arriva, per il menu. Vuoto se va tutto bene. */
     var trouble = ""
@@ -47,7 +48,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
     private var measuredAt = 0L
     private var arrivalAt = 0L
     private var oursThen = 0.0
-    private var askedAt = 0L
+    private var askedAt = NEVER
     private var nextAt = 0L
     private var searchAt = 0L
     /** Con quanta differenza si è già cercato senza trovare, e quanto guadagnava la strada già rifiutata. */
@@ -60,6 +61,9 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
     /** Il viaggio è finito, o ne comincia un altro. */
     fun stop() {
         clear()
+        // Un viaggio nuovo chiede subito: comincia quando lo vuole chi guida, non da solo come i ricalcoli.
+        askedAt = NEVER
+        searchAt = 0L
         refusedS = null
         trouble = ""
     }
@@ -84,14 +88,13 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
         busy = ride.busy
         if (trip == null) { queues = Queues.OFF; return }
         if (trip.route !== route) {
-            // L'ora di prima parlava di un'altra strada.
+            // L'ora di prima parlava di un'altra strada: finché non si misura questa le code non sono contate, e si dice. Chi va per conto suo fa ricalcolare
+            // di continuo: ogni volta una richiesta, e quelle di un giorno finirebbero in mezz'ora. Si aspetta come dopo una misura, e la ricerca tiene il suo passo.
             val refused = refusedS
             clear()
             refusedS = refused
             route = trip.route
-            nextAt = timeMs
-            searchAt = timeMs
-            askedAt = timeMs - AGAIN_MS
+            nextAt = max(timeMs, askedAt + AGAIN_MS)
         }
         if (measured != null && timeMs - measuredAt > KEEP_MS) measured = null
         queues = Queues.of(measured, queues.late)
@@ -112,6 +115,8 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
         val from = trip.done
         val tolls = ride.tolls
         val search = !few && offer == null && timeMs >= searchAt && trip.leftS > SEARCH_LAST_S
+        // Contata da adesso: se un ricalcolo la interrompe a metà, le richieste fatte restano fatte.
+        if (search) searchAt = timeMs + SEARCH_MS
         // Le richieste al motore si preparano adesso: dopo, in un altro thread, il viaggio non si può guardare.
         val plain = if (search) ride.request() else null
         val closed = ride.closed()
@@ -140,7 +145,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
                 // Una risposta che non ci si aspettava non deve fermare il viaggio: si riprova al controllo dopo.
                 failure = TrafficFailure(TrafficFailure.Why.MISSED, e.javaClass.simpleName)
             }
-            back { if (turn == mine) done(m, found, gap, failure, closed != null) }
+            back { if (turn == mine) done(m, found, gap, failure, closed != null, search) }
         }
     }
 
@@ -157,7 +162,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
         queues = Queues.of(m, queues.late)
     }
 
-    private fun done(m: Measured?, found: FasterRoute?, gap: Double?, failure: TrafficFailure?, anyClosed: Boolean) {
+    private fun done(m: Measured?, found: FasterRoute?, gap: Double?, failure: TrafficFailure?, anyClosed: Boolean, searched: Boolean) {
         working = false
         when (failure?.why) {
             TrafficFailure.Why.REFUSED -> trouble = "Google non accetta la chiave per il traffico"
@@ -165,7 +170,9 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
             else -> {}
         }
         if (gap != null) searchedS = gap
-        if (m != null) searchAt = askedAt + if (gap != null && found == null && anyClosed) CLOSED_SEARCH_MS else SEARCH_MS
+        // Senza una misura non si è cercato niente: al prossimo controllo.
+        if (searched && m == null) searchAt = 0L
+        if (gap != null && found == null && anyClosed) searchAt = askedAt + CLOSED_SEARCH_MS
         if (found == null || refusedS?.let { found.gainS < it + REFUSED_MORE_S } == true) return
         offer = found
         offerUntil = 0L
@@ -192,6 +199,8 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
     fun accept(): FasterRoute? = offer?.also { offer = null; refusedS = null }
 
     private companion object {
+        /** Mai, ma sommandoci qualcosa non deve fare il giro. */
+        const val NEVER = Long.MIN_VALUE / 2
         const val EVERY_MS = 300_000L
         const val KEEP_MS = 600_000L
         /** Con poche richieste rimaste l'ora si aggiorna la metà delle volte e non si cercano strade. */

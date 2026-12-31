@@ -57,7 +57,7 @@ class TrafficTest {
         private fun on(r: Route, s: List<Stop>) = s.all { p -> r.points.any { Geo.distance(it, p.at) < 80 } }
         private fun leg(r: Route, a: Double, b: Double): LegTime {
             val free = r.timeLeft(a) - r.timeLeft(b)
-            val q = if (r !== main) 0.0 else queue * (minOf(b, to) - maxOf(a, from)).coerceAtLeast(0.0) / (to - from)
+            val q = if (r.number != main.number) 0.0 else queue * (minOf(b, to) - maxOf(a, from)).coerceAtLeast(0.0) / (to - from)
             var p = Stretches.piece(r, a, b)
             aside?.let { x -> if (r === main && a < x.endInclusive && b > x.start) p = p.map { LL(it.lat + 200 / 111_195.0, it.lon) } }
             if (turnsBack) p = p + p.reversed() + p
@@ -333,6 +333,55 @@ class TrafficTest {
         t.tick(trip(other), ride, now)
         assertEquals(Queues.MISSING, t.queues)
         assertEquals(other.seconds, t.leftS(trip(other), now), 0.0)
+    }
+
+    /**
+     * Chi va per conto suo fa ricalcolare ogni 30 secondi per dieci minuti: ogni volta la stessa strada, da dove si è. Dice a che ora si è chiesto a Google, una
+     * volta per richiesta. Con [queue] c'è una strada più veloce da proporre, che si rifiuta o si lascia lì.
+     */
+    private fun storm(queue: Double, refuse: Boolean): List<Long> {
+        val long = route(1, line(0 to 0, 60_000 to 0), 20.0, "")
+        val high = route(2, line(0 to 0, 6_000 to 0, 6_000 to 2_000, 54_000 to 2_000, 54_000 to 0, 60_000 to 0), 20.0, "Via Alta")
+        val g = Fake(queue, 30_000.0, 33_000.0, listOf(long, high))
+        val times = ArrayList<Long>()
+        var far = 0.0
+        val t = Traffic({ s, tolls -> times.add(now); g.times(s, tolls) }, { from(high, far) }, { 150 }, { it() }, { it() }).apply { on = true }
+        val ride = Ride { long.at(far).first }
+        repeat(20) {
+            val r = from(long, far)
+            repeat(30) { s ->
+                val before = times.size
+                val x = r.at(s * 20.0)
+                val trip = Trip(r, s * 20.0, x.first, x.second, 20.0, null, null, r.length - s * 20, r.timeLeft(s * 20.0), false, false)
+                t.tick(trip, ride, now)
+                if (s == 0 && times.size == before) {
+                    assertEquals("la strada nuova non è misurata, e si dice", Queues.MISSING, t.queues)
+                    assertEquals(trip.leftS, t.leftS(trip, now), 0.0)
+                }
+                if (refuse) t.refuse()
+                now += 1_000; far += 20
+            }
+        }
+        return times
+    }
+
+    @Test fun iRicalcoliNonConsumanoLeRichieste() {
+        for ((queue, refuse) in listOf(0.0 to false, 900.0 to true, 900.0 to false)) {
+            val times = storm(queue, refuse)
+            println("20 ricalcoli in 10 minuti, coda $queue, rifiuta $refuse: ${times.size} richieste")
+            assertTrue("${times.size}", times.size in 5..15)
+            for ((a, b) in times.distinct().zipWithNext()) assertTrue("due minuti tra un controllo e l'altro", b - a >= 120_000)
+        }
+    }
+
+    @Test fun unViaggioNuovoChiedeSubito() {
+        val g = Fake(600.0)
+        val t = traffic(g).also { it.tick(trip(), ride, now) }
+        val asked = g.asked
+        now += 1_000
+        t.stop()
+        t.tick(trip(other), ride, now)
+        assertTrue(g.asked > asked)
     }
 
     /** La risposta a una domanda vecchia non deve cambiare niente. */

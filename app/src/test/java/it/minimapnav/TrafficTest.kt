@@ -78,7 +78,7 @@ class TrafficTest {
 
     @Test fun laCodaSiContaDoveGooglePassaDallaNostraStrada() {
         val g = Fake(queue = 600.0)
-        val m = Stretches.measure(main, 0.0, main.length, g)
+        val m = Stretches.measure(main, 0.0, main.length, g) { false }
         assertEquals(1, g.asked)
         assertEquals(main.seconds + 600, m.seconds, 5.0)
         assertEquals(600.0, m.queueS, 5.0)
@@ -89,7 +89,7 @@ class TrafficTest {
 
     @Test fun dovePassaAltroveValgonoINostriMinuti() {
         val g = Fake(queue = 600.0).apply { aside = 9_000.0..12_000.0 }
-        val m = Stretches.measure(main, 0.0, main.length, g)
+        val m = Stretches.measure(main, 0.0, main.length, g) { false }
         assertEquals("una seconda volta, più fine, e basta", 2, g.asked)
         assertEquals(main.seconds, m.seconds, 5.0)
         assertEquals(0.0, m.queueS, 1.0)
@@ -100,7 +100,7 @@ class TrafficTest {
     }
 
     @Test fun chiInverteNonFaLaNostraStrada() {
-        val m = Stretches.measure(main, 0.0, main.length, Fake(queue = 600.0).apply { turnsBack = true })
+        val m = Stretches.measure(main, 0.0, main.length, Fake(queue = 600.0).apply { turnsBack = true }) { false }
         assertFalse(m.google)
         assertEquals(main.seconds, m.seconds, 1.0)
     }
@@ -393,6 +393,51 @@ class TrafficTest {
         waiting.forEach { it() }
         assertEquals(Queues.OFF, t.queues)
         assertEquals(main.seconds, t.leftS(trip(), now), 0.0)
+    }
+
+    /** Dopo che si spegne il traffico, finisce il viaggio o serve un ricalcolo non parte più nessuna richiesta, a qualunque punto fosse il lavoro. */
+    @Test fun fermatoNonChiedePiuNiente() {
+        done = 1_000.0
+        for (aside in listOf(null, 9_000.0..12_000.0)) for ((how, stop) in listOf<Pair<String, (Traffic, Ride) -> Unit>>("spento" to { t, _ -> t.on = false }, "finito" to { t, _ -> t.stop() },
+            "ricalcolo" to { t, r -> r.busy = true; t.tick(trip(), r, now) })) {
+            var all = 0
+            var stopAt = 0
+            do {
+                val g = Fake(900.0).apply { this.aside = aside }
+                val mine = Ride { main.at(done).first }
+                var t: Traffic? = null
+                val clock = TrafficClock { s, tolls -> g.times(s, tolls).also { if (g.asked == stopAt) stop(t!!, mine) } }
+                var waiting: (() -> Unit)? = null
+                t = Traffic(clock, { from(other, done) }, { 150 }, { waiting = it }, { it() }).apply { on = true }
+                t.tick(trip(), mine, now)
+                // Con 0 si ferma prima ancora che il lavoro cominci.
+                if (stopAt == 0 && all == 0) { all = -1; stop(t, mine); waiting!!(); assertEquals(how, 0, g.asked); stopAt = 1; continue }
+                waiting!!()
+                if (g.asked < stopAt) break
+                assertEquals("$how dopo la richiesta $stopAt", stopAt, g.asked)
+                stopAt++
+            } while (true)
+            println("$how, Google ${if (aside == null) "sulla nostra strada" else "in parte altrove"}: fermato dopo ognuna delle ${stopAt - 1} richieste, nessuna in più")
+            assertTrue("$stopAt", stopAt > 3)
+        }
+    }
+
+    @Test fun seIlRicalcoloNonArrivaSiRiprovaPresto() {
+        candidate = null
+        val g = Fake(600.0)
+        var waiting: (() -> Unit)? = null
+        val t = Traffic(g, { null }, { 150 }, { waiting = it }, { it() }).apply { on = true }
+        t.tick(trip(), ride, now)
+        ride.busy = true
+        t.tick(trip(), ride, now)
+        waiting!!()
+        assertEquals(0, g.asked)
+        ride.busy = false
+        now += 121_000
+        t.tick(trip(), ride, now)
+        waiting!!()
+        assertTrue(g.asked > 0)
+        assertEquals(Queues.LATE, t.queues)
     }
 
     // --- Cambiare strada

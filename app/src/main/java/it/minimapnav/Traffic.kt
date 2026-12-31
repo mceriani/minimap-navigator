@@ -128,7 +128,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
             var gap: Double? = null
             var failure: TrafficFailure? = null
             try {
-                m = Stretches.measure(r, from, r.length, clock)
+                m = Stretches.measure(r, from, r.length, clock, stopped)
                 val now = m
                 back { if (turn == mine) arrived(now, trip.leftS, timeMs) }
                 if (plain != null && !stopped()) {
@@ -170,6 +170,8 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
             else -> {}
         }
         if (gap != null) searchedS = gap
+        // Fermato da un ricalcolo che poi non è arrivato: la strada è ancora questa, e non si aspettano cinque minuti per misurarla.
+        if (failure?.why == TrafficFailure.Why.STOPPED && m == null) nextAt = askedAt + AGAIN_MS
         // Senza una misura non si è cercato niente: al prossimo controllo.
         if (searched && m == null) searchAt = 0L
         if (gap != null && found == null && anyClosed) searchAt = askedAt + CLOSED_SEARCH_MS

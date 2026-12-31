@@ -30,6 +30,8 @@ class TrafficFailure(val why: Why, detail: String) : Exception(detail) {
         REFUSED,
         /** Richieste finite per oggi. */
         FINISHED,
+        /** Non serve più: il traffico è stato spento, il viaggio è finito o c'è da ricalcolare. La richiesta non è partita. */
+        STOPPED,
     }
 }
 

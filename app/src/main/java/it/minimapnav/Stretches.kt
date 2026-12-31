@@ -41,11 +41,12 @@ object Stretches {
     /** Un punto più vicino di così a un incrocio può finire sull'altra strada. */
     private const val CLEAR_M = 20.0
 
+    /** Prima di ogni richiesta guarda [stopped]: se la prima non parte è un errore, se non parte la seconda vale quello che si sa già. */
     @Throws(TrafficFailure::class)
-    fun measure(route: Route, from: Double, to: Double, clock: TrafficClock): Measured {
+    fun measure(route: Route, from: Double, to: Double, clock: TrafficClock, stopped: () -> Boolean): Measured {
         val spots = spots(route, from, to)
         val cuts = divide(from, to, spots, PIECES, PIECE_M)
-        var all = ask(route, listOf(from) + cuts + to, passing(route, from, to, cuts, GoogleRoutes.BETWEEN_MAX - cuts.size), clock)
+        var all = ask(route, listOf(from) + cuts + to, passing(route, from, to, cuts, GoogleRoutes.BETWEEN_MAX - cuts.size), clock, stopped)
         val lost = all.filter { !it.same }
         if (lost.isEmpty()) return Measured(all)
         val a = lost.first().from
@@ -57,9 +58,9 @@ object Stretches {
         val bounds = (inside.map { it.from } + b + fine).distinct().sorted()
         val free = max(0, GoogleRoutes.BETWEEN_MAX - (bounds.size - 2))
         val pass = inside.filter { it.same }.flatMap { s -> passing(route, s.from, s.to, emptyList(), 4).filter { it > s.from + NEAR_CUT_M && it < s.to - NEAR_CUT_M } }.take(free)
-        val again = try { ask(route, bounds, pass, clock) } catch (e: TrafficFailure) {
+        val again = try { ask(route, bounds, pass, clock, stopped) } catch (e: TrafficFailure) {
             // Quello che si sa già vale lo stesso, ma se la chiave non va o le richieste sono finite chi chiama lo deve sapere.
-            if (e.why != TrafficFailure.Why.MISSED) throw e
+            if (e.why != TrafficFailure.Why.MISSED && e.why != TrafficFailure.Why.STOPPED) throw e
             return Measured(all)
         }
         val good = inside.filter { it.same }
@@ -75,7 +76,8 @@ object Stretches {
         return try { clock.times(stops, true).sumOf { it.seconds } } catch (e: TrafficFailure) { if (e.why == TrafficFailure.Why.MISSED) null else throw e }
     }
 
-    private fun ask(route: Route, bounds: List<Double>, pass: List<Double>, clock: TrafficClock): List<Stretch> {
+    private fun ask(route: Route, bounds: List<Double>, pass: List<Double>, clock: TrafficClock, stopped: () -> Boolean): List<Stretch> {
+        if (stopped()) throw TrafficFailure(TrafficFailure.Why.STOPPED, "")
         val stops = (bounds.map { it to false } + pass.map { it to true }).sortedBy { it.first }.map { (m, via) -> route.at(m).let { (p, dir) -> Stop(p, dir, via) } }
         val times = clock.times(stops, true)
         return bounds.zipWithNext().zip(times) { (a, b), t ->

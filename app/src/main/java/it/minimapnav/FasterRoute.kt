@@ -60,8 +60,8 @@ class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clo
         // La conferma guarda solo il pezzo diverso, tutte e due le strade nello stesso momento, e le controlla tutte e due.
         for ((_, r, p) in quick) {
             if (stopped()) return null
-            val stay = Stretches.measure(route, p.fork, p.end, clock)
-            val go = Stretches.measure(r, p.newFork, p.newEnd, clock)
+            val stay = Stretches.measure(route, p.fork, p.end, clock, stopped)
+            val go = Stretches.measure(r, p.newFork, p.newEnd, clock, stopped)
             if (stay.lostShare > UNSURE || go.lostShare > UNSURE) continue
             // Dove non si sa, vale il caso peggiore per chi cambia.
             val gain = stay.leastS - go.mostS

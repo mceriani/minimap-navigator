@@ -422,10 +422,13 @@ void showNotice(bool turned) {
 extern "C" void app_main() {
     boot::start();
     boot::at(Boots::Notes);
-    if (!boot::minimal() || boot::failed() != Boots::Notes) openStorage();
-    radio::recall();
-    // Un firmware in prova che non parte torna a quello di prima, invece di restare nel modo minimo.
-    trial::start();
+    // Tutti e tre leggono la memoria del programma. Se a fermarsi è stata lei, o se si è fermato anche il modo minimo, non la si tocca più: se no si ripartirebbe per sempre.
+    if (!boot::bare() && !(boot::minimal() && boot::failed() == Boots::Notes)) {
+        openStorage();
+        radio::recall();
+        // Un firmware in prova che non parte torna a quello di prima, invece di restare nel modo minimo.
+        trial::start();
+    }
     radioTries.wake(boot::fresh(), boot::program());
     ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
     if (boot::minimal()) minimalMode();

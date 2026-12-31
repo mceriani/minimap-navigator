@@ -22,10 +22,9 @@ def panel(b, works=True):
             b.words(b.reg(at), 0x4ff00004)
             return OK
         return give
-    if not works:
-        b.fake("esp_ldo_acquire_channel", TIMEOUT)
-        return
-    b.fake("esp_ldo_acquire_channel", handle(A1))
+    # Gli altri canali non sono del pannello: danno corrente alla memoria del programma.
+    b.fake("esp_ldo_acquire_channel", lambda b: TIMEOUT if not works and b.word(b.reg(A0)) == 3 else handle(A1)(b))
+    if not works: return
     b.fake("esp_lcd_new_dsi_bus", handle(A1))
     b.fake("esp_lcd_new_panel_io_dbi", handle(A2))
     b.fake("esp_lcd_new_panel_jd9365", handle(A2))

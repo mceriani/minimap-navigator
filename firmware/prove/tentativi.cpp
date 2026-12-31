@@ -77,14 +77,16 @@ Mode power(Kept& k, bool fresh, uint32_t program, const Failure* f, int& starts)
             return true;
         };
         if (b.bare()) return Bare;
+        if (!b.minimal() || failed != Boots::Notes) {
+            b.at(Boots::Notes);
+            if (stops(Boots::Notes)) continue;
+        }
         if (b.minimal()) {
             if (failed != Boots::Panel && !careful(Boots::Panel, k.panel, 3, Boots::PanelTries)) continue;
             if (failed != Boots::Radio && !careful(Boots::Radio, k.radio, 4, Boots::RadioTries)) continue;
             b.at(Boots::Running);
             return Minimal;
         }
-        b.at(Boots::Notes);
-        if (stops(Boots::Notes)) continue;
         if (!careful(Boots::Panel, k.panel, 3, Boots::PanelTries)) continue;
         bool stopped = false;
         for (const Boots::Step s : {Boots::Touch, Boots::Sheets, Boots::Display, Boots::Strips, Boots::Tasks}) {

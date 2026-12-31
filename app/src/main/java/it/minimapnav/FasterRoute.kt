@@ -40,17 +40,23 @@ private const val UNSURE = 0.2
 class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clock: TrafficClock,
                    /** Il viaggio è cambiato, o serve un ricalcolo: quello viene prima. */
                    private val stopped: () -> Boolean, private val lightsOn: (List<LL>) -> List<Double> = { emptyList() }) {
+    /** L'ultima ricerca è arrivata in fondo: ha guardato tutte le candidate, senza che la fermassero e senza domande rimaste senza risposta. */
+    var whole = false
+        private set
+
     /**
      * [route] da [from] metri, con [now] appena misurato. [ask] = la richiesta di adesso, da dove si è, più un pezzo da evitare. [good] scarta le
      * strade che non vanno bene per altri motivi, come quelle segnalate chiuse. Null se non ce n'è una migliore.
      */
     @Throws(TrafficFailure::class)
     fun find(route: Route, from: Double, now: Measured, tolls: Boolean, ask: (Avoid) -> RouteRequest, good: (Route) -> Boolean): FasterRoute? {
+        whole = false
+        var missed = false
         val here = Stretches.piece(route, from, route.length)
         val found = ArrayList<Pair<Route, List<LL>>>()
         for (a in avoids(route, from)) {
             if (stopped()) return null
-            val r = try { engine(ask(a)) } catch (e: RouteFailure) { null } ?: continue
+            val r = try { engine(ask(a)) } catch (e: RouteFailure) { if (e.why == Why.NO_ANSWER) missed = true; null } ?: continue
             if (tolls || !r.hasTolls) if (good(r)) found.add(r to r.points)
         }
         val other = ArrayList<Pair<Route, List<LL>>>()
@@ -61,7 +67,11 @@ class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clo
         val quick = other.mapNotNull { (r, _) ->
             val parts = split(route, from, r) ?: return@mapNotNull null
             if (stopped()) return null
-            val t = Stretches.rough(r, clock) ?: return@mapNotNull null
+            val t = Stretches.rough(r, clock)
+            if (t == null) {
+                missed = true
+                return@mapNotNull null
+            }
             (now.aboutS - t).takeIf { it >= GAIN_S }?.let { Triple(it, r, parts) }
         }.sortedByDescending { it.first }.take(CONFIRMED)
         // La conferma guarda solo il pezzo diverso, tutte e due le strade nello stesso momento, e le controlla tutte e due.
@@ -73,10 +83,13 @@ class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clo
             // Dove non si sa, vale il caso peggiore per chi cambia.
             val gain = stay.leastS - go.mostS
             if (gain < GAIN_S || gain < GAIN_SHARE * now.seconds) continue
+            whole = true
             return FasterRoute(r, p.fork, route.at(p.end).first, now.seconds, gain, by(r, p), toll(route, r, p),
                 Avoid(whole(route, p.fork, p.end), SOFT), lightsOn(r.points),
                 Stretches.joined(route, now, p.fork, p.end, stay, go))
         }
+        // L'ultima candidata può essere stata fermata a metà della misura: allora non si sa se andava bene.
+        whole = !missed && !stopped()
         return null
     }
 

@@ -150,7 +150,12 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
                     val best = clock.times(listOf(r.at(from).let { Stop(it.first, it.second) }, Stop(r.points.last(), null)), tolls).sumOf { it.seconds }
                     gap = now.aboutS - best
                     if (gap >= GAP_S && (before == null || gap >= before + GAP_MORE_S)) {
-                        found = FasterSearch(engine, clock, stopped, lightsOn).find(r, from, now, tolls, plain::with) { closed?.invoke(it) != true }
+                        // Vale come "già cercato senza trovare" solo se è arrivata in fondo: fermata a metà, o con un errore, va rifatta.
+                        val searched = gap
+                        gap = null
+                        val s = FasterSearch(engine, clock, stopped, lightsOn)
+                        found = s.find(r, from, now, tolls, plain::with) { closed?.invoke(it) != true }
+                        if (s.whole) gap = searched
                     } else gap = null
                 }
             } catch (e: TrafficFailure) {

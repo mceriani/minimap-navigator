@@ -321,6 +321,40 @@ class TrafficTest {
         assertEquals(Queues.MISSING, t.queues)
     }
 
+    /** Una ricerca finita senza trovare non si ripete per la stessa coda; una rimasta a metà sì. */
+    @Test fun laRicercaRimastaAMetaSiRifa() {
+        for (how in listOf("finita", "fermata", "fermata alla misura", "senza risposta", "Google muto")) {
+            now = 1_000_000L; done = 1_000.0
+            val g = Fake(900.0)
+            var asked = 0
+            var broken = how != "finita"
+            val mine = Ride { main.at(done).first }
+            var t: Traffic? = null
+            fun recalculate() { mine.busy = true; t!!.tick(trip(), mine, now); broken = false }
+            val clock = TrafficClock { s, tolls ->
+                if (broken && g.asked >= 2 && how == "Google muto") throw TrafficFailure(TrafficFailure.Why.MISSED, "")
+                g.times(s, tolls).also { if (broken && how == "fermata alla misura" && g.asked == 3) recalculate() }
+            }
+            t = Traffic(clock, {
+                asked++
+                if (broken && asked == 3 && how == "fermata") recalculate()
+                if (broken && how == "senza risposta") throw RouteFailure(Why.NO_ANSWER, "prova")
+                // Con le candidate da cronometrare solo dove la prova ne ha bisogno: negli altri casi non c'è niente di meglio.
+                if (how == "Google muto" || how == "fermata alla misura") from(other, done) else null
+            }, { 150 }, { it() }, { it() }).apply { on = true }
+            t.tick(trip(), mine, now)
+            assertNull(how, t.offer)
+            assertTrue(asked > 0)
+            broken = false
+            mine.busy = false
+            val before = asked
+            // Dieci minuti dopo, fermi nella stessa coda.
+            now += 601_000
+            t.tick(trip(), mine, now)
+            assertEquals(how, how != "finita", asked > before)
+        }
+    }
+
     @Test fun lePesateNonDipendonoDallaCoda() {
         done = 1_000.0
         traffic(Fake(900.0)).tick(trip(), ride, now)

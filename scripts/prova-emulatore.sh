@@ -424,8 +424,9 @@ done
 PARTENZA=fissa WAIT=260 WAIT_FOR="auto ferma a" REQUIRE="auto ferma a|$ZAMBELETTI|semafori: [0-9]+ sul percorso, [1-9]" PAUSA=30 shot_retry 4h-tonda-barre "$F --ei style 0 --ez barre true" || ok=1
 # In movimento, a circa 200 m dalla prima: la mappa si è già adattata e le svolte sono in vista.
 WAIT=260 WAIT_FOR="due svolte vicine" REQUIRE="due svolte vicine" PAUSA=1 shot_retry 4d-tonda-poi "--ez round true $A" || ok=1
-# Ultimo tratto dritto, a 175 m dalla meta: la bandierina deve già vedersi (prima compariva solo negli ultimi 120 m).
-WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 175 $A" || ok=1
+# Ultimo tratto dritto, a 60 m dalla meta: la bandierina deve vedersi. Più lontano no: una manovra non allarga più la mappa tonda, e in
+# città la meta entra nel cerchio negli ultimi 65 m (test roundViewShowsTheFlagTogetherWithTheDestination).
+WAIT=240 WAIT_FOR="auto ferma a" REQUIRE="$ARRIVO" PAUSA=12 shot_retry 4g-tonda-arrivo "--ez round true --ef trip 400 --ef stop 60 $A" || ok=1
 # Le stesse due svolte con l'auto ferma a circa 250 e 120 m dalla prima: devono vedersi tutte e due.
 for v in "4e-tonda-poi-250 1317" "4f-tonda-poi-120 1187"; do
   set -- $v
@@ -461,8 +462,9 @@ if [ -n "${COMPLETA:-}" ]; then
   shot_retry 2c-senza-verde "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,LIGHTS,MINOR_ROADS --ez demo true" || ok=1
   shot_retry 3-pannello-opzioni "--ez round false --ei style 0 --ei detail 1 --ez panel true --ez demo true" || ok=1
   REQUIRE="conteggio:.*cartelli=[1-9]" shot_retry 6-prova-cartelli "--ez round false --ei style 0 --ei detail 1 --es options SHIELDS --ef radius 6000 --ez demo true" || ok=1
-  # 450 metri: con la mappa più larga i parcheggi sono spenti apposta (MapStyle.PARKING_MIN_ZOOM).
-  REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 450 --ez demo true" || ok=1
+  # 450 metri: con la mappa più larga i parcheggi sono spenti apposta (MapStyle.PARKING_MIN_ZOOM). Arrivano con il disegno delle strade,
+  # che a questa larghezza in città sull'emulatore supera i venti secondi: si aspettano.
+  WAIT=150 WAIT_FOR="poi-parking=[1-9]" REQUIRE="conteggio:.*scritte-vie=[1-9]|conteggio:.*poi-parking=[1-9]" shot_retry 7-prova-nomi-icone "--ez round false --ei style 0 --ei detail 1 --es options BUILDINGS,ONEWAY,FUEL,PARKING,NAMES --ef radius 450 --ez demo true" || ok=1
   WAIT=40 WAIT_FOR="opzioni confermate" REQUIRE="opzione cambiata: NAMES|opzioni confermate" shot_retry 9-cambio-opzione "--ez round false --ei style 1 --ei detail 1 --es toggle_later NAMES --ez demo true" || ok=1
   # Palazzi spenti, altezza dei palazzi e percorso in risalto, tutti nello stesso punto di 1c per poterli confrontare.
   # Nome, stile, tonda, opzioni.

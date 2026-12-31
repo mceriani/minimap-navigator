@@ -1,5 +1,5 @@
 /** La pagina: che cosa si può premere, che cosa si legge. Il lavoro sulla scheda sta in scheda.js. */
-import { reason, shorten, starts } from "./messaggi.js";
+import { radioTrouble, reason, shorten, starts } from "./messaggi.js";
 import { backupFiles, backupMinutes, Board, FLASH, inspectBackup, RESUME, Trouble } from "./scheda.js";
 
 const $ = (id) => document.getElementById(id);
@@ -211,10 +211,16 @@ async function listen(ours) {
     await board.listen((line) => {
         say(line);
         if (starts(line)) {
-            // La prima partenza l'abbiamo chiesta noi.
-            if (++runs === 3 && heard === null) {
+            // La prima partenza l'abbiamo chiesta noi. Quello che aveva detto prima di ripartire non vale più.
+            runs++;
+            const after = "Se fra due minuti qui c'è ancora questa scritta, stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se torna uguale, copia i messaggi e mandali a chi ti aiuta.";
+            if (runs > 1 && radioTrouble(run)) {
+                heard = null;
+                tell("", "La radio non risponde ancora, lo schermo ci riprova.", `Per riprovare si spegne e si riaccende da solo, al massimo quattro volte: è normale. Lascialo fare per un minuto. Poi resta acceso, anche senza radio, e qui compare com'è andata. ${after}`);
+            } else if (runs === 3 || (runs > 3 && heard !== null)) {
+                heard = null;
                 const why = reason(run);
-                tell("male", "Lo schermo si spegne e riparte sempre da capo.", `${why ? `Si ferma ogni volta con questo messaggio: ${why}. ` : ""}Non è rovinato. Aspetta un minuto senza toccare niente: dopo qualche prova deve fermarsi e dire perché. Se continua, copia i messaggi e mandali a chi ti aiuta.`);
+                tell("male", "Lo schermo si ferma e ci riprova.", `Non è rovinato, e puoi sempre installare di nuovo. ${why ? `Ogni volta si ferma con questo messaggio: ${why}. ` : ""}Lascialo fare per un minuto: dopo tre prove smette da solo, e qui compare che cosa non va. ${after}`);
             }
             run = [];
         }
@@ -232,7 +238,9 @@ async function listen(ours) {
         if (m[1] !== "si") bad.push("il tocco non risponde");
         if (m[2] !== "si") bad.push("la radio non risponde");
         else if (m[4] !== "si") bad.push("il Bluetooth non parte");
-        if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.length > 1 ? `${bad.slice(0, -1).join(", ")} e ` : ""}${bad.at(-1)}.`, dark ? "Resta nero, ma non è rovinato: ha provato tre volte e adesso è fermo ad aspettare. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, copia i messaggi e mandali a chi ti aiuta." : "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
+        // Finite le prove della radio lo schermo dice che cosa l'aveva fermata.
+        const why = !dark && m[4] !== "si" && m[7] ? ` (${m[7].trim()})` : "";
+        if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.length > 1 ? `${bad.slice(0, -1).join(", ")} e ` : ""}${bad.at(-1)}.`, dark ? "Resta nero, ma non è rovinato: ha provato tre volte e adesso è fermo ad aspettare. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, copia i messaggi e mandali a chi ti aiuta." : m[4] !== "si" ? `Lo schermo resta acceso, ma il telefono non lo può trovare${why}. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.` : "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
         else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, con PRESE USB QUI dalla parte delle prese (se è sottosopra tieni premuto il tasto in basso, e si gira), i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
     });
 }

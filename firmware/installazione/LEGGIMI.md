@@ -18,7 +18,7 @@ Se si interrompe mentre si rimette il programma di fabbrica, invece, si sceglie 
 
 Se lo schermo resta nero ma la pagina dice «il pannello non si accende», il display ha provato tre volte e poi è rimasto acceso ad aspettare; tra parentesi c'è a che punto si è fermato. Riprova da capo solo staccando la corrente.
 
-Se lo schermo riparte sempre da capo si installa lo stesso: la pagina lo ferma prima di scrivere. Se lo vede ripartire tre volte lo dice, e «Copia i messaggi» tiene la prima partenza, le ultime e quelle finite in modo diverso.
+Se lo schermo riparte sempre da capo si installa lo stesso: la pagina lo ferma prima di scrivere. Se lo vede ripartire tre volte lo dice, con che cosa fare dopo; se è la radio che non risponde dice che ci sta riprovando, ed è previsto. «Copia i messaggi» tiene la prima partenza, le ultime e quelle finite in modo diverso.
 
 Per tornare al programma di fabbrica va bene il file salvato al punto 4, oppure l'immagine ufficiale di Waveshare per questo schermo, da 16 MB, che sta nel loro repository `ESP32-P4-WIFI6-Touch-LCD-XC`, cartella `firmware`. Quella del 6/11/2026 è solo per i chip 3.x: su un altro chip la pagina la rifiuta.
 

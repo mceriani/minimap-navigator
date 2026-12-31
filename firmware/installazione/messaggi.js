@@ -11,6 +11,9 @@ const reasons = (lines) => lines.map(plain).filter((l) => /abort\(\)|Guru|assert
 /** L'ultima cosa detta prima di fermarsi, da far leggere a chi guarda. Vuota se non ha detto niente. */
 export const reason = (lines) => plain(lines.findLast((l) => /abort\(\)|Guru|assert/.test(l)) ?? lines.findLast((l) => /^E /.test(plain(l))) ?? "").replace(/^E /, "");
 
+/** Quella partenza è finita per colpa della radio: di queste lo schermo ne fa qualcuna da solo, poi va avanti senza. */
+export const radioTrouble = (lines) => lines.some((l) => /la radio non va: riavvio|TRANSPORT_FAILURE|è caduto il collegamento con la radio/.test(l));
+
 /**
  * Se ci sono tante partenze di fila tiene la prima, le ultime due e quelle finite in un modo nuovo: le altre dicono sempre le stesse cose. Al loro posto una riga dice
  * quante erano.

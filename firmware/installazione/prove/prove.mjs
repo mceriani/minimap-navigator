@@ -245,7 +245,7 @@ group("sempre da capo", async (check) => {
     check((await p.text()).includes("salta il punto 2 e premi Installa") && !(await p.tab.isDisabled("#installa")), "scheda che riparte da sola con il nostro programma: si collega, e manda dritto a Installa");
     await p.shot("7-riparte-trovato");
     await p.tab.click("#ascolta");
-    check(await p.until("riparte sempre da capo"), "ascoltandola se ne accorge");
+    check(await p.until("si ferma e ci riprova"), "ascoltandola se ne accorge");
     check((await p.text()).includes("abort() was called at PC 0x4008bc71"), "  e dice con quale messaggio si ferma");
     await p.shot("8-riparte-da-capo");
     await p.tab.waitForFunction(() => document.querySelector("#registro").textContent.includes("giro 12"));
@@ -261,6 +261,23 @@ group("sempre da capo", async (check) => {
         check((await q.text()).includes("strisce: il programma si è fermato") && (await q.text()).includes("con un avviso sullo schermo"), "  con la causa");
     });
     await install(check, { speaks: ["I (1) minimap: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si avvio=completo causa="] }, async (q) => check(await q.until("Lo schermo è partito e il Bluetooth"), "avvio completo: va bene"));
+    // La radio che non risponde: lo schermo riparte da solo qualche volta, ed è previsto.
+    const again = ["ESP-ROM:a", "E (1) radio: il C6 non risponde", "W (2) minimap: la radio non va: riavvio, tentativo 1"];
+    await install(check, { speaks: [...again, ...again, "ESP-ROM:a"] }, async (q) => {
+        check(await q.until("La radio non risponde ancora, lo schermo ci riprova."), "la radio che non risponde: dice che sta riprovando");
+        const text = await q.text();
+        check(!text.includes("si ferma e ci riprova") && text.includes("Se fra due minuti"), "  senza spaventare, e dice che cosa fare dopo");
+        await q.shot("9-radio-riprova");
+    });
+    const fine = "I (1) minimap: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si avvio=completo causa=";
+    const fell = ["ESP-ROM:a", fine, "W (9) eh_host_xport: TRANSPORT_FAILURE: forcing host reset", "abort() was called at PC 0x40011e99 on core 0"];
+    await install(check, { speaks: [...fell, ...fell, "ESP-ROM:a"] }, async (q) => {
+        check(await q.until("La radio non risponde ancora, lo schermo ci riprova."), "la radio che cade dopo che andava tutto: non resta scritto che va bene");
+    });
+    await install(check, { speaks: [...fell, "ESP-ROM:a", fine] }, async (q) => check(await q.until("Lo schermo è partito e il Bluetooth"), "  e se poi va lo dice di nuovo"));
+    await install(check, { speaks: [...fell, "ESP-ROM:a", "I (1) minimap: PROVA tocco=si radio=no versione= bluetooth=no pannello=si avvio=completo causa=in funzione: il programma si è fermato, è caduto il collegamento con la radio"] }, async (q) => {
+        check(await q.until("Lo schermo è partito, ma la radio non risponde.") && (await q.text()).includes("è caduto il collegamento con la radio"), "  finite le prove dice che manca la radio, e perché");
+    });
 });
 
 group("velocità", async (check) => {

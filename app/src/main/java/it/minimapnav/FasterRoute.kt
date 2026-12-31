@@ -22,9 +22,16 @@ class FasterRoute(
     val leaves: Avoid,
     /** I semafori, in metri dall'inizio di [route]. */
     val lights: List<Double> = emptyList(),
+    /** Quanto ci vuole per tutta [route], con le code: è già stato cronometrato per proporla. */
+    val measured: Measured? = null,
 ) {
+    /** [measured] copre abbastanza strada per dirla come ora di arrivo. */
+    val sure get() = measured != null && measured.google && measured.lostShare <= UNSURE
     val newS get() = nowS - gainS
 }
+
+/** Il pezzo non cronometrato conta già nel modo peggiore per chi cambia: oltre questa parte, però, è una strada che Google non conosce. */
+private const val UNSURE = 0.2
 
 /**
  * Cerca una strada più veloce. Le candidate le trova il nostro motore, sempre con le stesse 9 ricerche dovunque sia la coda: nessun dato di Google
@@ -67,7 +74,8 @@ class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clo
             val gain = stay.leastS - go.mostS
             if (gain < GAIN_S || gain < GAIN_SHARE * now.seconds) continue
             return FasterRoute(r, p.fork, route.at(p.end).first, now.seconds, gain, by(r, p), toll(route, r, p),
-                Avoid(whole(route, p.fork, p.end), SOFT), lightsOn(r.points))
+                Avoid(whole(route, p.fork, p.end), SOFT), lightsOn(r.points),
+                Stretches.joined(route, now, p.fork, p.end, stay, go))
         }
         return null
     }
@@ -132,7 +140,5 @@ class FasterSearch(private val engine: (RouteRequest) -> Route?, private val clo
         /** Vale la pena di dirlo: almeno 3 minuti e il 5% del tempo che manca. */
         const val GAIN_S = 180.0
         const val GAIN_SHARE = 0.05
-        /** Il pezzo non cronometrato conta già nel modo peggiore per chi cambia: oltre questa parte, però, è una strada che Google non conosce. */
-        const val UNSURE = 0.2
     }
 }

@@ -255,6 +255,72 @@ class TrafficTest {
         assertNull(t.offer)
     }
 
+    /** Quella strada Google l'ha appena cronometrata per proporla: l'ora è subito quella, senza chiedere altro. */
+    @Test fun dopoCambiaLOraESubitoQuellaMisurata() {
+        // Tutta la coda sul pezzo che si lascia, e poi una cominciata 2 km prima del bivio: 300 secondi restano anche cambiando.
+        for ((g, stays) in listOf(Fake(900.0) to 0.0, Fake(1200.0, 4_000.0, 12_000.0) to 300.0)) {
+            now = 1_000_000L; done = 1_000.0
+            val t = traffic(g)
+            t.tick(trip(), ride, now)
+            val o = t.offer!!
+            val asked = g.asked
+            val arrival = now / 1000.0 + o.route.seconds + stays
+            now += 10_000; done = 200.0
+            t.accept()
+            t.tick(trip(o.route), ride, now)
+            assertEquals("nessuna richiesta in più", asked, g.asked)
+            println("dopo Cambia: ${t.queues}, mancano ${t.leftS(trip(o.route), now)} s, giusti ${arrival - now / 1000.0}, coperto ${1 - o.measured!!.lostShare}")
+            assertEquals(if (stays > 0) Queues.LATE else Queues.FREE, t.queues)
+            assertEquals(arrival, now / 1000.0 + t.leftS(trip(o.route), now), 30.0)
+            // La misura dopo arriva quando sarebbe arrivata: cinque minuti dopo quella.
+            now += 280_000; done += 5_600
+            t.tick(trip(o.route), ride, now)
+            assertEquals(asked, g.asked)
+            now += 11_000; done += 220
+            t.tick(trip(o.route), ride, now)
+            assertTrue(g.asked > asked)
+        }
+    }
+
+    @Test fun dopoCambiaSeLaMisuraNonBastaSiRifaSubito() {
+        for (old in listOf(true, false)) {
+            now = 1_000_000L; done = 1_000.0
+            val g = Fake(900.0).apply { if (!old) aside = 18_300.0..24_000.0 }
+            var waiting: (() -> Unit)? = null
+            val t = Traffic(g, { from(other, done) }, { 150 }, { waiting = it }, { it() }).apply { on = true }
+            t.tick(trip(), ride, now)
+            // Una ricerca lenta: quando arriva la proposta la misura ha già più di due minuti.
+            if (old) now += 121_000
+            waiting!!()
+            waiting = null
+            val o = t.offer!!
+            assertEquals("copre abbastanza", old, o.sure)
+            val asked = g.asked
+            done = 0.0
+            t.accept()
+            t.tick(trip(o.route), ride, now)
+            waiting!!()
+            println("dopo Cambia, misura ${if (old) "vecchia" else "che copre poco"}: ${g.asked - asked} richieste, ${t.queues}")
+            assertTrue("${g.asked - asked}", g.asked - asked in 1..2)
+            assertTrue(t.queues.google)
+        }
+    }
+
+    /** Un ricalcolo arrivato al posto della strada accettata non ne prende la misura. */
+    @Test fun dopoCambiaUnAltroPercorsoNonHaQuellaMisura() {
+        done = 1_000.0
+        val g = Fake(900.0)
+        val t = traffic(g)
+        t.tick(trip(), ride, now)
+        val o = t.accept()!!
+        val asked = g.asked
+        now += 1_000
+        t.tick(trip(from(other, done)), ride, now)
+        t.tick(trip(o.route), ride, now)
+        assertEquals(asked, g.asked)
+        assertEquals(Queues.MISSING, t.queues)
+    }
+
     @Test fun lePesateNonDipendonoDallaCoda() {
         done = 1_000.0
         traffic(Fake(900.0)).tick(trip(), ride, now)

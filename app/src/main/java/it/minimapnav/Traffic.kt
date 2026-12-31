@@ -41,6 +41,10 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
     var offer: FasterRoute? = null
         private set
     private var offerUntil = 0L
+    /** Quando è stata cronometrata [offer]. */
+    private var offerAt = 0L
+    /** La proposta appena accettata, finché non diventa il percorso. */
+    private var accepted: FasterRoute? = null
 
     private var route: Route? = null
     private var measured: Measured? = null
@@ -64,6 +68,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
         // Un viaggio nuovo chiede subito: comincia quando lo vuole chi guida, non da solo come i ricalcoli.
         askedAt = NEVER
         searchAt = 0L
+        accepted = null
         refusedS = null
         trouble = ""
     }
@@ -95,6 +100,15 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
             refusedS = refused
             route = trip.route
             nextAt = max(timeMs, askedAt + AGAIN_MS)
+            // La strada scelta con "Cambia" invece Google l'ha appena cronometrata. Se la misura è vecchia o copre poco se ne fa una subito: qui non ci sono
+            // ricalcoli uno dietro l'altro, ha scelto chi guida.
+            accepted?.takeIf { it.route === trip.route }?.let { o ->
+                if (o.sure && timeMs - offerAt <= AGAIN_MS) {
+                    arrived(o.measured!!, o.route.timeLeft(0.0), offerAt)
+                    nextAt = offerAt + if (left() < FEW) SLOW_MS else EVERY_MS
+                } else nextAt = timeMs
+            }
+            accepted = null
         }
         if (measured != null && timeMs - measuredAt > KEEP_MS) measured = null
         queues = Queues.of(measured, queues.late)
@@ -177,6 +191,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
         if (gap != null && found == null && anyClosed) searchAt = askedAt + CLOSED_SEARCH_MS
         if (found == null || refusedS?.let { found.gainS < it + REFUSED_MORE_S } == true) return
         offer = found
+        offerAt = askedAt
         offerUntil = 0L
     }
 
@@ -198,7 +213,7 @@ class Traffic(private val clock: TrafficClock, private val engine: (RouteRequest
     }
 
     /** Chi guida ha detto di sì. Null se intanto la proposta è scaduta. */
-    fun accept(): FasterRoute? = offer?.also { offer = null; refusedS = null }
+    fun accept(): FasterRoute? = offer?.also { offer = null; refusedS = null; accepted = it }
 
     private companion object {
         /** Mai, ma sommandoci qualcosa non deve fare il giro. */

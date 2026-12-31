@@ -68,6 +68,36 @@ object Stretches {
         return Measured(all)
     }
 
+    /**
+     * La misura di tutta la strada nuova, senza chiedere altro: [go] è il suo pezzo diverso, e il resto è in comune con la vecchia, già misurata in [now]. Quando un
+     * pezzo di [now] è in comune solo in parte, si toglie la parte che si lascia, che sta in [stay]: la misura della vecchia [old] da [fork] a [end] metri. Dove uno
+     * dei due non è cronometrato, quello che resta vale come non misurato.
+     */
+    fun joined(old: Route, now: Measured, fork: Double, end: Double, stay: Measured, go: Measured): Measured {
+        fun ours(a: Double, b: Double) = old.timeLeft(a) - old.timeLeft(b)
+        return Measured(go.stretches + now.stretches.mapNotNull { s ->
+            val a = max(s.from, fork)
+            val b = min(s.to, end)
+            if (a >= b) return@mapNotNull s
+            val left = s.ours - ours(a, b)
+            if (left < 1) return@mapNotNull null
+            var seconds = s.theirs.seconds
+            var free = s.theirs.freeSeconds
+            var same = s.same
+            for (t in stay.stretches) {
+                val x = max(a, t.from)
+                val y = min(b, t.to)
+                if (x >= y || t.ours <= 0) continue
+                val part = ours(x, y) / t.ours
+                seconds -= t.theirs.seconds * part
+                free -= t.theirs.freeSeconds * part
+                same = same && t.same
+            }
+            free = max(0.0, free)
+            Stretch(s.from, s.to, left, LegTime(max(free, seconds), free, emptyList()), same)
+        })
+    }
+
     /** Una richiesta sola e senza controlli, per sfoltire le candidate. Null se non risponde. */
     @Throws(TrafficFailure::class)
     fun rough(route: Route, clock: TrafficClock): Double? {

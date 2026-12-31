@@ -21,7 +21,7 @@ extern "C" bool g_twdt_isr;
 namespace {
 const char* const TAG = "avvio";
 RTC_NOINIT_ATTR Boots boots;
-bool poweredNow = false;
+bool poweredNow = false, radioDid = false;
 /** Da quando il programma si è fermato l'altro processore non deve più scrivere sopra quello che è successo. */
 volatile bool stopped = false;
 Boots::Step failedAt = Boots::Notes;
@@ -124,6 +124,8 @@ void start() {
     const uint32_t before = boots.bad;
     boots.task[sizeof(boots.task) - 1] = 0;
     const bool ended = boots.wake(poweredNow, now, r == ESP_RST_BROWNOUT || r == ESP_RST_PWR_GLITCH);
+    // Chi si è fermato resta scritto fino al primo passo di questa partenza.
+    radioDid = ended && boots.blame == Boots::TheRadio;
     heap_caps_register_failed_alloc_callback(noMemory);
     failedAt = static_cast<Boots::Step>(boots.step < Boots::Steps ? boots.step : 0);
     // Di un riavvio deciso da chi accende la radio o il pannello non c'è altro da dire: l'ha già scritto lui.
@@ -145,6 +147,7 @@ bool bare() { return boots.bare(); }
 bool dark() { return boots.dark != 0; }
 Boots::Step failed() { return failedAt; }
 const char* cause() { return causeText; }
+bool radioFell() { return radioDid; }
 
 void at(Boots::Step step, Boots::Care care) {
     if (stopped) return;

@@ -13,6 +13,8 @@ struct Checks {
     std::string version;
     int chip = 0;
     bool touch = true;
+    /** Chi porta l'immagine al pannello, in due parole. Vuoto se non si può scegliere. */
+    std::string writes;
     /** Il chip della radio risponde; la sua versione. */
     State radio = Wait;
     std::string radioVersion;
@@ -34,6 +36,8 @@ class Checkup {
 public:
     /** [touched]: un dito ha già toccato lo schermo. [turn]: di quanti quarti di giro è girata l'immagine. Rifà solo quello che è cambiato. */
     void update(const Checks& c, bool touched, int turn);
+    /** La riga del programma, in basso: dove comincia e quanto è alta. Tenendola premuta a lungo si cambia chi porta l'immagine al pannello. */
+    static constexpr float kFootTop = 530, kFootHigh = 48;
     const Overlay& picture() const { return picture_; }
     const Overlay& words() const { return words_; }
 

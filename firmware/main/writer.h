@@ -14,8 +14,13 @@ namespace writer {
 /** Quanti disegnano insieme: ognuno ha la sua coda. */
 constexpr int kWho = 2;
 
-/** Accende la PPA, la prova e la cronometra. Non ferma mai niente: se non va lo scrive nei messaggi. */
-void start();
+/**
+ * Accende la PPA, la prova e la cronometra. Non ferma mai niente: dà che cosa non va, o nullptr se la si usa. [deaf]: il pannello resta senza pixel anche quando nessuno
+ * disegna, quindi quel segno non dice niente di lei e non lo si guarda.
+ */
+const char* start(bool deaf);
+/** Quello che dà [start] se il pannello è rimasto senza pixel mentre lei lavorava. */
+extern const char* const kStarves;
 
 /** La si usa. [use] la spegne o la riaccende, per confrontare; non la riaccende se non funziona. */
 bool on();

@@ -78,11 +78,14 @@ def flash(trial=False, notes=()):
 
 
 def board(name, **o):
-    b = Board(os.environ.get("QEMU", "qemu-system-riscv32"), elf, flash(o.get("trial", False), o.get("notes", ())), os.path.join(work, name + ".txt"))
+    # [again]: si riattacca la corrente alla scheda di prima, con quello che ha scritto nella sua memoria.
+    memory = os.path.join(work, "copia.bin") if o.get("again") else flash(o.get("trial", False), o.get("notes", ()))
+    b = Board(os.environ.get("QEMU", "qemu-system-riscv32"), elf, memory, os.path.join(work, name + ".txt"))
     pezzi.memory(b, o.get("memory", True))
     pezzi.panel(b, o.get("panel", True))
     b.mend()
     pezzi.others(b)
+    pezzi.hunger(b)
     pezzi.ppa(b, o.get("ppa", False))
     pezzi.radio(b, o.get("radio", True), o.get("version", (2, 13, 1)), o.get("sleeps", False))
     return b
@@ -226,7 +229,97 @@ def jammed():
     m = b.messages()
     tell(m)
     check(starts(m) == 3 and "avvio=completo" in m and "bluetooth=si" in m, f"ppa-ferma: {starts(m)} partenze, poi va senza")
+    b.run(75)
     unasked(b, "ppa-ferma")
+    b = board("ppa-ferma-dopo", again=True, ppa=True)
+    b.run(60, r"PROVA .*\n")
+    m = b.messages()
+    tell(m)
+    check("la PPA resta spenta: con lei il programma si fermava" in m and "ppa_register_client" not in b.hits, "  dopo un minuto buono senza di lei se lo ricorda: tolta la corrente parte subito senza")
+    unasked(b, "ppa-ferma-dopo")
+
+
+def tally(m):
+    """L'ultimo conto delle volte che il pannello è rimasto senza dati: con la PPA, con i processori, altro."""
+    found = re.findall(r"senza-dati: ppa=(\d+) processori=(\d+) altro=(\d+)", m)
+    return tuple(int(v) for v in found[-1]) if found else None
+
+
+def hungry():
+    """Il pannello che resta senza dati: all'accensione, mentre nessuno disegna, con la PPA, con i processori. Poi si toglie la corrente, e si sceglie a mano."""
+    told = lambda b: b.run(15, r"TEMPI", len(re.findall("TEMPI", b.messages())) + 1) and b.run(1)
+    b = board("senza-dati", ppa=True, notes=[("scelte", "senza-ppa", "u64", 1 << 32 | 0x12345678)])
+    b.starve = "all'accensione"
+    b.run(200, r"PROVA .*\n")
+    b.starve = "da fermo"
+    b.run(3)
+    b.starve = None
+    told(b)
+    m = b.messages()
+    check("l'immagine la porta al pannello la PPA" in m and "da adesso" not in m and "resta spenta" not in m,
+          f"senza-dati: all'accensione e da fermo ({sum(b.starvings.values())} volte) non è colpa della PPA, e un no scritto da un altro programma non vale")
+    check(tally(m) is not None and tally(m)[:2] == (0, 0) and tally(m)[2] == sum(b.starvings.values()), f"  contati a parte: {tally(m)}")
+    b.starve = "dopo un fotogramma"
+    b.run(20, r"la PPA toglie dati al pannello: da adesso l'immagine la portano i processori")
+    b.run(3)
+    b.starve = None
+    told(b)
+    m = b.messages()
+    tell(m)
+    check(m.count("la PPA toglie dati al pannello: da adesso") == 1 and tally(m)[0] == 1, "  con la PPA che scrive: si passa ai processori alla prima volta")
+    check(tally(m)[1] > 0 and "il pannello è rimasto senza dati mentre scrivevano i processori" in m, f"  con i processori si conta e si scrive a parte: {tally(m)}")
+    unasked(b, "senza-dati")
+
+    b = board("senza-dati-dopo", again=True, ppa=True)
+    pezzi.finger(b)
+    b.run(60, r"PROVA .*\n")
+    b.run(3)
+    m = b.messages()
+    check("la PPA resta spenta: toglieva dati al pannello" in m and "ppa_register_client" not in b.hits, "  tolta e ridata la corrente se lo ricorda")
+    picture(b, "ppa-spenta")
+    b.touching = (360, 552)
+    b.run(1.5)
+    picture(b, "ppa-cambio")
+    b.run(40, r"scelto a mano: riparto con la PPA")
+    b.touching = None
+    b.run(200, r"PROVA .*\n", 2)
+    m = b.messages()
+    check(starts(m) == 2 and "l'immagine la porta al pannello la PPA" in m, "  tenendo premuta la riga del programma si riparte con la PPA")
+    b.run(3)
+    picture(b, "ppa-accesa")
+    b.touching = (360, 552)
+    b.run(60, r"scelto a mano: riparto senza la PPA")
+    b.touching = None
+    b.run(60, r"PROVA .*\n", 3)
+    tell(b.messages())
+    unasked(b, "senza-dati-dopo", "scelto a mano: riparto")
+    b = board("senza-dati-a-mano", again=True, ppa=True)
+    b.run(60, r"PROVA .*\n")
+    check("la PPA resta spenta: scelto a mano" in b.messages(), "  e allo stesso modo si torna ai processori, anche dopo aver tolto la corrente")
+    unasked(b, "senza-dati-a-mano")
+
+
+def starving():
+    """Il pannello resta senza dati già nella prova iniziale della PPA; e poi una scheda dove succede sempre, anche se nessuno disegna."""
+    b = board("senza-dati-in-prova", ppa=True)
+    b.starve = "nella prova iniziale"
+    b.run(200, r"PROVA .*\n")
+    m = b.messages()
+    tell(m)
+    check("la PPA non si usa: toglie dati al pannello" in m and b.starvings == {"nella prova iniziale": 1}, "senza-dati-in-prova: la PPA non la si usa nemmeno una volta")
+    unasked(b, "senza-dati-in-prova")
+    b = board("senza-dati-in-prova-dopo", again=True, ppa=True)
+    b.run(60, r"PROVA .*\n")
+    check("la PPA resta spenta: toglieva dati al pannello" in b.messages(), "  e tolta la corrente se lo ricorda")
+    unasked(b, "senza-dati-in-prova-dopo")
+    b = board("senza-dati-sempre", ppa=True)
+    b.starve = "sempre"
+    b.run(200, r"PROVA .*\n")
+    b.run(15, r"TEMPI", 2)
+    m = b.messages()
+    tell(m)
+    check("anche quando nessuno disegna" in m and "l'immagine la porta al pannello la PPA" in m and "da adesso" not in m, "senza-dati-sempre: la PPA non c'entra, e resta")
+    unasked(b, "senza-dati-sempre")
 
 
 def speed():
@@ -345,6 +438,8 @@ TESTS = {
     "avviso-girato": noticed,
     "ppa-imitata": imitated,
     "ppa-ferma": jammed,
+    "senza-dati": hungry,
+    "senza-dati-in-prova": starving,
     "velocita": speed,
     "appunti": broken("appunti", r"^appunti: il programma si è fermato", stop=("nvs_flash_init", die)),
     # Non risponde nemmeno la memoria del programma, e con lei né pannello né radio.

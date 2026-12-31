@@ -116,6 +116,43 @@ int main() {
         d.run(5000);
         check(d.screen.view().notice == Screen::View::Sheet && closed == 1 && tried == 1 && d.turned == 1, "  sui risultati un tocco, una volta sola");
     }
+    for (const int turn : {0, 1, 2, 3}) {
+        Display d;
+        int changed = 0, tried = 0;
+        d.screen.onSpeed = [&] { tried++; };
+        d.screen.onSwitchWriter = [&] { changed++; };
+        d.checks.writes = "PPA accesa";
+        d.screen.turn(static_cast<uint8_t>(turn));
+        d.run(1500);
+        d.x = 360;
+        d.press(552);
+        d.run(5700);
+        const bool early = changed != 0;
+        d.run(500);
+        check(!early && changed == 1 && tried == 0 && d.turned == 0, "la riga del programma: sei secondi, e solo quello");
+        d.down = false;
+        d.run(300);
+        d.press(552);
+        d.run(4000);
+        d.y = 620;
+        d.run(9000);
+        check(changed == 1 && tried == 0 && d.turned == 0, "  scivolando fuori non cambia niente");
+    }
+    {
+        Display d;
+        int forgotten = 0;
+        d.screen.onForgetPhone = [&] { forgotten++; };
+        d.screen.paired = true;
+        d.run(2000);
+        check(d.screen.view().notice == Screen::View::Waiting, "con un telefono abbinato si aspetta lui");
+        d.press(639);
+        d.run(2800);
+        const bool early = d.screen.view().notice != Screen::View::Waiting;
+        d.run(500);
+        check(!early && d.screen.view().notice == Screen::View::Check && forgotten == 0, "  tenendo premuto in basso torna la prova dello schermo");
+        d.run(10'000);
+        check(d.turned == 0 && forgotten == 0, "  e il dito rimasto lì non fa altro");
+    }
     for (const float at : {kBoth, kTurn}) {
         Display d;
         d.press(at);

@@ -29,6 +29,11 @@ uint8_t* image();
 void show(bool written = true);
 /** Quante volte il pannello ha letto un'immagine intera, dall'accensione. */
 uint32_t refreshes();
+/**
+ * Dall'ultima volta che lo si è chiesto il pannello è rimasto almeno una volta senza pixel: la memoria esterna non glieli ha dati in tempo, e l'immagine può essere
+ * saltata. Costa quanto leggere un registro.
+ */
+bool starved();
 
 /** La luce, da 0 a 100. */
 void light(int percent);

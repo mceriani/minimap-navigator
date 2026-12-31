@@ -59,15 +59,22 @@ bool Speed::tick(uint32_t now) {
         const uint32_t waited = now - preparedAt_;
         if (waited < kLeastWaitMs || (!screen_->view().map && waited < kMostWaitMs)) return false;
         startedAt_ = paintedAt_ = now == 0 ? 1 : now;
+        redone_ = false;
+        maps_ = 0;
     }
     Row& r = rows_[at_];
     r.ms = now - startedAt_;
+    r.maps = maps_;
     if (r.ms >= kRunMs) {
         at_++;
         startedAt_ = preparedAt_ = 0;
         const std::lock_guard<std::mutex> lock(mutex_);
         screen_ = nullptr;
         return false;
+    }
+    if (!redone_ && r.ms >= kRunMs / 2) {
+        redone_ = true;
+        screen_->redo();
     }
     const uint32_t then = kFromMs + r.ms;
     feed(then);
@@ -76,10 +83,12 @@ bool Speed::tick(uint32_t now) {
     return true;
 }
 
-void Speed::painted(uint32_t us, uint32_t now) {
+void Speed::painted(uint32_t us, uint32_t now, bool byHand, bool starving) {
     if (startedAt_ == 0) return;
     Row& r = rows_[at_];
     r.frames++;
+    if (byHand) r.run.dma = false;
+    if (starving) r.starved++;
     r.work += us;
     r.worst = std::max(r.worst, us);
     r.gap = std::max(r.gap, now - paintedAt_);
@@ -94,7 +103,9 @@ void Speed::state(int freeKb, int celsius) {
 
 bool Speed::build() {
     const std::lock_guard<std::mutex> lock(mutex_);
-    return screen_ != nullptr && screen_->build();
+    if (screen_ == nullptr || !screen_->build()) return false;
+    maps_++;
+    return true;
 }
 
 std::vector<std::string> Speed::lines() const {
@@ -111,6 +122,12 @@ std::vector<std::string> Speed::lines() const {
     }
     snprintf(text, sizeof text, "Memoria %d KB, %d gradi", rows_.back().freeKb, rows_.back().celsius);
     out.push_back(text);
+    int starved = 0;
+    for (const Row& r : rows_) starved += r.starved;
+    if (starved > 0) {
+        snprintf(text, sizeof text, "Pannello senza dati %d volte", starved);
+        out.push_back(text);
+    }
     out.push_back("Copia i messaggi dalla pagina");
     out.push_back("Tocca per chiudere");
     return out;
@@ -119,9 +136,9 @@ std::vector<std::string> Speed::lines() const {
 std::vector<std::string> Speed::report() const {
     std::vector<std::string> out;
     for (const Row& r : rows_) {
-        char text[200];
-        snprintf(text, sizeof text, "VELOCITA verso=%d scrive=%s al-secondo=%.1f media-us=%u peggiore-us=%u pausa-ms=%u fotogrammi=%d memoria-kb=%d gradi=%d", r.run.turn * 90, r.run.dma ? "ppa" : "processori",
-                 static_cast<double>(r.perSecond()), static_cast<unsigned>(r.mean()), static_cast<unsigned>(r.worst), static_cast<unsigned>(r.gap), r.frames, r.freeKb, r.celsius);
+        char text[240];
+        snprintf(text, sizeof text, "VELOCITA verso=%d scrive=%s al-secondo=%.1f media-us=%u peggiore-us=%u pausa-ms=%u fotogrammi=%d mappe-nuove=%d senza-dati=%d memoria-kb=%d gradi=%d", r.run.turn * 90, r.run.dma ? "ppa" : "processori",
+                 static_cast<double>(r.perSecond()), static_cast<unsigned>(r.mean()), static_cast<unsigned>(r.worst), static_cast<unsigned>(r.gap), r.frames, r.maps, r.starved, r.freeKb, r.celsius);
         out.push_back(text);
     }
     return out;

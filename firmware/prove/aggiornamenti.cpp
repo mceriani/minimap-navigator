@@ -28,6 +28,8 @@ struct Flash {
     std::vector<uint8_t> copy[2];
     enum State { Unknown, New, Pending, Valid, Aborted } state[2] = {Valid, Unknown};
     int boot = 0;
+    /** La scelta tra le due copie è vuota: si è installato con il cavo. */
+    bool noChoice = false;
     std::map<std::string, uint32_t> notes;
 } flash;
 int running = 0;
@@ -169,12 +171,18 @@ esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p) {
     const int i = p == &kCopies[1];
     if (!whole(flash.copy[i])) return ESP_FAIL;
     flash.boot = i;
+    flash.noChoice = false;
     flash.state[i] = Flash::New;
     return ESP_OK;
 }
 esp_err_t esp_ota_mark_app_valid_cancel_rollback() {
     touchFlash();
     flash.state[running] = Flash::Valid;
+    return ESP_OK;
+}
+esp_err_t esp_ota_get_state_partition(const esp_partition_t*, esp_ota_img_states_t* state) {
+    if (flash.noChoice) return ESP_ERR_NOT_FOUND;
+    *state = ESP_OTA_IMG_VALID;
     return ESP_OK;
 }
 esp_reset_reason_t esp_reset_reason() { return reason; }
@@ -240,6 +248,20 @@ int main() {
     check("quella di prima non è in prova: non si torna a quella difettosa", version() == 1);
     FlashUpdater again(301);
     check("e si può aggiornare di nuovo", send(again, image(3)) == Updater::None && (powerOn(ESP_RST_SW), version() == 3));
+
+    // Due aggiornamenti: quello in prova sta nella prima copia, dove poi scrive anche il cavo. Gli appunti restano.
+    update();
+    phone(true);
+    FlashUpdater third(301);
+    const bool sent = send(third, image(3)) == Updater::None;
+    powerOn(ESP_RST_SW);
+    const bool first = running == 0 && version() == 3;
+    flash.copy[0] = image(4);
+    flash.noChoice = true;
+    powerOn();
+    for (int i = 0; i < 5; i++) powerOn(ESP_RST_PANIC);
+    for (int i = 0; i < 5; i++) phone(false);
+    check("installato con il cavo sopra un aggiornamento in prova, tenendo gli appunti: resta quello del cavo", sent && first && version() == 4);
 
     update();
     phone(false);

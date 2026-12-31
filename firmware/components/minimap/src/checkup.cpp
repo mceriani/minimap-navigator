@@ -149,7 +149,7 @@ void Checkup::update(const Checks& c, bool touched, int turn) {
     word(d, verdict, Face::Bold, 40, mute ? 490 : 506, color);
     if (mute) word(d, "Il Bluetooth non risponde. Stacca e riattacca la corrente.", Face::Medium, 22, 524, kSoft);
     const int minor = c.chip % 100;
-    word(d, "Programma " + c.version + ", chip " + std::to_string(c.chip / 100) + "." + std::to_string(minor), Face::Regular, 22, 552, kSoft);
+    word(d, "Programma " + c.version + ", chip " + std::to_string(c.chip / 100) + "." + std::to_string(minor) + (c.writes.empty() ? "" : ", " + c.writes), Face::Regular, 22, 552, kSoft);
     if (turn & 1) d.quarter(Screen::kSide);
     words_ = Overlay(d, Screen::kSide, Screen::kSide);
 }

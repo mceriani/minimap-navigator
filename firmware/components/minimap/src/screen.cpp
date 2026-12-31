@@ -18,7 +18,7 @@ constexpr float kQuarter = 1.5707963f;
 
 // I tempi della tabella "Dati vecchi" del protocollo.
 constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
-constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000, kLiftMs = 150;
+constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kLiftMs = 150;
 /** Un salto: più pixel di quanti l'auto ne faccia in un fotogramma. E quanto si aspetta la mappa del posto nuovo. */
 constexpr float kJumpPixels = 60;
 constexpr uint32_t kJumpMs = 4000;
@@ -148,7 +148,8 @@ void Screen::situation(uint32_t now) {
     }
 
     // Al primo giro, senza telefono, anche un guasto si legge nella prova: lì si vede che cosa va e che cosa no.
-    const bool first = !paired && !everLive_ && !session_.connected() && !checks_.version.empty();
+    if (everLive_ || session_.connected()) checkAsked_ = false;
+    const bool first = (!paired || checkAsked_) && !everLive_ && !session_.connected() && !checks_.version.empty();
     if (!sheetLines_.empty() && code_.empty() && !everLive_) view_.notice = View::Sheet;
     else if (checks_.repair != Checks::None) view_.notice = View::Repair;
     else if (!fault_.empty()) view_.notice = first ? View::Check : View::Fault;
@@ -260,7 +261,7 @@ void Screen::order(const Moment& m) {
     const float cs = std::cos(m.heading), sn = std::sin(m.heading);
     // Dall'auto al centro del cerchio, sulla mappa: sullo schermo è (-side, -ahead).
     const Pt middle = {-side * cs + ahead * sn, -side * sn - ahead * cs};
-    if (scene_ != nullptr && scene_->parts == wanted_) {
+    if (scene_ != nullptr && scene_->parts == wanted_ && !redo_) {
         const Pt car = scene_->place(m.at);
         const float far = std::hypot(car.x + middle.x, car.y + middle.y);
         if (far < kDrift) return;
@@ -272,6 +273,7 @@ void Screen::order(const Moment& m) {
     const World centre = {m.at.x + static_cast<uint32_t>(static_cast<int32_t>(std::lround(middle.x * kAhead / perUnit))),
                           m.at.y + static_cast<uint32_t>(static_cast<int32_t>(std::lround(middle.y * kAhead / perUnit)))};
     const int sheet = scene_ != nullptr && scene_->sheet == sheets_[0].get() ? 1 : 0;
+    redo_ = false;
     order_ = std::make_unique<Order>(Order{wanted_, centre, sheet});
     building_ = true;
     stop_ = false;
@@ -731,18 +733,25 @@ void Screen::notice(uint32_t now) {
     }
     if (!notice_.empty()) shown_.push_back({&notice_, 255});
     // Tenendo premuto si schiarisce piano: si capisce che bisogna aspettare.
-    for (size_t i = 0; i < buttons.size(); i++)
-        shown_.push_back({&hold_[i], holdSince_ != 0 && holding_ == static_cast<int>(i) ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, kHoldMs) * 150 / kHoldMs) : 255});
+    for (size_t i = 0; i < buttons.size(); i++) {
+        const bool pressing = holdSince_ != 0 && holding_ == static_cast<int>(i);
+        // Quello nascosto copre una scritta: sbiadendo si leggerebbero tutte e due.
+        if (pressing || !buttons[i].hidden) shown_.push_back({&hold_[i], pressing && !buttons[i].hidden ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, buttons[i].ms) * 150 / buttons[i].ms) : 255});
+    }
 }
 
 std::vector<Screen::Hold> Screen::holds() const {
-    if (view_.notice == View::Waiting && paired && !session_.connected()) return {{"Collega un altro telefono", nullptr, 190, 520, 340, 76, onForgetPhone}};
+    if (view_.notice == View::Waiting && paired && !session_.connected()) {
+        return {{"Collega un altro telefono", nullptr, 190, 520, 340, 76, onForgetPhone}, {"Prova dello schermo", nullptr, 215, 612, 290, 54, [this] { const_cast<Screen*>(this)->checkAsked_ = true; }}};
+    }
     if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return {{"Tieni premuto: riscrivi", nullptr, 190, 520, 340, 76, onRepairRadio}};
     if (view_.notice != View::Check) return {};
     // Le prese passano dall'alto a sinistra, in basso, a destra.
     const auto turned = [this] { const_cast<Screen*>(this)->turnTo((turn_ + 1) & 3); };
     if (!onSpeed) return {{"Tieni premuto: gira l'immagine", nullptr, 160, 592, 400, 58, turned}};
-    return {{"Tieni premuto:", "gira l'immagine", 154, 590, 202, 60, turned}, {"Tieni premuto:", "prova velocità", 364, 590, 202, 60, onSpeed}};
+    std::vector<Hold> all = {{"Tieni premuto:", "gira l'immagine", 154, 590, 202, 60, turned}, {"Tieni premuto:", "prova velocità", 364, 590, 202, 60, onSpeed}};
+    if (onSwitchWriter && !checks_.writes.empty()) all.push_back({"Ancora: cambio e riparto", nullptr, 140, Checkup::kFootTop, 440, Checkup::kFootHigh, onSwitchWriter, 6000, true});
+    return all;
 }
 
 int Screen::holdAt(float x, float y) const {
@@ -800,10 +809,10 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
         holdSince_ = 0;
         if (now - downAt_ >= kLiftMs) holdLifted_ = true;
     }
-    if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
+    const std::vector<Hold> all = holdSince_ != 0 ? holds() : std::vector<Hold>();
+    if (holdSince_ != 0 && holding_ < static_cast<int>(all.size()) && now - holdSince_ >= all[static_cast<size_t>(holding_)].ms) {
         holdSince_ = 0;
-        const std::vector<Hold> all = holds();
-        if (holding_ < static_cast<int>(all.size()) && all[static_cast<size_t>(holding_)].act) all[static_cast<size_t>(holding_)].act();
+        if (all[static_cast<size_t>(holding_)].act) all[static_cast<size_t>(holding_)].act();
     }
     if (pressed && view_.notice == View::Sheet && onSheetTouched) onSheetTouched();
 

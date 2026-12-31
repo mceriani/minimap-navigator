@@ -172,7 +172,7 @@ class Board:
         for k, m in enumerate(boots):
             # A inizio riga: le stesse parole, dopo, sono la causa ripetuta dal display.
             stopped = re.search(r"(?m)^(?:Guru Meditation Error|abort\(\) was called|assert failed)[^\r\n]*", m)
-            why = re.findall(r"[^\r\n]*(?:prima di ripartire|riavvio, tentativo|il pannello non parte, tentativo|torna la versione di prima)[^\r\n]*", m[:stopped.start()] if stopped else m)
+            why = re.findall(r"[^\r\n]*(?:prima di ripartire|scelto a mano: riparto|riavvio, tentativo|il pannello non parte, tentativo|torna la versione di prima)[^\r\n]*", m[:stopped.start()] if stopped else m)
             if stopped and why and "MEPC" not in m: out += [("voluto", why[-1]), ("riavvio", stopped[0].strip())]
             elif stopped: out.append(("fermo", stopped[0].strip()))
             elif k < len(boots) - 1:

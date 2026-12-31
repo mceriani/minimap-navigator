@@ -24,6 +24,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/mipi_dsi_brg_ll.h"
 #include "minimap/attempts.h"
 #include "panel.h"
 
@@ -141,6 +142,9 @@ esp_err_t startPanel() {
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
     callbacks.on_frame_buf_complete = refreshed;
     STEP(Notice, esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, nullptr));
+    // Quando il pannello resta senza pixel l'interruzione di IDF lo scrive nei messaggi e basta, e cancella il segno. Senza l'interruzione il segno grezzo resta finché
+    // lo legge [starved]. È l'ultima volta che IDF tocca quelle abilitazioni.
+    mipi_dsi_brg_ll_enable_interrupt(MIPI_DSI_LL_GET_BRG(0), MIPI_DSI_BRG_LL_EVENT_UNDERRUN, false);
     return ESP_OK;
 }
 
@@ -229,6 +233,14 @@ void show(bool written) {
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_draw_bitmap(panel, 0, 0, kSide, written ? kSide : 1, images[current]));
     shownAt[current] = turns.load(std::memory_order_relaxed);
     current = (current + 1) % kImages;
+}
+
+bool starved() {
+    if (panel == nullptr) return false;
+    dsi_brg_dev_t* const bridge = MIPI_DSI_LL_GET_BRG(0);
+    if (bridge->int_raw.underrun_int_raw == 0) return false;
+    mipi_dsi_brg_ll_clear_interrupt_status(bridge, MIPI_DSI_BRG_LL_EVENT_UNDERRUN);
+    return true;
 }
 
 uint32_t refreshes() { return turns.load(std::memory_order_relaxed); }

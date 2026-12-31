@@ -126,6 +126,9 @@ void start() {
     // Per il programma di avvio basta essere arrivati qui: se no tornerebbe indietro anche solo perché si spegne l'auto.
     esp_ota_mark_app_valid_cancel_rollback();
     active = get("copia") == esp_ota_get_running_partition()->address;
+    // Chi installa con il cavo conserva gli appunti ma non la scelta tra le due copie: allora quello in prova non è questo, e non si deve tornare indietro.
+    esp_ota_img_states_t state;
+    if (active && esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_ERR_NOT_FOUND) end();
     if (!active) return;
     connections = get("collegamenti");
     if (get("nuova") != 0) {

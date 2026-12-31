@@ -54,9 +54,16 @@ public:
     std::function<void()> onRepairRadio;
     /** Se c'è, nella prova dello schermo compare anche il tasto della prova di velocità. */
     std::function<void()> onSpeed;
+    /**
+     * Se c'è, nella prova dello schermo la riga del programma si può tenere premuta, più a lungo degli altri tasti: cambia chi porta l'immagine al pannello. Un tasto vero
+     * non serve: lo usa solo chi sa che c'è.
+     */
+    std::function<void()> onSwitchWriter;
     /** Righe da mostrare al posto di tutto il resto, la prima più grande: la prova di velocità. Un tocco chiama [onSheetTouched]. */
     void sheet(std::vector<std::string> lines) { sheetLines_ = std::move(lines); }
     std::function<void()> onSheetTouched;
+    /** Rifà il foglio della mappa anche se quello che c'è andrebbe ancora bene: per misurare quanto pesa mentre si disegna. */
+    void redo() { redo_ = true; }
     /** C'è già un telefono abbinato: si può cambiare. */
     bool paired = false;
 
@@ -214,7 +221,7 @@ private:
     std::map<uint32_t, Seen> seen_;
     std::map<uint64_t, Label> labels_;
     std::vector<Zone> free_;
-    Overlay car_, greyCar_, notice_, pressed_, hold_[2];
+    Overlay car_, greyCar_, notice_, pressed_, hold_[3];
     Sprite spot_;
     std::shared_ptr<const Symbol> carSymbol_;
     int16_t carAt_[2] = {};
@@ -238,6 +245,9 @@ private:
         const char* below;
         float x, y, w, h;
         std::function<void()> act;
+        /** Per quanto va tenuto premuto. [hidden]: si vede solo mentre lo si preme. */
+        uint32_t ms = 3000;
+        bool hidden = false;
     };
     std::vector<Hold> holds() const;
     /** Quale dei tasti è sotto (x, y), o -1. */
@@ -250,6 +260,9 @@ private:
     uint32_t holdShownAt_ = 0, downAt_ = 0;
     bool holdLifted_ = false;
     void watchHold(uint32_t now);
+    /** Chi ha già un telefono abbinato ha chiesto di vedere la prova dello schermo. */
+    bool checkAsked_ = false;
+    bool redo_ = false;
 };
 
 }  // namespace minimap

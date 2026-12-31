@@ -23,6 +23,8 @@ bool dark();
 /** Il passo a cui si era fermata l'ultima partenza finita male, e che cosa è successo su una riga sola. Vuoto se l'ultima era andata bene. */
 minimap::Boots::Step failed();
 const char* cause();
+/** L'ultima partenza è finita per colpa della radio, a quanto si sa. */
+bool radioFell();
 
 /** Comincia un passo. [care]: chi conta le prove se ci si ferma qui. */
 void at(minimap::Boots::Step step, minimap::Boots::Care care = minimap::Boots::Mine);

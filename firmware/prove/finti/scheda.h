@@ -6,6 +6,7 @@
 
 #define ESP_OK 0
 #define ESP_FAIL -1
+#define ESP_ERR_NOT_FOUND 0x105
 #define CONFIG_IDF_FIRMWARE_CHIP_ID 18
 #define ESP_IMAGE_HEADER_MAGIC 0xE9
 #define OTA_WITH_SEQUENTIAL_WRITES 0xfffffffe
@@ -15,6 +16,7 @@
 
 using esp_err_t = int;
 using esp_ota_handle_t = uint32_t;
+enum esp_ota_img_states_t { ESP_OTA_IMG_VALID = 2 };
 
 struct esp_partition_t {
     uint32_t address, size;
@@ -42,6 +44,7 @@ esp_err_t esp_ota_end(esp_ota_handle_t h);
 esp_err_t esp_ota_abort(esp_ota_handle_t h);
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p);
 esp_err_t esp_ota_mark_app_valid_cancel_rollback();
+esp_err_t esp_ota_get_state_partition(const esp_partition_t* p, esp_ota_img_states_t* state);
 esp_reset_reason_t esp_reset_reason();
 [[noreturn]] void esp_restart();
 

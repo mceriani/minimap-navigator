@@ -94,13 +94,13 @@ Il pannello legge di continuo la sua immagine dalla memoria esterna, circa 200 M
 
 - se non è cambiato niente non si ridisegna, tranne una volta al secondo (`Screen::changed`);
 - le strisce finite le porta al pannello la **PPA** (`main/writer.h`), la parte del chip fatta per spostare immagini, mentre i processori disegnano già le altre. All'accensione si controlla che scriva gli stessi byte dei processori e in
-  meno di 20 ms; se no, se dà un errore o se smette di rispondere, tornano i processori, per sempre. Se il programma si ferma due volte di fila con la PPA, la volta dopo si parte senza;
+  meno di 20 ms; se no, se dà un errore o se smette di rispondere, tornano i processori, per sempre. Se il programma si ferma due volte di fila con la PPA, la volta dopo si parte senza (vedi sotto quando se lo ricorda);
 - le parti opache delle scritte si copiano, e il fondo si cancella solo dove la mappa non lo copre;
 - chi disegna si riposa un quinto del tempo che ha lavorato, non un terzo.
 
 Ogni 10 secondi, dopo la riga dei fotogrammi al secondo, c'è quella dei tempi, in microsecondi per fotogramma:
 
-    TEMPI us per fotogramma: prepara= aspetta-pannello= disegna= mostra= (mappa= linee= scritte= scrive=) scrive-con=ppa pannello-al-secondo=
+    TEMPI us per fotogramma: prepara= aspetta-pannello= disegna= mostra= (mappa= linee= scritte= scrive=) scrive-con=ppa pannello-al-secondo= senza-dati: ppa= processori= altro=
 
 I primi quattro sono tempo che passa; quelli tra parentesi stanno dentro `disegna` e sommano i due processori, attese comprese: `scrive` è quanto portano al pannello, o quanto aspettano la PPA. `SCRITTURA per immagine` esce una volta
 all'accensione, e confronta la PPA con un processore solo.
@@ -113,7 +113,17 @@ prima si rifà con i processori. Un tocco la ferma, e un telefono che si collega
 `verso` è di quanto è girata l'immagine, in senso orario: 270 è con le prese a destra. `pausa-ms` è il tempo più lungo tra un'immagine e la successiva. `viaggio.bin` lo rifà `make -C firmware/prove viaggio`, da un viaggio
 registrato in `DisplayTripTest` in una città che non esiste.
 
-Se la PPA prende troppo spazio al pannello, nei messaggi compare `can't fetch data from external memory fast enough, underrun happens` e l'immagine salta: il programma non se ne accorge da solo.
+A metà di ogni posizione si rifà la mappa, come guidando (`mappe-nuove=`). Con un telefono già abbinato la prova dello schermo non compare da sola: a Bluetooth del telefono spento, tenere premuto "Prova dello schermo" mentre lo aspetta.
+
+**Se il pannello resta senza dati** l'immagine salta. Pannello, PPA e processori leggono la stessa memoria esterna, e nessuno ha la precedenza. Il programma se ne accorge da solo (`board::starved`): dopo ogni fotogramma e a ogni giro legge il segno grezzo del chip (`underrun_int_raw`), che resta acceso finché non lo si cancella. L'interruzione di IDF che lo cancellerebbe è spenta, quindi il messaggio `can't fetch data from external memory fast enough` non esce più: c'è `il pannello è rimasto senza dati mentre ...`, la prima volta per ogni caso, e il conto da quando si è acceso in `senza-dati`:
+
+- `ppa`: mentre scriveva la PPA. Alla prima volta tornano i processori, e la scelta resta negli appunti;
+- `processori`: mentre scrivevano loro. Il problema è altrove;
+- `altro`: all'accensione del pannello, o mentre nessuno mostrava un fotogramma, per esempio preparando una mappa. Non è colpa della PPA.
+
+Prima di provare la PPA si guarda il pannello a riposo, tre volte per 50 ms: se resta senza dati ogni volta quel segno non dice niente, lo si scrive e non la si toglie.
+
+**La scelta di non usare la PPA** sta negli appunti (`scelte`, `senza-ppa`) insieme al programma per cui vale: uno nuovo la riprova. Si scrive se toglie dati al pannello, se smette di rispondere, se con lei il programma si è fermato due volte di fila e senza di lei va bene per un minuto, o a mano. A mano: nella prova dello schermo tenere premuta per sei secondi la riga piccola "Programma ..., PPA accesa"; lo schermo riparte con l'altro modo. Il conto delle partenze finite male torna a zero solo dopo un minuto con la PPA e il pannello sempre servito.
 
 ## Se il display non parte
 

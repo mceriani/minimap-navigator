@@ -18,12 +18,15 @@
 namespace writer {
 
 bool (*done)(void* what) = nullptr;
+const char* const kStarves = "toglie dati al pannello";
 
 namespace {
 const char* const TAG = "scrive";
 constexpr int kSide = board::kSide;
 /** Una striscia di prova con una uguale sopra e una sotto, che non deve cambiare. */
 constexpr int kRows = 16, kTall = 3 * kRows;
+/** Quante immagini intere porta nella prova: abbastanza perché il pannello intanto ne legga alcune. */
+constexpr int kImages = 3;
 constexpr size_t kLine = kSide * board::kPixelBytes;
 /** Il driver vuole che l'immagine cominci e finisca con una riga intera della cache. */
 constexpr size_t kAlign = 128;
@@ -79,7 +82,7 @@ void byHand(const uint32_t* strip, uint8_t* image, int tall, int top, bool turne
     esp_cache_msync(image + static_cast<size_t>(turned ? tall - top - kRows : top) * kLine, kRows * kLine, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
 }
 
-const char* check(const uint32_t* strip, uint8_t* got, uint8_t* right, SemaphoreHandle_t over) {
+const char* check(const uint32_t* strip, uint8_t* got, uint8_t* right, SemaphoreHandle_t over, bool deaf) {
     const auto wait = [over] { return xSemaphoreTake(over, pdMS_TO_TICKS(200)) == pdTRUE; };
     for (const bool turned : {false, true}) {
         for (uint8_t* p : {got, right}) {
@@ -93,13 +96,15 @@ const char* check(const uint32_t* strip, uint8_t* got, uint8_t* right, Semaphore
         esp_cache_msync(got, kTall * kLine, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
         if (memcmp(got, right, kTall * kLine) != 0) return turned ? "girando di mezzo giro cambia i colori o i posti" : "cambia i colori o i posti";
     }
-    // Quanto ci vuole per un'immagine intera: 45 strisce.
+    // Quanto ci vuole per un'immagine intera: 45 strisce. Quello che è successo al pannello prima non dipende da lei.
+    board::starved();
     int64_t from = esp_timer_get_time();
-    for (int k = 0; k < kSide / kRows; k++) {
+    for (int k = 0; k < kImages * kSide / kRows; k++) {
         if (!carry(0, strip, got, kTall, kRows * (k % 3), kRows, false, over)) return "non accetta il lavoro";
         if (!wait()) return "non risponde";
     }
-    const int64_t ppa = esp_timer_get_time() - from;
+    const int64_t ppa = (esp_timer_get_time() - from) / kImages;
+    if (board::starved() && !deaf) return kStarves;
     from = esp_timer_get_time();
     for (int k = 0; k < kSide / kRows; k++) byHand(strip, right, kTall, kRows * (k % 3), false);
     const int64_t hand = esp_timer_get_time() - from;
@@ -108,7 +113,7 @@ const char* check(const uint32_t* strip, uint8_t* got, uint8_t* right, Semaphore
 }
 }  // namespace
 
-void start() {
+const char* start(bool deaf) {
     const SemaphoreHandle_t over = xSemaphoreCreateBinary();
     auto* strip = static_cast<uint32_t*>(heap_caps_aligned_alloc(64, kSide * kRows * sizeof(uint32_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
     auto* got = static_cast<uint8_t*>(heap_caps_aligned_alloc(kAlign, 2 * kTall * kLine, MALLOC_CAP_SPIRAM));
@@ -121,7 +126,7 @@ void start() {
     if (over != nullptr && strip != nullptr && got != nullptr) {
         // Tutti i valori di tutti e tre i colori, e sempre diversi da un pixel all'altro.
         for (uint32_t i = 0, v = 1; i < static_cast<uint32_t>(kSide * kRows); i++, v = v * 1664525 + 1013904223) strip[i] = v ^ v >> 11;
-        trouble = open() ? check(strip, got, got + kTall * kLine, over) : "non si accende";
+        trouble = open() ? check(strip, got, got + kTall * kLine, over, deaf) : "non si accende";
     }
     works = trouble == nullptr;
     if (works) {
@@ -138,6 +143,7 @@ void start() {
             heap_caps_free(got);
         }
     }
+    return trouble;
 }
 
 bool on() { return works && wanted; }

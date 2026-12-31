@@ -114,9 +114,10 @@ public:
         if (free_ == nullptr) boot::fail("manca la memoria per le strisce");
         spare = free_;
         writer::done = [](void* what) {
+            const uintptr_t n = reinterpret_cast<uintptr_t>(what);
             // Una risposta arrivata dopo che ci si è rinunciato non conta: quella striscia è già di qualcun altro.
-            if (!writer::on()) return false;
-            const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(what));
+            if (n >= kStrips || !lent[n].exchange(false)) return false;
+            const uint8_t i = static_cast<uint8_t>(n);
             BaseType_t woken = pdFALSE;
             xQueueSendFromISR(spare, &i, &woken);
             return woken == pdTRUE;
@@ -129,7 +130,7 @@ public:
         if (writer::on()) {
             once(screen, image, true);
             if (writer::on()) return false;
-            refill();
+            gather();
         }
         // Anche quando la PPA ha smesso a metà: si rifà tutto da capo.
         once(screen, image, false);
@@ -162,7 +163,22 @@ private:
     /** Tutte le strisce tornano libere. */
     void refill() {
         xQueueReset(free_);
-        for (uint8_t i = 0; i < kStrips; i++) if (pixels_[i] != nullptr) xQueueSend(free_, &i, 0);
+        for (uint8_t i = 0; i < kStrips; i++) if (pixels_[i] != nullptr && !lent[i]) xQueueSend(free_, &i, 0);
+    }
+    /**
+     * La PPA ha smesso, ma può avere ancora dei lavori in coda: leggerebbe strisce già riscritte, e le metterebbe nel posto di quelle di prima. Si aspetta che le renda;
+     * una che non torna non si usa più. Se non ne tornano almeno due non si può fare altro che riprenderle.
+     */
+    void gather() {
+        const auto out = [this] {
+            int n = 0;
+            for (int i = 0; i < kStrips; i++) n += pixels_[i] != nullptr && lent[i];
+            return n;
+        };
+        for (uint32_t from = millis(); out() > 0 && millis() - from < kPpaMs;) vTaskDelay(1);
+        const int all = pixels_[2] != nullptr ? 3 : 2;
+        for (int i = 0; i < all; i++) if (all - out() < 2) lent[i] = false;
+        refill();
     }
     void once(const Screen& screen, uint8_t* image, bool ppa) {
         screen_ = &screen;
@@ -210,7 +226,9 @@ private:
             screen_->draw(w.raster, pixels, &w.phases);
             since = cycles();
             if (ppa_) {
+                lent[mine] = true;
                 if (writer::send(who, pixels, image_, y, kRows, turned_, reinterpret_cast<void*>(static_cast<uintptr_t>(mine)))) continue;
+                lent[mine] = false;
                 writer::broken("ha rifiutato una striscia");
                 return;
             }
@@ -225,6 +243,8 @@ private:
 
     static_assert(board::kSide % kRows == 0);
     static inline QueueHandle_t spare = nullptr;
+    /** Quelle che ha in mano la PPA. */
+    static inline std::atomic<bool> lent[kStrips] = {};
     const Screen* screen_ = nullptr;
     std::unique_ptr<Worker> workers_[2];
     uint32_t* pixels_[kStrips] = {};
@@ -250,6 +270,9 @@ std::atomic<uint32_t> readyAt{0};
 RTC_NOINIT_ATTR Attempts radioTries;
 /** Se il programma si ferma due volte di fila con la PPA accesa si prova senza: vedi writer.h. */
 RTC_NOINIT_ATTR Attempts writerTries;
+constexpr uint32_t kWriterTries = 2;
+/** Una manciata di giri del pannello, che ne fa circa 130 al secondo. */
+constexpr uint32_t kCalmMs = 50;
 std::atomic<uint8_t> framesPerSecond{0};
 std::atomic<uint32_t> slowestMap{0};
 
@@ -260,13 +283,45 @@ void tellChecks() {
              boot::minimal() || (board::shows() && bluetoothOn == Checks::Bad) ? boot::cause() : board::trouble());
 }
 
+/** Perché l'immagine la portano i processori anche se la PPA funziona. Finisce negli appunti: i numeri non si cambiano. */
+enum class NoPpa : uint8_t { Fine, Starves, Stops, Silent, ByHand };
+const char* const kNoPpa[] = {"", "toglieva dati al pannello", "con lei il programma si fermava, senza no", "aveva smesso di rispondere", "scelto a mano"};
+void saveNoPpa(NoPpa why);
+
+/**
+ * Quante volte ci si è accorti che il pannello era rimasto senza pixel, guardando dopo ogni fotogramma e dopo ogni pausa: con la PPA che scriveva, con i processori, o
+ * mentre nessuno dei due scriveva e all'accensione. Le ultime due vogliono dire che il problema non è la PPA.
+ */
+struct Starved {
+    enum By : uint8_t { Ppa, Hand, Other };
+    uint32_t times[3] = {};
+    /** Succede anche quando nessuno disegna: allora non vuol dire niente di chi disegna. */
+    bool deaf = false;
+    uint32_t lastAt = 0;
+
+    bool look(By by) {
+        if (!board::starved()) return false;
+        lastAt = millis();
+        static const char* const kBy[] = {"mentre scriveva la PPA", "mentre scrivevano i processori", "mentre nessuno disegnava"};
+        if (times[by]++ == 0) ESP_LOGW(TAG, "il pannello è rimasto senza dati %s", kBy[by]);
+        if (by == Ppa && !deaf && writer::on()) {
+            writer::broken(writer::kStarves);
+            saveNoPpa(NoPpa::Starves);
+        }
+        return true;
+    }
+} starved;
+/** Questa volta si è partiti senza PPA perché con lei il programma si era fermato: se così va, la colpa era sua. */
+bool withoutPpa = false;
+
 /** Dopo un minuto senza guai quello che è successo prima non conta più. Le prove della radio invece solo se è accesa: se si va avanti senza, si va avanti senza. */
 bool settled(uint32_t now) {
     static bool forgiven = false, written = false;
     if (bluetoothOn == Checks::Wait || now - readyAt < Boots::kStableMs) return false;
-    if (writer::on() && !written) {
+    if (!written && (writer::on() || withoutPpa) && (starved.lastAt == 0 || now - starved.lastAt >= Boots::kStableMs)) {
         written = true;
-        writerTries.passed();
+        if (withoutPpa) saveNoPpa(NoPpa::Stops);
+        else writerTries.passed();
     }
     if (bluetoothOn == Checks::Good && !forgiven) {
         forgiven = true;
@@ -330,9 +385,9 @@ public:
         }
         return draw ? &test_->screen() : nullptr;
     }
-    void painted(int64_t us) {
+    void painted(int64_t us, bool byHand, bool starving) {
         const uint32_t now = millis();
-        test_->painted(static_cast<uint32_t>(us), now);
+        test_->painted(static_cast<uint32_t>(us), now, byHand, starving);
         // Leggere la temperatura e contare la memoria porta via tempo: ogni tanto basta.
         if (now - lookedAt_ < 1000) return;
         lookedAt_ = now;
@@ -402,8 +457,9 @@ struct Spent {
         const auto each = [n](int64_t us) { return static_cast<unsigned>(us / n); };
         const auto both = [n](uint32_t cycles) { return static_cast<unsigned>(cycles / n / static_cast<uint32_t>(esp_rom_get_cpu_ticks_per_us())); };
         // I primi quattro sono tempo che passa; quelli tra parentesi lavoro dei due nuclei insieme, dentro il disegno.
-        ESP_LOGI(TAG, "TEMPI us per fotogramma: prepara=%u aspetta-pannello=%u disegna=%u mostra=%u (mappa=%u linee=%u scritte=%u scrive=%u) scrive-con=%s pannello-al-secondo=%u", each(ready), each(waiting),
-                 each(painting), each(showing), both(p.map), both(p.lines), both(p.signs), both(p.write), writer::on() ? "ppa" : "processori", static_cast<unsigned>((now - refreshes) * 1000ull / std::max<uint32_t>(ms, 1)));
+        ESP_LOGI(TAG, "TEMPI us per fotogramma: prepara=%u aspetta-pannello=%u disegna=%u mostra=%u (mappa=%u linee=%u scritte=%u scrive=%u) scrive-con=%s pannello-al-secondo=%u senza-dati: ppa=%u processori=%u altro=%u", each(ready), each(waiting),
+                 each(painting), each(showing), both(p.map), both(p.lines), both(p.signs), both(p.write), writer::on() ? "ppa" : "processori", static_cast<unsigned>((now - refreshes) * 1000ull / std::max<uint32_t>(ms, 1)),
+                 static_cast<unsigned>(starved.times[Starved::Ppa]), static_cast<unsigned>(starved.times[Starved::Hand]), static_cast<unsigned>(starved.times[Starved::Other]));
         *this = Spent();
         refreshes = now;
     }
@@ -420,6 +476,7 @@ void screenTask(void*) {
         esp_task_wdt_reset();
         const uint32_t now = millis();
         const int64_t from = esp_timer_get_time();
+        starved.look(Starved::Other);
         readMail(screen->session(), now);
         if (screen->session().greeted()) trial::passed();
         trial::tick(now);
@@ -430,6 +487,7 @@ void screenTask(void*) {
         Checks c;
         c.version = esp_app_get_description()->version;
         c.chip = board::revision();
+        c.writes = writer::on() ? "PPA accesa" : "PPA spenta";
         c.touch = board::touches();
         c.radio = radioFound;
         if (c.radio == Checks::Good) c.radioVersion = radio::version();
@@ -450,13 +508,17 @@ void screenTask(void*) {
         const bool again = seen.changed() ? seen.lively() || down || since >= kStillMs : since >= kSameMs;
         if (again) {
             drawnAt = now;
+            bool byHand = true, starving = false;
             const int64_t ready = esp_timer_get_time();
             if (board::shows()) {
                 uint8_t* const image = board::image();
                 const int64_t waited = esp_timer_get_time();
-                const bool written = painter->paint(seen, image);
+                const bool could = writer::on();
+                byHand = painter->paint(seen, image);
+                if (could && byHand && !writer::on()) saveNoPpa(NoPpa::Silent);
                 const int64_t painted = esp_timer_get_time();
-                board::show(written);
+                board::show(byHand);
+                starving = starved.look(byHand ? Starved::Hand : Starved::Ppa);
                 spent.waiting += waited - ready;
                 spent.painting += painted - waited;
                 spent.showing += esp_timer_get_time() - painted;
@@ -467,7 +529,7 @@ void screenTask(void*) {
             if (racing != nullptr) screen->hidden();
             spent.frames++;
             longest = std::max(longest, millis() - now);
-            if (racing != nullptr) speedTrial.painted(esp_timer_get_time() - from);
+            if (racing != nullptr) speedTrial.painted(esp_timer_get_time() - from, byHand, starving);
         }
         if (now - countedAt >= 10'000) {
             framesPerSecond = static_cast<uint8_t>((spent.frames * 1000 + (now - countedAt) / 2) / (now - countedAt));
@@ -547,9 +609,67 @@ void saveTurn(uint8_t quarters) {
     nvs_close(h);
 }
 
+/** Sta insieme al programma per cui vale: uno nuovo la può riprovare. */
+const char* const kNoPpaKey = "senza-ppa";
+
+NoPpa savedNoPpa() {
+    nvs_handle_t h;
+    uint64_t v = 0;
+    if (nvs_open(kChoices, NVS_READONLY, &h) != ESP_OK) return NoPpa::Fine;
+    if (nvs_get_u64(h, kNoPpaKey, &v) != ESP_OK || static_cast<uint32_t>(v) != boot::program()) v = 0;
+    nvs_close(h);
+    const uint32_t why = static_cast<uint32_t>(v >> 32);
+    return why < std::size(kNoPpa) ? static_cast<NoPpa>(why) : NoPpa::Fine;
+}
+
+void saveNoPpa(NoPpa why) {
+    nvs_handle_t h;
+    if (nvs_open(kChoices, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u64(h, kNoPpaKey, static_cast<uint64_t>(why) << 32 | boot::program()) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGE(TAG, "la scelta sulla PPA non si è potuta salvare");
+    nvs_close(h);
+}
+
+/** Dalla prova dello schermo, tenendo premuto a lungo: si riparte con l'altro modo. */
+void switchPpa() {
+    const bool off = writer::on();
+    ESP_LOGW(TAG, "scelto a mano: riparto %s la PPA", off ? "senza" : "con");
+    saveNoPpa(off ? NoPpa::ByHand : NoPpa::Fine);
+    writerTries.passed();
+    boot::restart();
+}
+
+/** Accende la PPA, se si può. */
+void startWriter() {
+    const NoPpa why = savedNoPpa();
+    if (why != NoPpa::Fine) {
+        ESP_LOGW(TAG, "la PPA resta spenta: %s. Si cambia dalla prova dello schermo", kNoPpa[static_cast<size_t>(why)]);
+        return;
+    }
+    if (!writerTries.begin(kWriterTries)) {
+        withoutPpa = true;
+        ESP_LOGW(TAG, "la PPA non si accende: con lei il programma si è fermato %u volte di fila", static_cast<unsigned>(kWriterTries));
+        return;
+    }
+    // Quello che è successo accendendo il pannello non riguarda la PPA. Poi alcuni giri del pannello senza nessuno che disegna: lì deve avere sempre i suoi dati.
+    starved.look(Starved::Other);
+    // Una volta sola può essere ancora l'accensione: conta se succede ogni volta che si guarda.
+    starved.deaf = true;
+    for (int i = 0; i < 3 && starved.deaf; i++) {
+        vTaskDelay(pdMS_TO_TICKS(kCalmMs));
+        starved.deaf = starved.look(Starved::Other);
+    }
+    if (starved.deaf) ESP_LOGW(TAG, "il pannello resta senza dati anche quando nessuno disegna: la PPA non c'entra");
+    if (writer::start(starved.deaf) == writer::kStarves) {
+        starved.times[Starved::Ppa]++;
+        starved.lastAt = millis();
+        saveNoPpa(NoPpa::Starves);
+    }
+    // Dopo, nella stessa prova, hanno scritto i processori.
+    starved.look(Starved::Hand);
+}
+
 /** Le ultime sono una in più: dopo tre riavvii si prova ancora, e se non va si resta accesi a dirlo. */
 constexpr uint32_t kRadioTries = trial::kTries + 1;
-constexpr uint32_t kWriterTries = 2;
 
 /** Quello che succede nella radio finisce nella posta. */
 radio::Events postman() {
@@ -684,8 +804,8 @@ extern "C" void app_main() {
         trial::start();
     }
     radioTries.wake(boot::fresh(), boot::program());
-    // Contano solo le partenze finite male: chi riavvia per riprovare la radio non c'entra.
-    writerTries.wake(boot::fresh() || boot::cause()[0] == 0, boot::program());
+    // Contano solo le partenze finite male: chi riavvia per riprovare la radio non c'entra, e nemmeno la radio che cade.
+    writerTries.wake(boot::fresh() || boot::cause()[0] == 0 || boot::radioFell(), boot::program());
     ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
     if (boot::minimal()) minimalMode();
 
@@ -706,10 +826,10 @@ extern "C" void app_main() {
     screen->onTurn = saveTurn;
     screen->onRepairRadio = [] { repairWanted = true; };
     screen->onSpeed = [] { speedTrial.ask(); };
+    screen->onSwitchWriter = switchPpa;
     screen->onSheetTouched = [] { speedTrial.touched(); };
     boot::at(Boots::Strips);
-    if (writerTries.begin(kWriterTries)) writer::start();
-    else ESP_LOGW(TAG, "la PPA non si accende: con lei il programma si è fermato %u volte di fila", static_cast<unsigned>(kWriterTries));
+    if (board::shows()) startWriter();
     painter = std::make_unique<Painter>();
     boot::at(Boots::Tasks);
     if (xTaskCreatePinnedToCore(mapTask, "mappa", kStack, nullptr, 2, &mapper, 0) != pdPASS) boot::fail("il compito mappa non parte");

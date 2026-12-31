@@ -104,6 +104,25 @@ def ppa(b, works=False):
     b.fake("ppa_do_scale_rotate_mirror", carry)
 
 
+def hunger(b):
+    """
+    Il pannello che resta senza dati quando lo decide la prova. [b.starve] è una delle parole qui sotto, o None: mai. Il programma guarda dopo aver mostrato un fotogramma,
+    e all'inizio di ogni giro: si riconosce da quello che è successo dall'ultima volta che ha guardato.
+    """
+    b.starve = None
+    seen = {}
+    b.starvings = {}
+
+    def starved(b):
+        new = {k: b.hits.get(name, 0) - seen.get(k, 0) for k, name in (("mostrato", "esp_lcd_panel_draw_bitmap"), ("ppa", "ppa_do_scale_rotate_mirror"))}
+        for k, n in new.items(): seen[k] = seen.get(k, 0) + n
+        now = {"sempre": True, "dopo un fotogramma": new["mostrato"] > 0, "da fermo": new["mostrato"] == new["ppa"] == 0, "nella prova iniziale": new["ppa"] > 100,
+               "all'accensione": b.hits["board::starved"] <= 2}.get(b.starve, False)
+        if now: b.starvings[b.starve] = b.starvings.get(b.starve, 0) + 1
+        return int(now)
+    b.fake("board::starved", starved)
+
+
 def finger(b):
     """Un dito finto: [b.touching] è None o il punto del pannello. Va chiamata quando il display ha già il tocco."""
     b.touching = None

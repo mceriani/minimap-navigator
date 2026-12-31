@@ -11,7 +11,8 @@
  *   A                   spento e riacceso
  *   B radio bluetooth tocco riparazione percento
  *                       quello che il display sa di sé: 0 aspetta, 1 bene, 2 male; tocco 0 o 1; riparazione come in [Checks::Repair]. "R" se si conferma la riscrittura,
- *                       "P" se si chiede la prova di velocità
+ *                       "P" se si chiede la prova di velocità, "W" se si cambia chi porta l'immagine al pannello
+ *   L 0 o 1             c'è già un telefono abbinato
  *   G da 0 a 3          il verso salvato all'accensione, in quarti di giro in senso orario; poi serve un fotogramma. Anche come risposta, quando cambia da solo
  *   V CAPACITÀ          dalla prossima accensione dice di saper fare questo, come un firmware di prima
  *   K CODICE            mostra il codice di abbinamento
@@ -174,10 +175,14 @@ int main() {
             c.radioVersion = radio == 1 ? "2.13.1" : "";
             c.bluetooth = static_cast<Checks::State>(bluetooth);
             c.repair = static_cast<Checks::Repair>(repair);
+            c.writes = "PPA accesa";
             d.screen->checks(c);
             d.screen->onRepairRadio = [] { std::cout << "R\n"; };
             // Come sulla scheda: la prova dello schermo ha due tasti.
             d.screen->onSpeed = [] { std::cout << "P\n"; };
+            d.screen->onSwitchWriter = [] { std::cout << "W\n"; };
+        } else if (what == "L") {
+            in >> d.screen->paired;
         } else if (what == "V") {
             in >> d.can;
         } else if (what == "A") {

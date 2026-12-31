@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -36,6 +37,8 @@ public:
         uint32_t worst = 0;
         /** Quanto è passato al massimo tra un fotogramma e il successivo, in millisecondi. */
         uint32_t gap = 0;
+        /** Dopo quanti fotogrammi il pannello è risultato senza dati, e quante mappe nuove si sono preparate intanto. */
+        int starved = 0, maps = 0;
         int freeKb = 0, celsius = 0;
         float perSecond() const { return ms > 0 ? static_cast<float>(frames) * 1000 / static_cast<float>(ms) : 0; }
         uint32_t mean() const { return frames > 0 ? static_cast<uint32_t>(work / static_cast<uint64_t>(frames)) : 0; }
@@ -46,8 +49,8 @@ public:
 
     /** Da chiamare di continuo. true se c'è un fotogramma da disegnare con [screen]. */
     bool tick(uint32_t now);
-    /** Il fotogramma è stato disegnato in [us] microsecondi, tutto compreso. */
-    void painted(uint32_t us, uint32_t now);
+    /** Il fotogramma è stato disegnato in [us] microsecondi, tutto compreso. [byHand]: alla fine l'hanno scritto i processori. [starving]: al pannello sono mancati dei dati. */
+    void painted(uint32_t us, uint32_t now, bool byHand = false, bool starving = false);
     /** Com'è la scheda alla fine di questa posizione. */
     void state(int freeKb, int celsius);
     bool done() const { return at_ >= rows_.size(); }
@@ -75,6 +78,9 @@ private:
     std::vector<Row> rows_;
     size_t at_ = 0, next_ = 0;
     uint32_t preparedAt_ = 0, startedAt_ = 0, paintedAt_ = 0;
+    /** A metà della misura si rifà la mappa, come succede guidando. */
+    bool redone_ = false;
+    std::atomic<int> maps_{0};
     std::mutex mutex_;
     std::unique_ptr<Screen> screen_;
 };

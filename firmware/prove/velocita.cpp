@@ -87,7 +87,7 @@ int main(int n, char** a) {
         }
         speed.screen().shown();
         before = now;
-        speed.painted(1000, t);
+        speed.painted(1000, t, !speed.run().dma);
         speed.state(199, 29);
         if (n > 4 && frames % 199 == 50) save(now, std::string(a[4]) + "-" + std::to_string(row++) + ".ppm");
         all = all && speed.run().turn == speed.screen().turn();
@@ -100,6 +100,9 @@ int main(int n, char** a) {
     bool counted = speed.rows().size() == 5;
     for (const Speed::Row& r : speed.rows()) counted = counted && r.frames >= 199 && r.mean() == 1000 && r.gap <= 80 && r.perSecond() > 24 && r.perSecond() < 26;
     check(counted, "i conti tornano");
+    bool drawn = true;
+    for (const Speed::Row& r : speed.rows()) drawn = drawn && r.maps >= 1;
+    check(drawn, "in ogni posizione intanto si è preparata almeno una mappa nuova");
     for (const std::string& l : speed.lines()) std::cout << "      " << l << "\n";
     for (const std::string& l : speed.report()) std::cout << "      " << l << "\n";
     std::cout << (bad == 0 ? "tutto bene\n" : "PROVE ANDATE MALE\n");

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       solo:
-        description: Solo queste schermate (nomi separati da |), vuoto = tutte
+        description: Solo queste schermate (nomi separati da |, "traffico" per quelle con le code), vuoto = tutte
         default: ""
       completa:
         description: Giro completo, anche tutte le opzioni e gli altri stili (prima di pubblicare)
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   emulatore:
-    # Un giro costa quasi un'ora di minuti GitHub: parte solo a mano o con [emulatore] nel messaggio di commit.
+    # Il giro breve costa quasi un'ora di minuti GitHub, quello completo circa due: parte solo a mano o con [emulatore] nel messaggio di commit.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emulatore]')
     # Un solo giro alla volta: quello nuovo ferma il vecchio, che altrimenti sovrascriverebbe le schermate.
     concurrency:
@@ -36,7 +36,7 @@ jobs:
       VIAGGIO: ${{ inputs.viaggio && '1' || '' }}
       COMPLETA: ${{ (inputs.completa || contains(github.event.head_commit.message, '[completa]')) && '1' || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +51,10 @@ jobs:
           # Per il viaggio l'app chiede ricerca e percorsi a questo computer (10.0.2.2 visto dall'emulatore), non ai server pubblici.
           if [ -n "$VIAGGIO" ]; then
             export PROVA_PERCORSI=http://10.0.2.2:8002/route PROVA_RICERCA=http://10.0.2.2:8003/api/
+          fi
+          # Il giro completo e le scene del traffico hanno anche un Google finto: le altre scene non chiedono percorsi a nessuno.
+          if [ -n "$COMPLETA" ] || [ "$SOLO" = traffico ] || [[ "$SOLO" == *5h-display* ]]; then
+            export PROVA_PERCORSI=http://10.0.2.2:8002/route PROVA_RICERCA=http://10.0.2.2:8003/api/ PROVA_TRAFFICO=http://10.0.2.2:8005/
           fi
           ./gradlew --no-daemon assembleRelease
       - name: Libera spazio su disco

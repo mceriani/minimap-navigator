@@ -374,6 +374,25 @@ attesa_strade() {
     return 1
   fi
 }
+# Dopo 5h-display-collegato: il dito prende il cursore "Luminosità" in mezzo e lo porta verso il fondo. Deve cambiare e restare scritto.
+luminosita() {
+  if [ -n "${SOLO:-}" ] && ! echo "5h-display-collegato" | grep -qE "^($SOLO)$"; then return 0; fi
+  local w h d y
+  read -r w h < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr 'x' ' ')
+  d=$(adb shell wm density | tail -1 | grep -oE '[0-9]+')
+  # 144 dp sopra i tre tasti, alti 48.
+  y=$((h - 192 * d / 160))
+  adb logcat -c
+  adb shell input swipe $((w / 2)) $y $((w * 3 / 4)) $y 800
+  sleep 3
+  adb exec-out screencap -p > schermate/5i-display-luminosita.png
+  registro schermate/5i-display-luminosita-logcat.txt
+  adb shell am force-stop $APP
+  if ! grep -q "luce del display: [1-9]" schermate/5i-display-luminosita-logcat.txt; then
+    echo "ERRORE: il cursore della luminosità non si è mosso"
+    return 1
+  fi
+}
 A="--ei style 0 --ei detail 1 --ez demo true"
 ZAMBELETTI="svolta: RIGHT in Via Lodovico Zambeletti"
 ARRIVO="bandierina d'arrivo nello spazio libero|auto ferma a"
@@ -461,8 +480,17 @@ if [ -n "${COMPLETA:-}" ]; then
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 5c-aspetto "--ez round false --ei style 0 --ei detail 1 --es pagina LOOK" || ok=1
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 5d-aspetto-tonda "--ez round true --ei style 1 --ei detail 1 --es pagina LOOK" || ok=1
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 5e-opzioni-di-viaggio "--ez round false --ei style 0 --ei detail 1 --es pagina TRIP" || ok=1
+  # "Mappa sul telefono", prima di averla scaricata: scaricarla e usarla senza rete si prova con prova-senza-rete.sh.
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 5f-mappa-sul-telefono "--ez round false --ei style 0 --ei detail 1 --es pagina PHONE" || ok=1
+  # Il display rotondo: l'emulatore non ha il Bluetooth, quindi prima com'è senza, poi con un display finto e la luce spostata col dito.
+  SENZA_VIAGGIO=1 WAIT=5 shot_retry 5g-display-non-collegato "--ez round false --ei style 0 --ei detail 1 --es pagina DISPLAY" || ok=1
+  APERTA=1 SENZA_VIAGGIO=1 WAIT=5 shot_retry 5h-display-collegato "--ez round false --ei style 0 --ei detail 1 --es pagina DISPLAY --ez display_finto true" && luminosita || ok=1
   # Il pannello dice quando un interruttore acceso per ora non cambia niente: risalto senza percorso, palazzi con "Minimo".
   SENZA_VIAGGIO=1 WAIT=5 shot_retry 8m-pannello-avvisi "--ez round false --ei style 0 --ei detail 0 --es options FOCUS,BUILDINGS,ONEWAY,BRIDGES --ez panel true" || ok=1
+fi
+# Il traffico, con risposte finte: spento, acceso, e la proposta di una strada più veloce. L'app deve essere compilata con gli indirizzi finti.
+if [ -n "${COMPLETA:-}" ] && [ -z "${SOLO:-}" ] || echo "traffico" | grep -qE "^(${SOLO:-niente})$"; then
+  python3 scripts/prova-traffico.py || ok=1
 fi
 # Un errore nel disegno delle strade non chiude l'app e resta solo nel registro: qui la prova deve diventare rossa lo stesso.
 if grep -l "disegno strade saltato" schermate/*-logcat.txt; then echo "ERRORE: disegno delle strade saltato"; ok=1; fi

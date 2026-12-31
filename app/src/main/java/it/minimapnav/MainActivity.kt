@@ -254,6 +254,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         display.light = prefs.getInt("display_light", 0).coerceIn(-DisplayLight.STEPS, DisplayLight.STEPS)
         tolls = prefs.getBoolean("tolls", true)
         journey.traffic.on = prefs.getBoolean("traffic", false)
+        // Nelle prove con Google finto si può dire anche da fuori, senza lasciarlo scritto.
+        if (GoogleRoutes.FAKE && intent.hasExtra("traffico")) journey.traffic.on = intent.getBooleanExtra("traffico", false)
         // Un viaggio può essere già in corso, se l'app era stata chiusa solo sullo schermo.
         if (Journey.running() != null) showJourney()
         updateStatus()
@@ -307,11 +309,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         tolls = tolls,
         voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
         look = look(),
-        traffic = if (journey.googleKey.get() == null) null else journey.traffic.on,
+        traffic = if (journey.trafficKey() == null) null else journey.traffic.on,
         trafficTrouble = journey.traffic.trouble,
         phoneMap = PhoneMap.state(),
-        display = DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(),
-            refused = display.asked && !DisplayDevice.allowed(this), light = display.light),
+        // L'emulatore non ha il Bluetooth: per vedere la pagina con il display collegato lo si finge.
+        display = if (GoogleRoutes.FAKE && intent.getBooleanExtra("display_finto", false)) DisplayState(DisplayDevice.Status.READY, false, "0.0.0", light = display.light)
+        else DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(), refused = display.asked && !DisplayDevice.allowed(this), light = display.light),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -350,6 +353,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         override fun lightDisplay(correction: Int) {
             display.light = correction
             prefs.edit().putInt("display_light", correction).apply()
+            Log.i(TAG, "luce del display: $correction")
         }
     }
 
@@ -1635,6 +1639,18 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.leftRoad, t.route.number, t.now?.turn, journey.clock())
         hud.closedSide = if (hud.round) closedOffer.side else 0
         faster.show(Journey.running()?.traffic?.offer, hud.freeTop)
+        if (GoogleRoutes.FAKE) tellOffer()
+    }
+
+    private var offerTold = false
+
+    /** Solo nelle prove: quando compare la proposta e dove sono i suoi tasti, per toccarli da fuori. */
+    private fun tellOffer() {
+        val on = faster.visibility == android.view.View.VISIBLE
+        if (on == offerTold || on && faster.width == 0) return
+        offerTold = on
+        if (!on) Log.i(TAG, "proposta chiusa")
+        else faster.post { Log.i(TAG, "proposta: No ${faster.middle(FasterBox.NO)}, Cambia ${faster.middle(FasterBox.YES)}") }
     }
 
     /** Quello che chi guida deve sapere anche senza la voce. */

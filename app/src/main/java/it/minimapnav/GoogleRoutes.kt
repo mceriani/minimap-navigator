@@ -108,6 +108,9 @@ class GoogleRoutes(private val url: String, private val quota: TrafficQuota, pri
     }
 
     companion object {
+        /** L'app è compilata per una prova, con un Google finto. Non è protetto: la chiave vera non deve mai arrivarci. */
+        val FAKE = BuildConfig.TRAFFIC.startsWith("http://")
+        const val FAKE_KEY = "PROVA"
         private const val WAIT_MS = 8_000
         /** Punti in mezzo, al massimo: con di più la richiesta viene rifiutata. */
         const val BETWEEN_MAX = 25

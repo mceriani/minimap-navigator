@@ -125,11 +125,15 @@ class Schermo:
     # Dentro il menu: le distanze dai tasti di Android sono quelle di MenuPanel e LookPages, con le scritte di grandezza normale.
     def simula(self):
         """"Simula un viaggio", il tasto grande a destra."""
-        self.tocca(self.w * 0.73, self.h - self.sotto - 353)
+        self.tocca(self.w * 0.73, self.h - self.sotto - 419)
 
     def aspetto(self):
         """La voce "Aspetto della mappa"."""
-        self.tocca(self.w / 2, self.h - self.sotto - 207)
+        self.tocca(self.w / 2, self.h - self.sotto - 273)
+
+    def traffico(self):
+        """In "Opzioni di viaggio": l'interruttore "Traffico"."""
+        self.tocca(self.w / 2, self.h - self.sotto - 138)
 
     def rotonda(self):
         """In "Aspetto della mappa", partendo dalla vista intera."""

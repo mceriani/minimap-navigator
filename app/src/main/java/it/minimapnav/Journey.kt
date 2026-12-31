@@ -49,7 +49,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
         TrafficQuota({ p.getString("richieste", null) }, { p.edit().putString("richieste", it).apply() })
     }
     /** Le code di Google, e una strada più veloce da proporre. Spento finché non lo si accende dal menu. */
-    val traffic = Traffic(GoogleRoutes(BuildConfig.TRAFFIC, quota, googleKey::get, googleKey::sign), ::candidate, quota::left,
+    val traffic = Traffic(GoogleRoutes(BuildConfig.TRAFFIC, quota, ::trafficKey, googleKey::sign), ::candidate, quota::left,
         { traffics.execute(it) }, { main.post(it) }, { TrafficLights.onLongRoute(it, PhoneMap.lights()::near) })
     private val ride = object : Traffic.Ride {
         override val tolls get() = nav.tolls
@@ -57,6 +57,9 @@ class Journey private constructor(private val app: Context) : NavigationListener
         override fun request() = nav.request()
         override fun closed() = nav.closedRoads.toList().takeIf { it.isNotEmpty() }?.let { all -> { r: Route -> all.any { it.check(r) != ClosedRoad.Check.GOOD } } }
     }
+    /** La chiave per il traffico, null se manca. */
+    fun trafficKey(): String? = if (GoogleRoutes.FAKE) GoogleRoutes.FAKE_KEY else googleKey.get()
+
     /** Secondi all'arrivo, contando le code se si sanno. */
     val leftS get() = trip?.let { traffic.leftS(it, clock()) }
 

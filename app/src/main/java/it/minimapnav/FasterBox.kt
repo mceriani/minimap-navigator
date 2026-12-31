@@ -52,6 +52,13 @@ class FasterBox(context: Context, private val take: () -> Unit, private val refu
         words.addView(ui.text(Queues.GOOGLE, 14f, Color.WHITE))
     }
 
+    /** Il centro del tasto [name] sullo schermo, "x y". */
+    fun middle(name: String): String {
+        fun find(v: View): View? = if (v is android.widget.TextView && v.text == name) v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val v = find(card) ?: return ""
+        return IntArray(2).also(v::getLocationOnScreen).let { (x, y) -> "${x + v.width / 2} ${y + v.height / 2}" }
+    }
+
     companion object {
         const val BACK = 0xf0101317.toInt()
         const val GREEN = 0xff8cdc78.toInt()

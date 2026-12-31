@@ -10,8 +10,9 @@ ESEMPI := esempi.tsv
 SEMI ?= 1 2 3 4 5 6
 
 .PHONY: prove schermo avviso
-prove: $(OUT)/tentativi $(OUT)/avviso $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
+prove: $(OUT)/tentativi $(OUT)/dito $(OUT)/avviso $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
 	$(OUT)/tentativi
+	$(OUT)/dito
 	$(OUT)/aggiornamenti
 	$(OUT)/avviso prova $(OUT)/avviso.pgm
 	$(OUT)/messaggi esempi $(ESEMPI)
@@ -32,6 +33,8 @@ $(OUT)/fast/%.o: $(CORE)/src/%.cpp
 $(OUT)/messaggi: messaggi.cpp racconta.h $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
 	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@
 $(OUT)/disegno: disegno.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
+	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@ -lpthread
+$(OUT)/dito: dito.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
 	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@ -lpthread
 $(OUT)/viaggio.tsv: viaggio.tsv.gz
 	@mkdir -p $(@D)

@@ -107,7 +107,10 @@ void Checkup::update(const Checks& c, bool touched) {
         verdict = "Tutto a posto";
         color = kGood;
     }
-    word(d, verdict, Face::Bold, 40, 506, color);
+    // Con lo stesso rimedio che si legge quando un telefono è già abbinato.
+    const bool mute = c.bluetooth == Checks::Bad;
+    word(d, verdict, Face::Bold, 40, mute ? 490 : 506, color);
+    if (mute) word(d, "Il Bluetooth non risponde. Stacca e riattacca la corrente.", Face::Medium, 22, 524, kSoft);
     const int minor = c.chip % 100;
     word(d, "Programma " + c.version + ", chip " + std::to_string(c.chip / 100) + "." + std::to_string(minor), Face::Regular, 22, 552, kSoft);
     words_ = Overlay(d, Screen::kSide, Screen::kSide);

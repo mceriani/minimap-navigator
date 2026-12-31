@@ -78,7 +78,9 @@ def normal():
     check(starts(m) == 1, "parte una volta sola")
     check("Bluetooth avviato" in m, "arriva in fondo: schermo, disegno, compiti, ESP-Hosted e NimBLE hanno la loro memoria")
     check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > 5, f"disegna: {b.hits.get('esp_lcd_panel_draw_bitmap', 0)} fotogrammi")
-    p = b.read(getattr(b, "shown", 0) or b.images[0], 720 * 720 * 3)
+    at = getattr(b, "shown", 0) or b.images[0]
+    p = b"".join(b.read(at + k, 1440) for k in range(0, 720 * 720 * 3, 1440))
+    check(len(p) == 720 * 720 * 3 and len(set(p)) > 8, "  e l'ultimo si legge: normale.ppm")
     with open(os.path.join(work, "normale.ppm"), "wb") as f: f.write(b"P6 720 720 255\n" + bytes(p[i + 2 - 2 * (i % 3)] for i in range(len(p))))
     b.close()
 

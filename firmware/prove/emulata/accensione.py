@@ -217,7 +217,10 @@ def imitated():
     b.run(5)
     check("la PPA non risponde più: da adesso l'immagine la portano i processori" in b.messages(), "  poi non risponde più: si va avanti con i processori")
     picture(b, "ppa-persa")
-    check(body("ppa-persa") == good, "  e l'immagine è identica")
+    # Tranne la riga che dice chi la porta. Qui l'immagine è sottosopra.
+    last = body("ppa-persa")
+    top, bottom = ((720 - y) * 720 * 3 for y in (578, 530))
+    check(last[:top] == good[:top] and last[bottom:] == good[bottom:] and last != good, "  e l'immagine è identica, tranne la riga che dice PPA accesa o spenta")
     unasked(b, "ppa-imitata")
 
 
@@ -306,7 +309,7 @@ def starving():
     b.run(200, r"PROVA .*\n")
     m = b.messages()
     tell(m)
-    check("la PPA non si usa: toglie dati al pannello" in m and b.starvings == {"nella prova iniziale": 1}, "senza-dati-in-prova: la PPA non la si usa nemmeno una volta")
+    check("la PPA non si usa (toglie dati al pannello)" in m and b.starvings == {"nella prova iniziale": 1}, "senza-dati-in-prova: la PPA non la si usa nemmeno una volta")
     unasked(b, "senza-dati-in-prova")
     b = board("senza-dati-in-prova-dopo", again=True, ppa=True)
     b.run(60, r"PROVA .*\n")

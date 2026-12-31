@@ -123,9 +123,10 @@ void start() {
     memcpy(&now, esp_app_get_description()->app_elf_sha256, sizeof(now));
     const uint32_t before = boots.bad;
     boots.task[sizeof(boots.task) - 1] = 0;
+    const bool withRadio = boots.radio != 0;
     const bool ended = boots.wake(poweredNow, now, r == ESP_RST_BROWNOUT || r == ESP_RST_PWR_GLITCH);
-    // Chi si è fermato resta scritto fino al primo passo di questa partenza.
-    radioDid = ended && boots.blame == Boots::TheRadio;
+    // Chi si è fermato resta scritto fino al primo passo di questa partenza. Prima di accendere la radio non può essere stata lei, anche se il compito è quello che poi l'accende.
+    radioDid = ended && withRadio && boots.blame == Boots::TheRadio;
     heap_caps_register_failed_alloc_callback(noMemory);
     failedAt = static_cast<Boots::Step>(boots.step < Boots::Steps ? boots.step : 0);
     // Di un riavvio deciso da chi accende la radio o il pannello non c'è altro da dire: l'ha già scritto lui.

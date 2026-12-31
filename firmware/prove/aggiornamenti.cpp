@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "../main/boot.h"
 #include "../main/updater.h"
 
 using minimap::Bytes;
@@ -178,6 +179,11 @@ esp_err_t esp_ota_mark_app_valid_cancel_rollback() {
 }
 esp_reset_reason_t esp_reset_reason() { return reason; }
 void esp_restart() { throw Restart(); }
+// Il conto delle partenze ha le sue prove in tentativi.cpp.
+namespace boot {
+void stable() {}
+void restart() { esp_restart(); }
+}  // namespace boot
 
 esp_err_t nvs_open(const char*, nvs_open_mode_t, nvs_handle_t* out) { return *out = 1, ESP_OK; }
 esp_err_t nvs_get_u32(nvs_handle_t, const char* key, uint32_t* out) {

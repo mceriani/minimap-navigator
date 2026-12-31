@@ -26,7 +26,7 @@ def check(ok, what):
     bad += not ok
 
 
-def flash(trial=False):
+def flash(trial=False, notes=()):
     """Le parti come le scrive la pagina di installazione. L'emulatore arriva a 16 MB: bastano, il resto della memoria della scheda è vuoto."""
     out = os.path.join(work, "flash.bin")
     if not os.path.exists(out):
@@ -36,18 +36,22 @@ def flash(trial=False):
         assert r.returncode == 0, r.stdout + r.stderr
     copy = os.path.join(work, "copia.bin")
     with open(out, "rb") as a, open(copy, "wb") as b: b.write(a.read())
+    # Gli appunti del display: (spazio, nome, tipo, valore).
+    if trial: notes = [("prova", "copia", "u32", 0x420000), ("prova", "nuova", "u32", 1), ("prova", "riavvii", "u32", 0), ("prova", "collegamenti", "u32", 0)]
+    if notes:
+        table, image = os.path.join(work, "appunti.csv"), os.path.join(work, "appunti.bin")
+        with open(table, "w") as f:
+            f.write(f"key,type,encoding,value\n{notes[0][0]},namespace,,\n" + "".join(f"{key},data,{kind},{value}\n" for _, key, kind, value in notes))
+        r = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate", table, image, "0x8000"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        with open(copy, "r+b") as f, open(image, "rb") as n:
+            f.seek(0x10000)
+            f.write(n.read())
     if trial:
         # Come dopo un aggiornamento dal telefono: il programma nuovo nell'altra metà, scelto e mai partito, e gli appunti di updater.cpp.
-        table, notes = os.path.join(work, "appunti.csv"), os.path.join(work, "appunti.bin")
-        with open(table, "w") as f: f.write(f"key,type,encoding,value\nprova,namespace,,\ncopia,data,u32,{0x420000}\nnuova,data,u32,1\nriavvii,data,u32,0\ncollegamenti,data,u32,0\n")
-        r = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate", table, notes, "0x8000"], capture_output=True, text=True)
-        assert r.returncode == 0, r.stdout + r.stderr
         with open(copy, "r+b") as f, open(f"{build}/minimap-display.bin", "rb") as new:
             f.seek(0x420000)
             f.write(new.read())
-            with open(notes, "rb") as n:
-                f.seek(0x10000)
-                f.write(n.read())
             for at, seq, state in ((0x18000, 1, 2), (0x19000, 2, 0)):
                 f.seek(at)
                 f.write(struct.pack("<I20xII", seq, state, binascii.crc32(struct.pack("<I", seq), 0xffffffff)))
@@ -55,7 +59,7 @@ def flash(trial=False):
 
 
 def board(name, **o):
-    b = Board(os.environ.get("QEMU", "qemu-system-riscv32"), elf, flash(o.get("trial", False)), os.path.join(work, name + ".txt"))
+    b = Board(os.environ.get("QEMU", "qemu-system-riscv32"), elf, flash(o.get("trial", False), o.get("notes", ())), os.path.join(work, name + ".txt"))
     pezzi.memory(b, o.get("memory", True))
     pezzi.panel(b, o.get("panel", True))
     pezzi.others(b)
@@ -70,6 +74,14 @@ def tell(m):
         if re.search(r"avvio: |minimap: |PROVA|abort|radio: |Guru|fotogrammi", line): print("      ", re.sub(r"\x1b\[[0-9;]*m", "", line))
 
 
+def picture(b, name):
+    """Quello che si vede adesso, in un file. False se non c'è niente."""
+    at = getattr(b, "shown", 0) or b.images[0]
+    p = b"".join(b.read(at + k, 1440) for k in range(0, 720 * 720 * 3, 1440))
+    with open(os.path.join(work, name + ".ppm"), "wb") as f: f.write(b"P6 720 720 255\n" + bytes(p[i + 2 - 2 * (i % 3)] for i in range(len(p))))
+    return len(p) == 720 * 720 * 3 and len(set(p)) > 8
+
+
 def normal():
     b = board("normale")
     b.run(60, r"fotogrammi al secondo.*\n", 2)
@@ -78,10 +90,7 @@ def normal():
     check(starts(m) == 1, "parte una volta sola")
     check("Bluetooth avviato" in m, "arriva in fondo: schermo, disegno, compiti, ESP-Hosted e NimBLE hanno la loro memoria")
     check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > 5, f"disegna: {b.hits.get('esp_lcd_panel_draw_bitmap', 0)} fotogrammi")
-    at = getattr(b, "shown", 0) or b.images[0]
-    p = b"".join(b.read(at + k, 1440) for k in range(0, 720 * 720 * 3, 1440))
-    check(len(p) == 720 * 720 * 3 and len(set(p)) > 8, "  e l'ultimo si legge: normale.ppm")
-    with open(os.path.join(work, "normale.ppm"), "wb") as f: f.write(b"P6 720 720 255\n" + bytes(p[i + 2 - 2 * (i % 3)] for i in range(len(p))))
+    check(picture(b, "normale"), "  e l'ultimo si legge: normale.ppm")
     b.close()
 
 
@@ -121,6 +130,50 @@ def back():
     b.close()
 
 
+def fallen(name, how, after=0, times=1000, most=5):
+    """
+    La radio cade quando tutto è già in funzione, [after] secondi dopo. "abort": si ferma un compito qualunque, senza dire perché. "collegamento": ESP-Hosted si accorge
+    che il C6 non c'è più. Non deve mai portare al modo minimo né allo schermo nero.
+    """
+    def go():
+        b = board(name, notes=[("telefono", "abbinato", "u8", 1)])
+        last = lambda: b.messages().split("ESP-ROM:")[-1]
+        to = b.symbols["abort"] if how == "abort" else b.symbols.get("__wrap_eh_host_port_restart_host") or b.symbols["eh_host_port_restart_host"]
+
+        def drop(b):
+            b.unfake("esp_vApplicationIdleHook")
+            b.reg(32, to)
+            return "salta"
+        falls = 0
+        while falls < times and falls < 9:
+            for _ in range(40):
+                b.run(1)
+                if "PROVA" in last(): break
+            if "bluetooth=si" not in last(): break
+            if after: b.run(after)
+            n = starts(b.messages())
+            b.fake("esp_vApplicationIdleHook", drop)
+            b.run(40, r"app_init: App version", n + 1)
+            falls += 1
+        # Più di un minuto: se è andata bene non deve restare niente.
+        b.run(75 if times < 1000 or after else 15)
+        m, n = b.messages(), starts(b.messages())
+        tell(m)
+        check(falls > 0 and n == falls + 1 and n <= most, f"{name}: {falls} cadute, {n} partenze")
+        check("avvio=minimo" not in m and "troppe partenze" not in m, "  mai il modo minimo")
+        drawn = b.hits.get("esp_lcd_panel_draw_bitmap", 0)
+        b.run(3)
+        check(b.hits.get("esp_lcd_panel_draw_bitmap", 0) > drawn and picture(b, name), f"  sta disegnando: {name}.ppm")
+        works = "bluetooth=si" in last()
+        check(works == (times < 1000 or after > 60), "  con la radio" if works else "  senza radio")
+        if works:
+            tries, boots = (b.symbols["(anonymous namespace)::" + s] for s in ("radioTries", "boots"))
+            check(b.word(tries) == 0 and b.word(boots + 4) == 0, "  e i conti sono di nuovo a zero")
+        else: check("è caduto il collegamento" in causes(m)[-1] or how == "abort" and "abort()" in causes(m)[-1], f"  e dice perché: {causes(m)[-1]}")
+        b.close()
+    return go
+
+
 TESTS = {
     "normale": normal,
     "appunti": broken("appunti", r"^appunti: il programma si è fermato", stop=("nvs_flash_init", die)),
@@ -130,9 +183,13 @@ TESTS = {
     "compito": broken("compito", r"il compito mappa non parte", stop=("xTaskCreatePinnedToCore", lambda b: 0xffffffff if b.text(b.reg(11)) == "mappa" else None)),
     "senza-memoria-esterna": broken("senza-memoria-esterna", r"la memoria esterna non basta", memory=False),
     "senza-radio": broken("senza-radio", r"^$", radio=False, until=r"fotogrammi al secondo.*\n", times=1),
-    "radio-ferma": broken("radio-ferma", r"^$", stop=("esp_hosted_bt_host_stack_setup", die), until=r"fotogrammi al secondo.*\n", times=1, seconds=60),
+    "radio-ferma": broken("radio-ferma", r"^radio: il programma si è fermato", stop=("esp_hosted_bt_host_stack_setup", die), until=r"fotogrammi al secondo.*\n", times=1, seconds=60),
     "anche-il-minimo": broken("anche-il-minimo", r"il programma si è fermato", stop=("esp_lcd_panel_draw_bitmap", die), until=r"avvio=minimo.*\n", times=3, bare=True),
     "in-prova": back,
+    "radio-cade": fallen("radio-cade", "collegamento"),
+    "radio-cade-senza-dirlo": fallen("radio-cade-senza-dirlo", "abort"),
+    "radio-cade-una-volta": fallen("radio-cade-una-volta", "collegamento", times=1),
+    "radio-cade-dopo": fallen("radio-cade-dopo", "collegamento", after=120, times=4),
     "senza-pannello": broken("senza-pannello", r"alimentazione", panel=False, times=2),
 }
 for name in sys.argv[2:] or TESTS:

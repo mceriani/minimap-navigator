@@ -151,6 +151,9 @@ std::atomic<Checks::State> radioFound{Checks::Wait}, bluetoothOn{Checks::Wait};
 std::atomic<Checks::Repair> repair{Checks::None};
 std::atomic<int> repairPercent{0};
 std::atomic<bool> repairWanted{false};
+/** Da quando si sa com'è andata la radio. Vale solo dopo che [bluetoothOn] non è più Wait. */
+std::atomic<uint32_t> readyAt{0};
+RTC_NOINIT_ATTR Attempts radioTries;
 std::atomic<uint8_t> framesPerSecond{0};
 std::atomic<uint32_t> slowestMap{0};
 
@@ -158,7 +161,18 @@ std::atomic<uint32_t> slowestMap{0};
 void tellChecks() {
     ESP_LOGI(TAG, "PROVA tocco=%s radio=%s versione=%s bluetooth=%s pannello=%s avvio=%s causa=%s", board::touches() ? "si" : "no", radioFound == Checks::Good ? "si" : "no",
              radioFound == Checks::Good ? radio::version().c_str() : "", bluetoothOn == Checks::Good ? "si" : "no", board::shows() ? "si" : "no", boot::minimal() ? "minimo" : "completo",
-             boot::minimal() ? boot::cause() : board::trouble());
+             boot::minimal() || (board::shows() && bluetoothOn == Checks::Bad) ? boot::cause() : board::trouble());
+}
+
+/** Dopo un minuto senza guai quello che è successo prima non conta più. Le prove della radio invece solo se è accesa: se si va avanti senza, si va avanti senza. */
+bool settled(uint32_t now) {
+    static bool forgiven = false;
+    if (bluetoothOn == Checks::Wait || now - readyAt < Boots::kStableMs) return false;
+    if (bluetoothOn == Checks::Good && !forgiven) {
+        forgiven = true;
+        radioTries.passed();
+    }
+    return true;
 }
 
 void readMail(Session& s, uint32_t now) {
@@ -200,7 +214,7 @@ void screenTask(void*) {
         readMail(screen->session(), now);
         if (screen->session().greeted()) trial::passed();
         trial::tick(now);
-        if (now >= Boots::kStableMs && bluetoothOn != Checks::Wait) boot::stable();
+        if (settled(now)) boot::stable();
         screen->pairing(mailbox.code());
         screen->paired = radio::paired();
         screen->fault(bluetoothOn != Checks::Bad ? "" : "Il Bluetooth non risponde. Stacca e riattacca la corrente.");
@@ -292,7 +306,6 @@ void saveTurn(bool turned) {
     nvs_close(h);
 }
 
-RTC_NOINIT_ATTR Attempts radioTries;
 /** Le ultime sono una in più: dopo tre riavvii si prova ancora, e se non va si resta accesi a dirlo. */
 constexpr uint32_t kRadioTries = trial::kTries + 1;
 
@@ -310,24 +323,26 @@ radio::Events postman() {
 }
 
 void startRadio() {
-    // Se il collegamento con il C6 cade a metà, ESP-Hosted riavvia tutto da solo e di qui non si passa più.
+    // Se il collegamento con il C6 cade, adesso o più tardi, ESP-Hosted riavvia tutto da solo e di qui non si passa più: la prova resta contata finché non passa un minuto
+    // buono ([settled]), e finite le prove si parte senza radio.
     const bool can = radioTries.begin(kRadioTries);
     boot::at(Boots::Radio, can ? Boots::RadioTries : Boots::Mine);
     const radio::Found found = can ? radio::start(postman()) : radio::Found::Nothing;
     const bool works = found == radio::Found::Everything;
-    if (works) radioTries.passed();
     // Riavviando si riavvia anche il C6. Un firmware in prova, se non basta, torna a quello di prima.
     if (!works && radioTries.count < kRadioTries) {
         ESP_LOGW(TAG, "la radio non va: riavvio, tentativo %u", static_cast<unsigned>(radioTries.count));
         esp_restart();
     }
     boot::at(Boots::Running);
+    readyAt = millis();
     radioFound = found == radio::Found::Nothing ? Checks::Bad : Checks::Good;
     bluetoothOn = works ? Checks::Good : Checks::Bad;
     tellChecks();
     if (found != radio::Found::NoBluetooth) return;
 
     // Il C6 dal cavo non si recupera: il suo programma si tocca solo se chi guarda lo conferma.
+    repairWanted = false;
     repair = Checks::Offered;
     while (!repairWanted) vTaskDelay(pdMS_TO_TICKS(100));
     repair = Checks::Running;
@@ -376,11 +391,12 @@ void showNotice(bool turned) {
 }
 
 /**
- * Tre partenze finite male: niente mappa, niente disegno e niente compiti. Si accende il pannello con una frase, e la radio, tranne il pezzo che si era fermato: così
- * il telefono può ancora mandare un programma nuovo. Sul cavo, ogni dieci secondi, quello che è successo.
+ * Tre partenze finite male: niente mappa, niente disegno e niente compiti. Si accende il pannello con una frase, e la radio: così il telefono può ancora mandare un
+ * programma nuovo. Se si ferma anche questo resta la frase, senza radio; e se a fermarlo è il pannello, resta tutto il resto. Sul cavo, ogni dieci secondi, quello che è
+ * successo.
  */
 [[noreturn]] void minimalMode() {
-    if (!boot::bare() && boot::failed() != Boots::Panel) {
+    if (!boot::dark()) {
         board::start();
         if (board::shows()) showNotice(savedTurn());
     }
@@ -390,10 +406,10 @@ void showNotice(bool turned) {
         session = std::make_unique<Session>(sessionConfig(savedTurn));
     }
     tellChecks();
-    if (!boot::bare() && boot::failed() != Boots::Radio && radioTries.begin(kRadioTries)) {
+    if (!boot::bare() && radioTries.begin(kRadioTries)) {
         boot::at(Boots::Radio, Boots::RadioTries);
         const radio::Found found = radio::start(postman());
-        if (found == radio::Found::Everything) radioTries.passed();
+        readyAt = millis();
         radioFound = found == radio::Found::Nothing ? Checks::Bad : Checks::Good;
         bluetoothOn = found == radio::Found::Everything ? Checks::Good : Checks::Bad;
     }
@@ -402,6 +418,7 @@ void showNotice(bool turned) {
     uint32_t toldAt = millis(), doneAt = 0;
     while (true) {
         const uint32_t now = millis();
+        settled(now);
         if (session != nullptr) {
             readMail(*session, now);
             session->tick(now);

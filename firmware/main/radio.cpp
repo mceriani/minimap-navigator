@@ -355,6 +355,7 @@ bool repair(const std::function<void(int)>& progress) {
 
 bool send(const minimap::Bytes& packet) {
     if (!open) return false;
+    const boot::InRadio inside;
     os_mbuf* m = ble_hs_mbuf_from_flat(packet.data(), static_cast<uint16_t>(packet.size()));
     if (m == nullptr) return false;
     return ble_gatts_notify_custom(phone, toPhone, m) == 0;
@@ -372,6 +373,7 @@ void recall() {
 bool paired() { return known || (recalled && !counted); }
 
 void forget() {
+    const boot::InRadio inside;
     ble_addr_t old;
     int count = 0;
     // Chiude anche il collegamento, e toglie il telefono da quelli che la radio riconosce.

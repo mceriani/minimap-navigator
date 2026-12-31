@@ -70,6 +70,9 @@ Misurata nell'emulatore con la 0.1.3; in KB, solo quella che può usare anche la
 | quando il C6 risponde: due pezzi da 30 KB se ha il programma di fabbrica, tre da 15 se ha il nostro | 61 | 97 |
 | i compiti che ESP-Hosted accende per poco | 4 | **93 di margine** |
 
+**Questi numeri vengono dall'emulatore**, dove pannello, collegamento I2C, tocco e luce sono finti: quello che i loro programmi prendono dalla memoria del chip qui non c'è, e il margine vero sarà più piccolo di 93. Sulla scheda
+lo dicono i messaggi dell'accensione, passo per passo.
+
 Il pezzo intero più grande, prima degli ultimi due, è di 94 KB: ne serve uno da 30. Le ultime due righe non sono misurate, vengono dal codice di ESP-Hosted. Nella memoria esterna stanno le tre immagini del pannello, i due fogli
 della mappa, i loro segni (128 KB l'uno) e chi li prepara: li usa solo chi disegna una mappa nuova, non ogni fotogramma.
 
@@ -77,13 +80,22 @@ della mappa, i loro segni (128 KB l'uno) e chi li prepara: li usa solo chi diseg
 
 Ogni passo dell'accensione scrive nei messaggi quanta memoria resta e si segna in un pezzo di memoria che i riavvii non cancellano (`main/boot.cpp`, `minimap/boots.h`). Se il programma si
 ferma, si blocca o si riavvia da solo, alla partenza dopo lo dice, con il passo, il motivo, il compito e l'indirizzo. Dopo tre partenze finite male di fila parte in **modo minimo**: niente mappa e niente compiti, solo una frase
-già disegnata sul pannello e il Bluetooth, tranne il pezzo che si era fermato, così il telefono può mandare un programma nuovo. Se si ferma due volte anche quello restano solo i messaggi. Ogni
+già disegnata sul pannello e il Bluetooth, così il telefono può mandare un programma nuovo. Se si ferma due volte anche quello resta la frase, senza Bluetooth; se invece è il pannello a fermarlo non lo si tocca più. Ogni
 dieci secondi scrive la riga PROVA, con `avvio=minimo` e la causa:
 
     PROVA tocco=no radio=si versione=2.13.1 bluetooth=si pannello=si avvio=minimo causa=strisce: il programma si è fermato, abort() was called at PC 0x4008bc71 on core 0, compito main
 
 Il conto riparte da zero dopo un minuto con tutto in funzione, staccando la corrente, o con un programma nuovo. Pannello e radio hanno un conto loro, e quando finisce si va avanti senza. Un
 firmware arrivato dal telefono e ancora in prova torna invece a quello di prima.
+
+## Se la radio cade
+
+ESP-Hosted, quando perde il C6, ferma tutto il programma: non c'è modo di riprendere il collegamento senza riavviare. Succeda mentre la radio parte o a viaggio iniziato, quella partenza va sul conto della radio
+e non porta mai al modo minimo: si riparte con la mappa, e si riprova. Alla quarta caduta senza un minuto buono in mezzo si parte senza radio, con la frase "Il Bluetooth non risponde. Stacca e riattacca la corrente.". Se invece ogni
+volta funziona per più di un minuto si riparte sempre con la radio, senza limite: un viaggio con qualche interruzione è meglio di un viaggio senza indicazioni.
+
+Che sia stata la radio lo dicono `eh_host_port_restart_host`, da cui ESP-Hosted passa prima di fermarsi, e il compito che si è fermato: `schermo`, `strisce` e `mappa` sono nostri, a meno che stessero mandando qualcosa. Nel dubbio
+è la radio: se poi il guasto continua anche senza, da lì in poi conta come gli altri.
 
 ## Se il pannello non si accende
 

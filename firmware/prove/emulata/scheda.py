@@ -94,6 +94,11 @@ class Board:
         self.stubs[at] = (name, what)
         assert self.command(f"Z0,{at:x},2") == "OK"
 
+    def unfake(self, name):
+        at = self.symbols[name]
+        del self.stubs[at]
+        assert self.command(f"z0,{at:x},2") == "OK"
+
     def run(self, seconds, until=None, times=1):
         """Fa girare per [seconds] secondi veri, o finché nei messaggi [until] compare [times] volte."""
         end = time.time() + seconds
@@ -110,6 +115,7 @@ class Board:
             if m: self.command("Hg" + m[1])
             self.handle(m[1] if m else None)
             self.send("vCont;c")
+            r = None
         if r is None: self.stop()
         return bool(until and len(re.findall(until, self.messages())) >= times)
 

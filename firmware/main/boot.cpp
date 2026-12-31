@@ -16,6 +16,8 @@
 
 using minimap::Boots;
 
+extern "C" bool g_twdt_isr;
+
 namespace {
 const char* const TAG = "avvio";
 RTC_NOINIT_ATTR Boots boots;
@@ -41,18 +43,20 @@ const char* why(esp_reset_reason_t r) {
     }
 }
 
-Boots::End ending(esp_reset_reason_t r) {
-    switch (r) {
-        case ESP_RST_SW: return Boots::Asked;
-        case ESP_RST_INT_WDT:
-        case ESP_RST_TASK_WDT:
-        case ESP_RST_WDT: return Boots::Stuck;
-        default: return Boots::Crashed;
-    }
-}
+/** Il compito che sta usando la radio, se non è uno dei suoi. Uno solo: "schermo", o "main" nel modo minimo. */
+volatile TaskHandle_t inRadio = nullptr;
 
-/** I compiti del disegno: se si ferma uno di loro mentre la radio parte, la colpa non è della radio. */
-bool drawing(const char* task) { return strcmp(task, "schermo") == 0 || strcmp(task, "strisce") == 0 || strcmp(task, "mappa") == 0; }
+/** Di chi è la colpa, a programma già fermo. [task] può mancare. */
+Boots::Blame whose(TaskHandle_t t, const char* task) {
+    // Il cane da guardia dei compiti guarda solo "schermo" e "mappa": non arriva più uno di loro, e quello che girava in quel momento non c'entra.
+    if (g_twdt_isr) return inRadio != nullptr ? Boots::TheRadio : Boots::Ours;
+    if (xPortInIsrContext()) return Boots::Nobody;
+    if (t == nullptr || t == inRadio) return Boots::TheRadio;
+    const auto is = [task](const char* name) { return strcmp(task, name) == 0; };
+    // "main" accende la radio e poi ha finito. Solo nel modo minimo resta lì a fare tutto lui.
+    if (is("schermo") || is("strisce") || is("mappa") || (is("main") && boots.minimal() && boots.step != Boots::Radio)) return Boots::Ours;
+    return Boots::TheRadio;
+}
 
 void describe(esp_reset_reason_t r) {
     size_t n = 0;
@@ -76,6 +80,17 @@ void noMemory(size_t bytes, uint32_t caps, const char*) {
 }  // namespace
 
 extern "C" {
+void __real_eh_host_port_restart_host(void);
+
+/** ESP-Hosted ha perso il collegamento con il C6 e sta per fermare tutto con abort(): da qualunque compito passi, è stata la radio. */
+int __wrap_eh_host_port_restart_host(void) {
+    boots.blame = Boots::TheRadio;
+    boots.say("è caduto il collegamento con la radio");
+    stopped = true;
+    __real_eh_host_port_restart_host();
+    return 0;
+}
+
 extern bool g_panic_abort;
 extern char* g_panic_abort_details;
 void __real_esp_panic_handler(panic_info_t* info);
@@ -87,11 +102,13 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
     boots.caller = frame != nullptr ? frame->ra : 0;
     stopped = true;
     boots.seal();
+    const bool fell = boots.blame == Boots::TheRadio;
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         const TaskHandle_t t = xTaskGetCurrentTaskHandle();
         if (t != nullptr) Boots::copy(boots.task, sizeof(boots.task), pcTaskGetName(t));
+        if (!fell) boots.blame = whose(t, boots.task);
     }
-    Boots::copy(boots.what, sizeof(boots.what), g_panic_abort ? g_panic_abort_details : info->reason);
+    if (!fell) Boots::copy(boots.what, sizeof(boots.what), g_panic_abort ? g_panic_abort_details : info->reason);
     boots.seal();
     __real_esp_panic_handler(info);
 }
@@ -106,12 +123,16 @@ void start() {
     memcpy(&now, esp_app_get_description()->app_elf_sha256, sizeof(now));
     const uint32_t before = boots.bad;
     boots.task[sizeof(boots.task) - 1] = 0;
-    boots.wake(poweredNow, now, ending(r), drawing(boots.task));
+    const bool ended = boots.wake(poweredNow, now, r == ESP_RST_BROWNOUT || r == ESP_RST_PWR_GLITCH);
     heap_caps_register_failed_alloc_callback(noMemory);
     failedAt = static_cast<Boots::Step>(boots.step < Boots::Steps ? boots.step : 0);
-    if (boots.bad != 0) {
+    // Di un riavvio deciso da chi accende la radio o il pannello non c'è altro da dire: l'ha già scritto lui.
+    if (ended && (boots.bad != before || boots.what[0] != 0)) {
         describe(r);
         if (boots.bad != before) ESP_LOGE(TAG, "partenza finita male, %u di fila. %s", static_cast<unsigned>(boots.bad), causeText);
+        else ESP_LOGE(TAG, "si è fermato tutto per la radio o il pannello, che hanno un conto loro. %s", causeText);
+    } else if (boots.bad != 0) {
+        describe(r);
     }
     if (boots.minimal()) ESP_LOGE(TAG, "troppe partenze finite male: accendo solo il minimo. Staccando la corrente si riprova");
     memory("all'accensione");
@@ -121,6 +142,7 @@ bool fresh() { return poweredNow; }
 uint32_t program() { return boots.program; }
 bool minimal() { return boots.minimal(); }
 bool bare() { return boots.bare(); }
+bool dark() { return boots.dark != 0; }
 Boots::Step failed() { return failedAt; }
 const char* cause() { return causeText; }
 
@@ -136,12 +158,14 @@ void memory(const char* when) {
 }
 
 void stable() {
-    if (boots.bad == 0) return;
-    boots.stable();
-    causeText[0] = 0;
+    if (boots.bad != 0) boots.stable();
 }
 
+InRadio::InRadio() { inRadio = xTaskGetCurrentTaskHandle(); }
+InRadio::~InRadio() { inRadio = nullptr; }
+
 void fail(const char* what) {
+    boots.blame = boots.step == Boots::Radio ? Boots::TheRadio : Boots::Ours;
     boots.say(what);
     ESP_LOGE(TAG, "%s: %s", kSteps[boots.step < Boots::Steps ? boots.step : 0], what);
     memory("prima di ripartire");

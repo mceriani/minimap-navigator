@@ -10,6 +10,7 @@ import android.os.Looper
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.TimeUnit
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
@@ -137,12 +138,13 @@ object PhoneMap {
             File(app.noBackupFilesDir, "calcolo-in-corso"), BuildConfig.GIT_SHA, ::NativeValhalla)
     }
 
-    private val online by lazy { OnlineEngine(BuildConfig.ROUTES) }
+    /** Il server pubblico vuole al massimo una domanda al secondo in tutto: il conto è uno per tutti e due i motori. */
+    private val asked = AtomicLong()
 
-    val engine by lazy { TripEngine({ phone.route(it) }, online, ::data) }
+    val engine: TripEngine by lazy { TripEngine({ phone.route(it) }, OnlineEngine(BuildConfig.ROUTES, last = asked), ::data) }
 
-    /** Per le strade più veloci: una ricerca in più non deve cambiare quello che [engine] dice dell'ultimo percorso. */
-    val search by lazy { TripEngine({ phone.route(it) }, online, ::data) }
+    /** Per le strade più veloci: una ricerca in più non deve cambiare quello che [engine] dice dell'ultimo percorso, né farlo aspettare. */
+    val search: TripEngine by lazy { TripEngine({ phone.route(it) }, OnlineEngine(BuildConfig.ROUTES, 1_500, asked), ::data, first = engine) }
 
     val tiles by lazy {
         MapTiles(::data, { NearTiles.download(it, 4_000, 15_000) }, { range -> try { app.assets.open("caratteri/$range.pbf").use { it.readBytes() } } catch (e: IOException) { null } },

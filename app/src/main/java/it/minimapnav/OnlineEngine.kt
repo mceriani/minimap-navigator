@@ -3,6 +3,8 @@ package it.minimapnav
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -13,8 +15,9 @@ import org.json.JSONObject
 class OnlineEngine(
     private val url: String,
     private val everyMs: Long = 1_100L,
+    /** Quando si è chiesto l'ultima volta. È del server, non di chi chiede: due motori sullo stesso server lo devono avere in comune. */
+    private val last: AtomicLong = AtomicLong(),
 ) : RouteEngine {
-    private var last = 0L
     /** La richiesta in corso. Chiuderla la interrompe: con una rete cattiva quella dopo non deve aspettare una risposta che non serve più. */
     @Volatile
     var open: HttpURLConnection? = null
@@ -22,8 +25,13 @@ class OnlineEngine(
 
     @Synchronized
     override fun route(request: RouteRequest): String {
-        val wait = last + everyMs - System.nanoTime() / 1_000_000
-        if (last != 0L && wait > 0) Thread.sleep(wait)
+        // Il turno si prende solo quando è ora: chi ha un passo più lento, se intanto ha chiesto un altro, aspetta ancora.
+        while (true) {
+            val before = last.get()
+            val now = System.nanoTime() / 1_000_000
+            val wait = if (before == 0L) 0 else before + everyMs - now
+            if (wait > 0) Thread.sleep(wait) else if (last.compareAndSet(before, now)) break
+        }
         try {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
@@ -50,7 +58,7 @@ class OnlineEngine(
         } catch (e: IOException) {
             throw RouteFailure(Why.NO_ANSWER, e.javaClass.simpleName)
         } finally {
-            last = System.nanoTime() / 1_000_000
+            last.updateAndGet { max(it, System.nanoTime() / 1_000_000) }
         }
     }
 

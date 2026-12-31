@@ -125,6 +125,54 @@ class TripEngineTest {
         try { off.route(trip(bari)); fail() } catch (f: RouteFailure) { assertTrue(off.outside) }
     }
 
+    /** Quanti millisecondi aspetta il viaggio, con la ricerca della strada più veloce già partita da [after] millisecondi. */
+    private fun waited(trip: TripEngine, search: TripEngine, after: Long, meanwhile: () -> Unit = {}): Long {
+        val t = thread(isDaemon = true) { repeat(9) { try { search.route(trip(near)) } catch (e: RouteFailure) { } } }
+        Thread.sleep(after)
+        meanwhile()
+        val start = System.nanoTime()
+        trip.route(trip(near))
+        val ms = (System.nanoTime() - start) / 1_000_000
+        t.join(20_000)
+        assertFalse("la ricerca finisce", t.isAlive)
+        return ms
+    }
+
+    /** Il server risponde alla ricerca dopo 4 secondi, al viaggio subito. */
+    @Test fun ilViaggioNonAspettaLaRicercaInRete() {
+        fun run(trip: TripEngine, search: TripEngine): Long { delayMs = 4_000; return waited(trip, search, 500) { delayMs = 0 } }
+        val none = { throw AssertionError() }
+        val shared = OnlineEngine(url, 0)
+        val old = run(TripEngine({ none() }, shared, { null }), TripEngine({ none() }, shared, { null }))
+        val last = java.util.concurrent.atomic.AtomicLong()
+        val trip = TripEngine({ none() }, OnlineEngine(url, 1_100, last), { null })
+        val new = run(trip, TripEngine({ none() }, OnlineEngine(url, 1_500, last), { null }, first = trip))
+        println("ricalcolo durante la ricerca, in rete: $old ms con un motore solo, $new ms con due")
+        assertTrue("$old", old >= 3_000)
+        // Al massimo il secondo che il server vuole tra due domande.
+        assertTrue("$new", new < 2_000)
+    }
+
+    /** Un calcolo sul telefono non si ferma a metà, ma dopo quello tocca al viaggio, e finché calcola la ricerca non ne comincia altri. */
+    @Test fun sulTelefonoIlViaggioAspettaAlMassimoUnaCandidata() = map().use { d ->
+        val order = java.util.Collections.synchronizedList(ArrayList<String>())
+        val e = PhoneEngine(d, { """{"mjolnir":{"tile_dir":""}}""" }, File(dir, "valhalla.json"), File(dir, "calcolo"), "1") {
+            object : Valhalla {
+                override fun route(request: String): String { order.add(Thread.currentThread().name); Thread.sleep(400); return phoneAnswer }
+                override fun close() { }
+            }
+        }
+        val trip = TripEngine(e, OnlineEngine(url, 0), { d })
+        val search = TripEngine(e, OnlineEngine(url, 0), { d }, first = trip)
+        repeat(5) { n ->
+            order.clear()
+            val ms = waited(trip, search, 500L + 70 * n)
+            println("ricalcolo durante la ricerca, sul telefono: $ms ms, un calcolo ne dura 400; calcoli in tutto ${order.size}")
+            assertTrue("$ms", ms < 2 * 400 + 200)
+        }
+        assertEquals("la ricerca che cede il posto non va in rete", 0, asked)
+    }
+
     @Test fun senzaMappaTuttoComePrima() {
         val e = TripEngine({ throw AssertionError() }, OnlineEngine(url, 0), { null })
         assertEquals(netAnswer.second, e.route(trip(near)))

@@ -5,6 +5,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -15,8 +16,13 @@ import org.json.JSONObject
  *   normale: potrebbe esserci un passaggio dall'estero che qui non si vede.
  * - Vicino al confine, o con la mappa ancora incompleta: si chiede a tutti e due, e la rete ha la precedenza se risponde in fretta.
  * - Fuori dalla mappa: solo la rete.
+ *
+ * Con [first] è il motore di chi cerca strade in più, e passa sempre dopo: appena [first] ha una domanda lascia perdere quella in rete e non ne comincia altre. Un
+ * calcolo già cominciato sul telefono invece va finito, perché il motore non si può fermare a metà: [first] aspetta al massimo quello. Per la rete servono due
+ * [OnlineEngine], perché ognuno fa una domanda alla volta, e quello di chi passa dopo con un passo più lento.
  */
-class TripEngine(private val phone: RouteEngine, private val online: OnlineEngine, private val data: () -> MapData?, private val waitMs: Long = 6_000) : RouteEngine {
+class TripEngine(private val phone: RouteEngine, private val online: OnlineEngine, private val data: () -> MapData?, private val waitMs: Long = 6_000,
+                 private val first: TripEngine? = null) : RouteEngine {
     private enum class Place { INSIDE, EDGE, OUTSIDE }
 
     /** L'ultima richiesta non si poteva fare con la mappa del telefono: senza rete quella strada non c'è, e riprovare non basta. */
@@ -26,17 +32,42 @@ class TripEngine(private val phone: RouteEngine, private val online: OnlineEngin
     @Volatile var fromPhone = false
         private set
     private val asking = Executors.newCachedThreadPool { r -> Thread(r, "percorso-rete").apply { isDaemon = true } }
+    /** Le domande in corso, comprese quelle che aspettano il loro turno. */
+    private val questions = AtomicInteger()
+    /** Chi passa dopo. */
+    @Volatile private var behind: TripEngine? = null
+
+    init { first?.behind = this }
 
     override fun route(request: RouteRequest): String {
+        questions.incrementAndGet()
+        try {
+            // Chiudere un collegamento può farsi aspettare: in un altro thread.
+            behind?.takeIf { it.busy }?.let { asking.execute(it::interrupt) }
+            return find(request)
+        } finally {
+            questions.decrementAndGet()
+        }
+    }
+
+    private fun yields() {
+        if (first != null && first.questions.get() > 0) throw RouteFailure(Why.NO_ANSWER, "prima il viaggio")
+    }
+
+    private fun askPhone(request: RouteRequest): String { yields(); return phone.route(request) }
+
+    private fun askNet(request: RouteRequest): String { yields(); return online.route(request) }
+
+    private fun find(request: RouteRequest): String {
         fromPhone = false
         val place = data()?.withMap { live -> if (live == null) null else place(live, request) }
         outside = place == Place.OUTSIDE
         return when (place) {
-            null, Place.OUTSIDE -> online.route(request)
+            null, Place.OUTSIDE -> askNet(request)
             Place.EDGE -> both(request)
             Place.INSIDE -> {
-                val answer = try { phone.route(request) } catch (e: RouteFailure) {
-                    try { return online.route(request) } catch (o: RouteFailure) {
+                val answer = try { askPhone(request) } catch (e: RouteFailure) {
+                    try { return askNet(request) } catch (o: RouteFailure) {
                         // Chi ha guardato tutta la mappa e non ha trovato niente ne sa più di una rete che non risponde.
                         throw if (e.why == Why.NO_ROUTE) e else o
                     }
@@ -59,15 +90,15 @@ class TripEngine(private val phone: RouteEngine, private val online: OnlineEngin
 
     private fun both(request: RouteRequest): String {
         val start = System.nanoTime()
-        val net = asking.submit(Callable { online.route(request) })
-        val mine = try { phone.route(request) } catch (e: RouteFailure) { null }
+        val net = asking.submit(Callable { askNet(request) })
+        val mine = try { askPhone(request) } catch (e: RouteFailure) { null }
         // Se il telefono non ce l'ha fatta si aspetta la rete quanto serve.
         return fromNet(net, if (mine == null) null else waitMs - (System.nanoTime() - start) / 1_000_000) ?: mine!!.also { fromPhone = true }
     }
 
     /** Tra [mine] e la strada della rete, quella che ci mette meno. */
     private fun shorter(mine: String, request: RouteRequest): String {
-        val other = fromNet(asking.submit(Callable { online.route(request) }), waitMs)
+        val other = fromNet(asking.submit(Callable { askNet(request) }), waitMs)
         return if (other != null && summary(other).second < summary(mine).second) other else mine.also { fromPhone = true }
     }
 

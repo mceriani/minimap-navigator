@@ -145,7 +145,7 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x84 | TOCCO | 0 | numero u16, azione u8, gettone u32 |
 | 0x85 | MOSTRATA | 0 | scena u16 |
 | 0x86 | PERSO | 0 | canale u8, motivo u8 |
-| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32, verso u8 (se manca il display non si può girare). Parte subito anche dopo un `VERSO` |
+| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8 (da fermo circa 1: se non cambia niente non si ridisegna), temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32, verso u8 (se manca il display non si può girare). Parte subito anche dopo un `VERSO` |
 | 0xA0 | FIRMWARE | 0 | parte u8, stato u8, byte già scritti u32, errore u8 (sezione 11) |
 
 I testi sono UTF-8 con la lunghezza davanti (u8).
@@ -415,7 +415,8 @@ a 360 MHz con un'istruzione per ciclo, da verificare sulla scheda, dove la memor
 
 Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna la scena una volta su un **foglio** di 1024x1024 con il nord in alto, in sottofondo, e a ogni fotogramma lo copia
 girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I tempi dell'ultima colonna sono la sola copia, su un processore: linea, scritte e interfaccia si aggiungono, e i due processori si dividono il lavoro.
-**30 fotogrammi al secondo sono un obiettivo, non una misura.**
+**30 fotogrammi al secondo sono un obiettivo, non una misura.** Sulla scheda vera la 0.1.3 ci metteva circa 50 ms a fotogramma, quasi tutti di attesa della memoria esterna: vedi "Dove se ne va il tempo" in
+[LEGGIMI](LEGGIMI.md).
 Il costo di un fotogramma non dipende da quanto è fitta la mappa.
 
 **Schermo girato di lato.** Il quarto di giro non è un lavoro in più: mappa, linea, scritte e tasti si disegnano già girati, e al pannello si scrive sempre riga per riga. Contato al computer con un modello della cache del P4 (256 KB, 8 vie,
@@ -428,8 +429,8 @@ righe da 128 byte, due nuclei, un foglio senza nessuna zona in tinta unita), in 
 | dritta e poi scritta per colonne, con lo stesso foglio | 60 | 73 |
 | dritta, con il foglio di prima, largo 4096 byte tondi | 148 | 345 |
 
-L'ultima riga valeva già con lo schermo dritto: andando verso est o ovest i pixel letti in colonna finivano tutti negli stessi pochi posti della cache. Il PPA avrebbe voluto un'immagine in più da 1,5 MB, o strisce
-nella memoria del chip, e avrebbe riletto e riscritto tutto. **È un modello, non una misura**: i tempi veri li dice la scheda, nella riga dei fotogrammi al secondo.
+L'ultima riga valeva già con lo schermo dritto: andando verso est o ovest i pixel letti in colonna finivano tutti negli stessi pochi posti della cache. Girare con la PPA avrebbe voluto un'immagine in più da
+1,5 MB, e avrebbe riletto e riscritto tutto: la PPA porta solo le strisce già girate. **È un modello, non una misura**: i tempi veri li dice la scheda, nella riga dei fotogrammi al secondo.
 
 **Se la scheda ne fa solo 10 il protocollo non cambia.** Le posizioni arrivano comunque 10 volte al secondo e il display disegna quando può. I rimedi sono tutti nel firmware: meno colori nel
 foglio (16 bit), istruzioni vettoriali del P4, copia a metà righe mentre si gira in fretta.

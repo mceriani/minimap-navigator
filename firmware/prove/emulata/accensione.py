@@ -37,10 +37,17 @@ def flash(trial=False):
     copy = os.path.join(work, "copia.bin")
     with open(out, "rb") as a, open(copy, "wb") as b: b.write(a.read())
     if trial:
-        # Come dopo un aggiornamento dal telefono: il programma nuovo nell'altra metà, scelto e mai partito.
+        # Come dopo un aggiornamento dal telefono: il programma nuovo nell'altra metà, scelto e mai partito, e gli appunti di updater.cpp.
+        table, notes = os.path.join(work, "appunti.csv"), os.path.join(work, "appunti.bin")
+        with open(table, "w") as f: f.write(f"key,type,encoding,value\nprova,namespace,,\ncopia,data,u32,{0x420000}\nnuova,data,u32,1\nriavvii,data,u32,0\ncollegamenti,data,u32,0\n")
+        r = subprocess.run([sys.executable, "-m", "esp_idf_nvs_partition_gen", "generate", table, notes, "0x8000"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
         with open(copy, "r+b") as f, open(f"{build}/minimap-display.bin", "rb") as new:
             f.seek(0x420000)
             f.write(new.read())
+            with open(notes, "rb") as n:
+                f.seek(0x10000)
+                f.write(n.read())
             for at, seq, state in ((0x18000, 1, 2), (0x19000, 2, 0)):
                 f.seek(at)
                 f.write(struct.pack("<I20xII", seq, state, binascii.crc32(struct.pack("<I", seq), 0xffffffff)))
@@ -119,7 +126,7 @@ TESTS = {
     "senza-memoria-esterna": broken("senza-memoria-esterna", r"la memoria esterna non basta", memory=False),
     "senza-radio": broken("senza-radio", r"^$", radio=False, until=r"fotogrammi al secondo.*\n", times=1),
     "radio-ferma": broken("radio-ferma", r"^$", stop=("esp_hosted_bt_host_stack_setup", die), until=r"fotogrammi al secondo.*\n", times=1, seconds=60),
-    "anche-il-minimo": broken("anche-il-minimo", r"il programma si è fermato", stop=("esp_lcd_panel_draw_bitmap", die), times=3, bare=True),
+    "anche-il-minimo": broken("anche-il-minimo", r"il programma si è fermato", stop=("esp_lcd_panel_draw_bitmap", die), until=r"avvio=minimo.*\n", times=3, bare=True),
     "in-prova": back,
     "senza-pannello": broken("senza-pannello", r"alimentazione", panel=False, times=2),
 }

@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "boot.h"
 #include "esp_app_format.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -115,7 +116,9 @@ void goBack() {
         return;
     }
     ESP_LOGE(TAG, "la prova è fallita: torna la versione di prima");
-    esp_restart();
+    // Le partenze finite male erano di questo: quello di prima comincia da zero.
+    boot::stable();
+    boot::restart();
 }
 }  // namespace
 

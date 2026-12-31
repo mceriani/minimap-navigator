@@ -324,6 +324,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         routeLights = counted?.second.orEmpty()
         pace?.let { car?.follow(it) }
         trip = nav.tick(clock())
+        // L'ora di prima parlava di un'altra strada: via subito.
+        if (!simulated) traffic.tick(trip, ride, clock())
         Log.i(TAG, "percorso pronto ($why): ${route.length.toInt()} m, ${route.plan.size} manovre" + if (closedAnyway) ", passa dalla strada chiusa" else "")
         tell { it.routeReady(route, why, closedAnyway) }
     }

@@ -109,6 +109,8 @@ class HudView(context: Context) : View(context) {
     private val googleSize get() = max(18f, 12 * dp * 360f / circle(width.toFloat(), height.toFloat()).third)
     /** Spazio libero per la mappa tra il riquadro in alto e la barra in basso (dall'ultimo disegno). */
     private val freeArea = RectF()
+    /** Dove finisce il riquadro in alto: più giù si può coprire la mappa. */
+    val freeTop get() = if (round) insetTop else freeArea.top
 
     /** Vista tonda: spazio libero davanti all'auto con le scritte di adesso, vedi [Geo.dialAheadShare]. */
     fun clearAheadShare(): Double = Geo.dialAheadShare(maneuverThen != null, maneuver?.turn == Turn.ARRIVE)

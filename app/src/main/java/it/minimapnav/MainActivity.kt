@@ -1588,7 +1588,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val t = Journey.running()?.trip
         if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.leftRoad, t.route.number, t.now?.turn, journey.clock())
         hud.closedSide = if (hud.round) closedOffer.side else 0
-        faster.show(Journey.running()?.traffic?.offer)
+        faster.show(Journey.running()?.traffic?.offer, hud.freeTop)
     }
 
     /** Quello che chi guida deve sapere anche senza la voce. */

@@ -35,14 +35,12 @@ class FasterBox(context: Context, private val take: () -> Unit, private val refu
         key(ui.wide(MenuIcon.CLOSE, "No", Color.WHITE) { refuse() }, 0, 5)
         key(ui.wide(MenuIcon.CHECK, "Cambia", GREEN) { take() }, 5, 0)
         card.addView(keys)
-        addView(card, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-            // Sopra la barra del viaggio, che dice l'ora di arrivo di adesso.
-            setMargins(ui.px(12), 0, ui.px(12), ui.px(190))
-        })
+        addView(card, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(ui.px(12), 0, ui.px(12), 0) })
     }
 
-    /** Da chiamare spesso: null toglie il riquadro. */
-    fun show(f: FasterRoute?) {
+    /** Da chiamare spesso: null toglie il riquadro. Sta sotto [top]: più in basso ci sono l'auto, l'ora di arrivo e "strada chiusa". */
+    fun show(f: FasterRoute?, top: Float) {
+        card.translationY = top + ui.px(8)
         if (f === shown) return
         shown = f
         visibility = if (f == null) GONE else VISIBLE

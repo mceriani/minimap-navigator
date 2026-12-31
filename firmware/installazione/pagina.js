@@ -1,0 +1,220 @@
+/** La pagina: che cosa si può premere, che cosa si legge. Il lavoro sulla scheda sta in scheda.js. */
+import { backupMinutes, Board, FLASH, inspectBackup, Trouble } from "./scheda.js";
+
+const $ = (id) => document.getElementById(id);
+/** I programmi stanno dentro la pagina: {version, sets: [{name, min, max, files: [{name, address, data}]}]}. */
+const programs = JSON.parse($("programmi").textContent);
+const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+let board = null, copied = false, busy = false, awake = null, heard = null;
+const log = [];
+
+function say(line) {
+    const at = new Date().toTimeString().slice(0, 8);
+    log.push(`${at} ${line}`);
+    if (log.length > 5000) log.splice(0, 1000);
+    const box = $("registro");
+    const low = box.scrollTop + box.clientHeight > box.scrollHeight - 30;
+    box.textContent = log.slice(-600).join("\n");
+    if (low) box.scrollTop = box.scrollHeight;
+}
+
+function tell(kind, title, text) {
+    $("esito").hidden = false;
+    $("esito").className = kind;
+    $("titolo").textContent = title;
+    $("spiega").textContent = text;
+    $("barra").hidden = true;
+    say(`** ${title} ${text}`);
+}
+
+function progress(part) {
+    $("barra").hidden = false;
+    $("barra").value = part;
+}
+
+function refresh() {
+    const on = board !== null && !busy;
+    $("collega").disabled = $("tutte").disabled = busy;
+    $("copia").disabled = $("salta").disabled = $("rimetti").disabled = $("ascolta").disabled = !on;
+    $("installa").disabled = !on || !copied;
+    $("passo2").classList.toggle("spenta", board === null);
+    $("passo3").classList.toggle("spenta", board === null || !copied);
+}
+
+/** Un lavoro alla volta; ogni guasto finisce scritto in chiaro. */
+async function work(job) {
+    if (busy) return;
+    busy = true;
+    refresh();
+    try {
+        // Se il PC si addormenta il lavoro si interrompe.
+        awake = await navigator.wakeLock?.request("screen").catch(() => null);
+        await job();
+    } catch (e) {
+        say(`errore: ${e.stack ?? e}`);
+        if (e instanceof Trouble) tell("male", e.message, e.todo);
+        else tell("male", "Qualcosa è andato storto.", "Stacca e riattacca il cavo, ricarica la pagina e riprova. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.");
+        await board?.release();
+        if (board?.lost || !board?.known) board = null;
+    } finally {
+        awake?.release().catch(() => {});
+        busy = false;
+        refresh();
+    }
+}
+
+/** I programmi per la revisione di questo chip: ne esistono due e non si possono scambiare. */
+function programsFor(revision) {
+    const set = programs.sets.find((s) => revision >= s.min && revision <= s.max);
+    if (set === undefined) throw new Trouble(`Non ho il programma per questa versione del chip (${Math.floor(revision / 100)}.${revision % 100}).`, "Non ho scritto niente. Copia i messaggi e mandali a chi ti aiuta.");
+    return set;
+}
+
+async function connect(filters) {
+    let port;
+    try {
+        port = await navigator.serial.requestPort({ filters });
+    } catch (e) {
+        if (e.name !== "NotFoundError") throw e;
+        return tell("", "Non hai scelto nessuna porta.", "Se l'elenco era vuoto, apri «L'elenco è vuoto» qui sotto.");
+    }
+    // La presa di fianco arriva direttamente al chip: ha il numero di chi fa il chip.
+    if (port.getInfo().usbVendorId === 0x303a) throw new Trouble("Il cavo è nella presa sbagliata.", "Spostalo in quella di fianco, con scritto USB TO UART, e premi di nuovo Collega lo schermo.");
+    await work(async () => {
+        tell("", "Mi collego...", "Lo schermo diventa nero: è normale.");
+        await board?.silence();
+        await board?.release();
+        board = new Board(port, say);
+        await board.connect();
+        programsFor(board.revision);
+        board.known = true;
+        tell("bene", "Schermo trovato.", copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica.");
+    });
+}
+
+async function backup() {
+    await ready();
+    const all = new Uint8Array(FLASH);
+    let at = 0;
+    tell("", "Salvo la copia...", "Non staccare il cavo.");
+    const from = Date.now();
+    await board.backup(
+        (part) => {
+            all.set(part, at);
+            at += part.length;
+        },
+        (part) => {
+            progress(part);
+            const left = ((Date.now() - from) / part) * (1 - part);
+            $("spiega").textContent = `Non staccare il cavo. Mancano circa ${Math.max(1, Math.ceil(left / 60000))} minuti.`;
+        },
+    );
+    inspectBackup(all);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([all], { type: "application/octet-stream" }));
+    link.download = `schermo-copia-di-fabbrica-${new Date().toISOString().slice(0, 10)}.bin`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    copied = true;
+    tell("bene", "Copia finita.", `Controlla che nella cartella Download ci sia ${link.download}, da 32 MB. Se Chrome chiede se tenerlo, premi «Conserva». Poi premi Installa.`);
+}
+
+/** Dopo aver ascoltato lo schermo bisogna ricollegarsi. */
+async function ready() {
+    if (board.loader === null) await board.connect();
+}
+
+async function install() {
+    await ready();
+    const set = programsFor(board.revision);
+    say(`installo ${programs.version}, ${set.name}`);
+    tell("", "Installo...", "Non staccare il cavo.");
+    await board.write(set.files.map((f) => ({ ...f, data: bytes(f.data) })), progress);
+    tell("bene", "Installato, ed è uguale al file.", "Lo schermo riparte. Tra qualche secondo deve comparire «Prova dello schermo». Aspetto che dica com'è andata: può volerci un minuto.");
+    await listen(true);
+}
+
+async function restore(file) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const { min, max } = inspectBackup(data);
+    await ready();
+    if (board.revision < min || board.revision > max) throw new Trouble("Questa copia è di uno schermo con un altro chip.", "Non ho scritto niente. Scegli la copia salvata da questo schermo.");
+    tell("", "Rimetto il programma di fabbrica...", "Non staccare il cavo.");
+    await board.write([{ name: "copia", address: 0, data }], progress);
+    tell("bene", "Rimesso, ed è uguale alla copia.", "Lo schermo riparte com'era.");
+    await listen(false);
+}
+
+/** Lo schermo dice da solo com'è andata: la riga comincia con PROVA. */
+async function listen(ours) {
+    heard = null;
+    clearTimeout(listen.timer);
+    if (ours) {
+        listen.timer = setTimeout(() => {
+            if (heard === null) tell("male", "Lo schermo non dice com'è andata.", "Guarda che cosa si vede, copia i messaggi e mandali a chi ti aiuta.");
+        }, 150000);
+    }
+    await board.listen((line) => {
+        say(line);
+        const m = line.match(/PROVA tocco=(\S+) radio=(\S+) versione=(\S*) bluetooth=(\S+)/);
+        if (m === null || m[0] === heard) return;
+        heard = m[0];
+        const bad = [];
+        if (m[1] !== "si") bad.push("il tocco non risponde");
+        if (m[2] !== "si") bad.push("la radio non risponde");
+        else if (m[4] !== "si") bad.push("il Bluetooth non parte");
+        if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.join(" e ")}.`, "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
+        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito.");
+    });
+}
+
+$("versione").textContent = programs.version;
+$("minuti").textContent = backupMinutes();
+$("minuti2").textContent = backupMinutes();
+if (!("serial" in navigator)) {
+    $("inadatto").hidden = false;
+    for (const id of ["passo1", "passo2", "passo3"]) $(id).hidden = true;
+} else {
+    navigator.serial.addEventListener("disconnect", (e) => {
+        if (board === null || e.target !== board.port || busy) return;
+        board = null;
+        clearTimeout(listen.timer);
+        tell("", "Lo schermo si è scollegato.", "Se hai staccato il cavo va bene così. Per ricominciare riattaccalo e premi Collega lo schermo.");
+        refresh();
+    });
+}
+const start = (filters) => connect(filters).catch((e) => work(() => Promise.reject(e)));
+$("collega").onclick = () => start([{ usbVendorId: 0x1a86 }, { usbVendorId: 0x303a }]);
+$("tutte").onclick = () => start([]);
+$("copia").onclick = () => work(backup);
+$("salta").onclick = () => {
+    copied = true;
+    tell("", "Va bene.", "Adesso premi Installa.");
+    refresh();
+};
+$("installa").onclick = () => work(install);
+$("ascolta").onclick = () => work(() => listen(false));
+$("rimetti").onclick = () => $("file").click();
+$("file").onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) work(() => restore(file));
+};
+$("copiaMessaggi").onclick = async () => {
+    const text = `Pagina ${programs.version}, ${navigator.userAgent}\n${log.join("\n")}`;
+    try {
+        await navigator.clipboard.writeText(text);
+    } catch {
+        const box = document.createElement("textarea");
+        box.value = text;
+        document.body.append(box);
+        box.select();
+        document.execCommand("copy");
+        box.remove();
+    }
+    $("copiaMessaggi").textContent = "Copiati";
+    setTimeout(() => ($("copiaMessaggi").textContent = "Copia i messaggi"), 2000);
+};
+addEventListener("beforeunload", (e) => busy && e.preventDefault());
+refresh();

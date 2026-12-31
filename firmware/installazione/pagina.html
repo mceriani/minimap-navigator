@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installa lo schermo</title>
+<style>
+:root { color-scheme: dark; --fondo: #14171b; --carta: #1e2329; --riga: #343b44; --testo: #eef1f4; --piano: #a9b3bd; --verde: #7ee08a; --rosso: #ff8a7a; --giallo: #ffd479; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); color: var(--testo); font: 17px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 30px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 0 0 6px; }
+p { margin: 6px 0; }
+ul { margin: 6px 0; padding-left: 22px; }
+.piano { color: var(--piano); }
+section { background: var(--carta); border: 1px solid var(--riga); border-radius: 14px; padding: 18px 20px; margin-top: 16px; }
+section.spenta { opacity: .5; }
+button { font: inherit; font-weight: 600; color: #10240f; background: var(--verde); border: 0; border-radius: 10px; padding: 10px 18px; margin: 8px 8px 4px 0; cursor: pointer; }
+button.altro { color: var(--testo); background: #39424d; }
+button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+progress { width: 100%; height: 14px; margin-top: 10px; accent-color: var(--verde); }
+#esito { border-left: 6px solid var(--giallo); }
+#esito.bene { border-left-color: var(--verde); }
+#esito.male { border-left-color: var(--rosso); }
+pre { height: 240px; overflow: auto; background: #0c0e11; border-radius: 10px; padding: 12px; font: 13px/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 0; }
+b.tasto { background: #0c0e11; border: 1px solid var(--riga); border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
+summary { cursor: pointer; font-weight: 600; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1>Installa lo schermo</h1>
+<p class="piano">Programma <span id="versione"></span>. Serve Chrome o Edge sul PC. Non serve internet.</p>
+
+<section id="inadatto" hidden>
+<h2>Questo browser non può farlo</h2>
+<p>Apri questo stesso file con Chrome o con Edge, sul PC: tasto destro sul file, «Apri con».</p>
+</section>
+
+<section id="esito" role="status" aria-live="polite" hidden>
+<h2 id="titolo"></h2>
+<p id="spiega"></p>
+<progress id="barra" max="1" value="0" hidden></progress>
+</section>
+
+<section id="passo1">
+<h2>1. Collega lo schermo</h2>
+<p>Attacca il cavo USB alla presa dello schermo con scritto <b class="tasto">USB TO UART</b>, non a quella di fianco con scritto USB. Lo schermo si accende.</p>
+<p>Premi il tasto qui sotto. Si apre una finestrella: scegli la riga che contiene <b>COM</b> e un numero (di solito «USB Single Serial (COM3)», il numero può cambiare) e premi «Connetti».</p>
+<button id="collega">Collega lo schermo</button>
+<details>
+<summary>L'elenco è vuoto</summary>
+<ul>
+<li>Controlla che il cavo sia nella presa <b class="tasto">USB TO UART</b> e che lo schermo sia acceso.</li>
+<li>Prova un altro cavo: molti cavi servono solo a ricaricare e non passano i dati. Poi prova un'altra presa del PC.</li>
+<li>Se è ancora vuoto manca il driver: su Windows apri Impostazioni, Windows Update, Opzioni avanzate, Aggiornamenti facoltativi e cerca una voce «wch.cn». Se non c'è, il driver si chiama CH343SER e si scarica dal sito di chi fa il chip, wch-ic.com.</li>
+</ul>
+<button id="tutte" class="altro">Mostra tutte le porte</button>
+</details>
+</section>
+
+<section id="passo2" class="spenta">
+<h2>2. Salva una copia del programma di fabbrica</h2>
+<p>Finisce nella cartella Download, è un file da 32 MB e ci vogliono circa <span id="minuti"></span> minuti. Con questo file si può sempre tornare a com'era. Non staccare il cavo e non far addormentare il PC.</p>
+<button id="copia" disabled>Salva la copia</button>
+<button id="salta" class="altro" disabled>Ho già la copia</button>
+</section>
+
+<section id="passo3" class="spenta">
+<h2>3. Installa</h2>
+<p>Ci vogliono un paio di minuti. Alla fine controllo che quello che c'è sullo schermo sia uguale al file, e lo schermo riparte da solo.</p>
+<button id="installa" disabled>Installa</button>
+</section>
+
+<section>
+<h2>Messaggi</h2>
+<p class="piano">Se qualcosa non va, premi Copia e incolla tutto nella conversazione.</p>
+<button id="copiaMessaggi" class="altro">Copia i messaggi</button>
+<button id="ascolta" class="altro" disabled>Riavvia lo schermo e ascolta</button>
+<pre id="registro" tabindex="0"></pre>
+</section>
+
+<section>
+<details>
+<summary>Rimettere il programma di fabbrica</summary>
+<p>Prima collega lo schermo (punto 1), poi scegli il file salvato al punto 2. Ci vogliono circa <span id="minuti2"></span> minuti.</p>
+<input id="file" type="file" accept=".bin" hidden>
+<button id="rimetti" class="altro" disabled>Scegli il file e rimettilo</button>
+</details>
+</section>
+</main>
+<!-- PROGRAMMI -->
+<script type="module">/* PAGINA */</script>
+</body>
+</html>

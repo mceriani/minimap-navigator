@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "La pagina che installa il firmware sul display dal PC, con il cavo",
+  "scripts": {
+    "crea": "node crea.mjs",
+    "prove": "node prove/prove.mjs"
+  },
+  "dependencies": {
+    "esptool-js": "0.8.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "playwright-core": "1.56.1"
+  }
+}

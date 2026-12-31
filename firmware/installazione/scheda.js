@@ -6,10 +6,17 @@ import { ESPLoader, Transport } from "esptool-js";
 
 export const MEGA = 1024 * 1024;
 export const FLASH = 32 * MEGA;
-const BAUD = 921600;
+/** Un cavo lungo o un driver diverso possono non reggere la più alta: si comincia da quella, e dopo qualche errore si scende. */
+const SPEEDS = [921600, 460800, 115200];
+/** Dove sta il programma di avvio, e dove finisce il suo posto. */
+const BOOT = 0x2000, BOOT_END = 0xf000;
+const SECTOR = 4096;
 /** Quanto si legge o si scrive alla volta: se un pezzo va male si rifà solo quello. */
 const PIECE = MEGA / 4;
 const TRIES = 3;
+const DRIVER = "Se succede ancora, installa il driver CH343SER dal sito di chi fa il chip, wch-ic.com, e riprova. Se non basta, copia i messaggi e mandali a chi ti aiuta.";
+/** Dopo un'interruzione non si salva un'altra copia: sullo schermo c'è già un pezzo del nostro programma. */
+export const RESUME = "premi Collega lo schermo, poi Ho già la copia, poi Installa";
 
 /** Un guasto spiegato: [what] che cosa è successo, [todo] che cosa fare. */
 export class Trouble extends Error {
@@ -23,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 /** Quanti minuti ci vogliono per copiare tutta la memoria: 10 bit per byte, più quelli raddoppiati e le conferme. */
-export const backupMinutes = () => Math.ceil((FLASH * 10 * 1.06) / BAUD / 60);
+export const backupMinutes = (speed = SPEEDS[0]) => Math.ceil((FLASH * 10 * 1.06) / speed / 60);
 
 export class Board {
     /** [port] è la porta scelta da chi usa la pagina, [say] scrive una riga nel registro. */
@@ -31,10 +38,15 @@ export class Board {
         this.port = port;
         this.say = say;
         this.listening = null;
+        this.speed = SPEEDS[0];
+        this.errors = 0;
+        /** Che cosa fare se il lavoro si interrompe dopo aver cominciato a scrivere; null se non si è scritto niente. */
+        this.resume = null;
         this.gone = new Promise((_, no) => {
             port.addEventListener?.("disconnect", () => {
                 this.lost = true;
-                no(new Trouble("Il cavo si è staccato.", "Se stavo scrivendo lo schermo può restare nero, ma non è rovinato: riattacca il cavo, premi Collega lo schermo e ricomincia."));
+                no(new Trouble("Il cavo si è staccato.", this.resume !== null ? `Lo schermo può restare nero, ma non è rovinato: riattacca il cavo, ${this.resume}.`
+                    : "Non ho scritto niente. Riattacca il cavo, premi Collega lo schermo e riprova."));
             });
         });
         this.gone.catch(() => {});
@@ -57,20 +69,34 @@ export class Board {
         await this.silence();
         this.transport = new Transport(this.port, false);
         const terminal = { clean() {}, writeLine: (s) => this.say(s), write: (s) => s.trim() && this.say(s.trim()) };
-        this.loader = new ESPLoader({ transport: this.transport, baudrate: BAUD, romBaudrate: 115200, terminal, debugLogging: false });
+        this.loader = new ESPLoader({ transport: this.transport, baudrate: this.speed, romBaudrate: 115200, terminal, debugLogging: false });
         try {
             this.loader.FLASH_READ_TIMEOUT = 10_000;
             await this.here(this.loader.main());
+            // Se la velocità chiesta non regge la libreria torna da sola a 115200, che è lentissima: prima si prova quella di mezzo.
+            if (this.loader.baudrate !== this.speed) throw new Error(`${this.speed} non regge`);
+            if (this.loader.chip.CHIP_NAME === "ESP32-P4" && !this.loader.secureDownloadMode) {
+                // Le prime domande alla velocità alta: se non la regge si vede qui.
+                this.revision = await this.here(this.loader.chip.getChipRevision(this.loader));
+                this.flashId = await this.here(this.loader.readFlashId());
+            }
         } catch (e) {
             this.say(`errore: ${e.message}`);
             const name = this.loader?.chip?.CHIP_NAME;
             await this.release();
             if (e instanceof Trouble) throw e;
             if (name && name !== "ESP32-P4") throw this.wrong(name);
+            // Il chip aveva risposto, poi non più: è il passaggio alla velocità alta che non regge.
+            if (name && this.slower()) {
+                await sleep(300);
+                return this.connect();
+            }
             if (/Failed to open|open serial|already open|NetworkError/i.test(`${e.name} ${e.message}`)) {
                 throw new Trouble("La porta è occupata da un altro programma.", "Chiudi le altre finestre o programmi che usano lo schermo, stacca e riattacca il cavo e riprova.");
             }
-            throw new Trouble("Lo schermo non risponde.", "Tieni premuto il tasto BOOT dello schermo, premi e lascia RESET, poi lascia BOOT. Riprova. Se non basta, prova un altro cavo o un'altra presa del PC.");
+            const mute = new Trouble("Lo schermo non risponde.", "Tieni premuto il tasto BOOT dello schermo, premi e lascia RESET, poi lascia BOOT. Riprova. Se non basta, prova un altro cavo o un'altra presa del PC.");
+            mute.mute = true;
+            throw mute;
         }
         const chip = this.loader.chip;
         if (chip.CHIP_NAME !== "ESP32-P4") {
@@ -81,13 +107,12 @@ export class Board {
             await this.release();
             throw new Trouble("Il chip dello schermo è bloccato in modalità protetta.", "Non ho scritto niente. Copia i messaggi e mandali a chi ti aiuta.");
         }
-        this.revision = await chip.getChipRevision(this.loader);
-        const size = this.loader.DETECTED_FLASH_SIZES[((await this.loader.readFlashId()) >> 16) & 0xff];
+        const size = this.loader.DETECTED_FLASH_SIZES[(this.flashId >> 16) & 0xff];
         if (size !== "32MB") {
             await this.release();
             throw new Trouble(`La memoria dello schermo non è della misura giusta: ${size ?? "non si legge"} invece di 32MB.`, "Non ho scritto niente. Copia i messaggi e mandali a chi ti aiuta.");
         }
-        this.say(`Chip ESP32-P4 revisione ${this.revisionText()}, memoria 32 MB`);
+        this.say(`Chip ESP32-P4 revisione ${this.revisionText()}, memoria 32 MB, velocità ${this.speed}`);
         return this;
     }
 
@@ -99,24 +124,59 @@ export class Board {
         return `${Math.floor(this.revision / 100)}.${this.revision % 100}`;
     }
 
-    /** Legge un pezzo; se arriva rovinato si ricollega e riprova. La libreria confronta l'impronta calcolata dal chip con quella dei byte arrivati. */
-    async read(at, size) {
-        for (let k = 1; ; k++) {
+    /** Passa alla velocità più bassa che segue, e ci resta. false se è già la più bassa. */
+    slower() {
+        const next = SPEEDS[SPEEDS.indexOf(this.speed) + 1];
+        if (next === undefined) return false;
+        this.speed = next;
+        this.errors = 0;
+        this.say(`troppi errori: scendo a ${next}`);
+        return true;
+    }
+
+    /**
+     * Fa [job] finché riesce, ricollegandosi dopo ogni errore. Al terzo errore si va più piano, anche se erano in punti diversi. Alla velocità più bassa, dopo tre
+     * errori di fila ci si arrende con [failed].
+     */
+    async insist(what, job, failed) {
+        for (let k = 1, last = 0; ; k++) {
             try {
-                return await this.here(this.loader.readFlash(at, size));
+                if (this.loader === null) await this.connect();
+                return await job();
             } catch (e) {
-                if (e instanceof Trouble) throw e;
-                this.say(`lettura a 0x${at.toString(16)}, tentativo ${k}: ${e.message}`);
-                if (k >= TRIES) throw new Trouble("La lettura della memoria si è interrotta.", "Non ho scritto niente. Stacca e riattacca il cavo e riprova.");
-                await this.again();
+                // Un cavo staccato o un altro chip non si aggiustano riprovando.
+                if (e instanceof Trouble && !e.mute) throw e;
+                this.say(`${what}, tentativo ${k}: ${e.message}`);
+                this.errors++;
+                if (this.speed === SPEEDS.at(-1)) {
+                    if (++last >= TRIES) throw failed();
+                } else if (this.errors >= TRIES) this.slower();
+                await this.release();
+                await sleep(300);
             }
         }
     }
 
-    async again() {
-        await this.release();
-        await sleep(300);
-        await this.connect();
+    /** Legge un pezzo. La libreria confronta l'impronta calcolata dal chip con quella dei byte arrivati. */
+    read(at, size) {
+        return this.insist(`lettura a 0x${at.toString(16)}`, () => this.here(this.loader.readFlash(at, size)),
+            () => new Trouble("La lettura della memoria si è interrotta, anche andando piano.", `Non ho scritto niente. Stacca e riattacca il cavo e riprova, meglio con un altro cavo. ${DRIVER}`));
+    }
+
+    /**
+     * Prima di copiare: un guasto se sullo schermo non c'è più il programma di fabbrica intero. [ours] sono i file che scriviamo noi: ne basta un settore, perché una
+     * scrittura può essersi interrotta in qualunque punto. Le impronte le calcola il chip, quindi si fa in pochi secondi.
+     */
+    async factory(ours) {
+        const boot = await this.read(BOOT, BOOT_END - BOOT);
+        const mine = await this.insist("controllo di che cosa c'è sullo schermo", async () => {
+            for (const s of sectors(ours)) if ((await this.md5(s.address, s.data.length)) === hex(md5(s.data))) return s;
+            return null;
+        }, () => new Trouble("Non riesco a leggere che cosa c'è sullo schermo.", `Non ho scritto niente. ${DRIVER}`));
+        if (mine !== null) this.say(`a 0x${mine.address.toString(16)} c'è già il nostro programma (${mine.name})`);
+        const todo = "Non serve un'altra copia: premi Ho già la copia, poi Installa. Per tornare indietro serve il file salvato la prima volta, o l'immagine ufficiale di Waveshare.";
+        if (mine !== null) throw new Trouble("Sullo schermo c'è già il nostro programma.", todo);
+        if (!wholeProgram(boot)) throw new Trouble("Sullo schermo il programma di fabbrica non è intero: una scrittura si è interrotta.", todo);
     }
 
     /** Tutta la memoria, pezzo per pezzo: [each] riceve i byte in ordine. */
@@ -132,52 +192,45 @@ export class Board {
     }
 
     /**
-     * Scrive [files], ognuno {name, address, data}. Quello che c'è già uguale non si riscrive. Poi fa calcolare al chip l'impronta di quello che c'è in memoria
-     * e la confronta con quella del file: solo se coincidono tutte è andata bene.
+     * Scrive [files], ognuno {name, address, data}, nell'ordine in cui sono. Quello che c'è già uguale non si riscrive. Poi fa calcolare al chip l'impronta di quello
+     * che c'è in memoria e la confronta con quella del file: solo se coincidono tutte è andata bene. [resume]: che cosa premere se si interrompe.
      */
-    async write(files, progress) {
+    async write(files, progress, resume) {
+        this.resume = resume;
         const pieces = files.flatMap((f) => {
             const out = [];
             for (let k = 0; k < f.data.length; k += MEGA) out.push({ name: f.name, address: f.address + k, data: f.data.subarray(k, k + MEGA) });
             return out;
         });
         const total = pieces.reduce((n, p) => n + p.data.length, 0);
+        const failed = () => new Trouble("La scrittura si è interrotta, anche andando piano.", `Lo schermo non è rovinato: stacca e riattacca il cavo, ricarica la pagina, ${resume}. ${DRIVER}`);
         let done = 0;
         for (const p of pieces) {
-            await this.writePiece(p, (n) => progress(((done + n) / total) * 0.95));
+            await this.insist(`scrittura a 0x${p.address.toString(16)}`, () => this.writePiece(p, (n) => progress(((done + n) / total) * 0.95)), failed);
             done += p.data.length;
         }
         let checked = 0;
         for (const f of files) {
-            const wanted = hex(md5(f.data)), got = await this.md5(f.address, f.data.length);
+            const wanted = hex(md5(f.data)), got = await this.insist(`controllo ${f.name}`, () => this.md5(f.address, f.data.length), failed);
             this.say(`controllo ${f.name}: ${got === wanted ? "uguale" : `DIVERSO, ${got} invece di ${wanted}`}`);
-            if (got !== wanted) throw new Trouble("Quello che c'è sullo schermo non è uguale al file.", "Premi di nuovo Installa. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.");
+            if (got !== wanted) throw new Trouble("Quello che c'è sullo schermo non è uguale al file.", `Ricarica la pagina, ${resume}. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.`);
             progress(0.95 + (++checked / files.length) * 0.05);
         }
+        this.resume = null;
     }
 
     async writePiece(p, progress) {
-        for (let k = 1; ; k++) {
-            try {
-                if ((await this.md5(p.address, p.data.length)) === hex(md5(p.data))) return progress(p.data.length);
-                // Le tre opzioni "keep" lasciano il file com'è: quello che si scrive è esattamente quello che si controlla.
-                await this.here(this.loader.writeFlash({
-                    fileArray: [{ data: p.data, address: p.address }],
-                    flashSize: "keep",
-                    flashMode: "keep",
-                    flashFreq: "keep",
-                    eraseAll: false,
-                    compress: true,
-                    reportProgress: (_, n) => progress(n),
-                }));
-                return;
-            } catch (e) {
-                if (e instanceof Trouble) throw e;
-                this.say(`scrittura a 0x${p.address.toString(16)}, tentativo ${k}: ${e.message}`);
-                if (k >= TRIES) throw new Trouble("La scrittura si è interrotta.", "Lo schermo non è rovinato: stacca e riattacca il cavo, ricarica la pagina e premi di nuovo Installa.");
-                await this.again();
-            }
-        }
+        if ((await this.md5(p.address, p.data.length)) === hex(md5(p.data))) return progress(p.data.length);
+        // Le tre opzioni "keep" lasciano il file com'è: quello che si scrive è esattamente quello che si controlla.
+        await this.here(this.loader.writeFlash({
+            fileArray: [{ data: p.data, address: p.address }],
+            flashSize: "keep",
+            flashMode: "keep",
+            flashFreq: "keep",
+            eraseAll: false,
+            compress: true,
+            reportProgress: (_, n) => progress(n),
+        }));
     }
 
     /** Lascia la porta, senza riavviare. */
@@ -232,14 +285,58 @@ export class Board {
     }
 }
 
-/** Che cosa c'è nel file di una copia: [revision] minima e massima del programma, o un guasto se non è una copia di questo schermo. */
-export function inspectBackup(data) {
-    const bad = (why) => new Trouble(`Questo file non è una copia dello schermo: ${why}.`, "Non ho scritto niente. Scegli il file salvato da questa pagina.");
-    if (data.length !== FLASH) throw bad(`è lungo ${(data.length / MEGA).toFixed(1)} MB invece di 32`);
-    // Il programma di avvio di un ESP32-P4 sta qui: 0xE9, e il numero del chip, 18.
-    if (data[0x2000] !== 0xe9 || (data[0x200c] | (data[0x200d] << 8)) !== 18) throw bad("non comincia come un programma per il suo chip");
-    return { min: data[0x200f] | (data[0x2010] << 8), max: data[0x2011] | (data[0x2012] << 8) };
+/** I nostri file divisi in settori, senza quelli tutti uguali: vuoti lo sono anche in fabbrica. */
+function* sectors(files) {
+    for (const f of files) {
+        for (let k = 0; k < f.data.length; k += SECTOR) {
+            const data = f.data.subarray(k, k + SECTOR);
+            if (data.some((b) => b !== data[0])) yield { name: f.name, address: f.address + k, data };
+        }
+    }
 }
+
+/** true se in [b] c'è un programma di avvio per ESP32-P4 intero: 0xE9, il numero del chip (18), e in fondo il byte di controllo che guarda anche il chip. */
+function wholeProgram(b) {
+    if (b[0] !== 0xe9 || (b[12] | (b[13] << 8)) !== 18) return false;
+    const v = new DataView(b.buffer, b.byteOffset, b.length);
+    let at = 24, sum = 0xef;
+    for (let i = 0; i < b[1]; i++) {
+        if (at + 8 > b.length) return false;
+        const size = v.getUint32(at + 4, true);
+        at += 8;
+        if (at + size >= b.length) return false;
+        for (const end = at + size; at < end; at++) sum ^= b[at];
+    }
+    return b[at | 15] === sum;
+}
+
+/**
+ * Controlla il file di una copia e lo prepara: {data, min, max}, con le revisioni ammesse dal programma. Va bene la copia salvata da qui, da 32 MB, o l'immagine
+ * ufficiale di Waveshare, da 16: il resto della memoria allora si riempie di FF, come se fosse cancellata. [ours]: i nostri file, che lì dentro non ci devono essere.
+ */
+export function inspectBackup(file, ours) {
+    const todo = "Non ho scritto niente. Scegli il file salvato da questa pagina prima di installare, o l'immagine ufficiale di Waveshare.";
+    const bad = (why) => new Trouble(`Questo file non è una copia dello schermo: ${why}.`, todo);
+    if (file.length !== FLASH && file.length !== FLASH / 2) throw bad(`è lungo ${(file.length / MEGA).toFixed(1)} MB invece di 32 o 16`);
+    for (const s of sectors(ours)) {
+        if (s.address + s.data.length <= file.length && s.data.every((b, i) => file[s.address + i] === b)) throw new Trouble("Questo file contiene il nostro programma, non quello di fabbrica.", todo);
+    }
+    if (!wholeProgram(file.subarray(BOOT, BOOT_END))) throw bad("non comincia con un programma intero per il suo chip");
+    let data = file;
+    if (file.length !== FLASH) {
+        data = new Uint8Array(FLASH).fill(0xff);
+        data.set(file);
+    }
+    const word = (at) => data[BOOT + at] | (data[BOOT + at + 1] << 8);
+    return { data, min: word(15), max: word(17) };
+}
+
+/**
+ * Una copia divisa in file da scrivere. Il programma di avvio va per ultimo: finché non c'è, chi guarda sa che manca qualcosa. Scritto per primo, una copia rimessa a
+ * metà sembrerebbe intera.
+ */
+export const backupFiles = (data) => [[0, BOOT, "copia, inizio"], [BOOT_END, FLASH, "copia"], [BOOT, BOOT_END, "copia, avvio"]]
+    .map(([from, to, name]) => ({ name, address: from, data: data.subarray(from, to) }));
 
 /** MD5, per confrontarsi con quello che calcola il chip: il browser non lo ha. */
 export function md5(data) {

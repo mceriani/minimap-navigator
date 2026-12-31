@@ -1,6 +1,8 @@
 /**
  * Mette insieme la pagina: un file solo, con dentro la libreria e i programmi.
  *   node crea.mjs CARTELLA_V3 CARTELLA_V1 CARTELLA_C6 [uscita.html]
+ *   node crea.mjs --da PAGINA.html [uscita.html]
+ * Il secondo modo rifà solo la pagina: i programmi sono quelli, byte per byte, di una pagina già fatta.
  * Le cartelle sono quelle di "idf.py build" per il chip 3.x, per quello prima della 3.0, e della radio.
  */
 import { build } from "esbuild";
@@ -10,8 +12,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const [v3, v1, c6, out = join(here, "creata/installa-schermo.html")] = process.argv.slice(2);
-if (c6 === undefined) throw new Error("servono le tre cartelle: v3 v1 c6");
+const args = process.argv.slice(2);
+const old = args[0] === "--da" ? readFileSync(args[1], "utf8").match(/<script id="programmi" type="application\/json">(.*?)<\/script>/s)[1] : null;
+const [v3, v1, c6] = args;
+const out = args[old === null ? 3 : 2] ?? join(here, "creata/installa-schermo.html");
+if (old === null && c6 === undefined) throw new Error("servono le tre cartelle: v3 v1 c6");
 
 const partitions = new Map(
     readFileSync(join(here, "../partitions.csv"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => {
@@ -31,9 +36,9 @@ const image = (path, chip) => {
     return b;
 };
 
-const radio = image(join(c6, "minimap-radio.bin"), 13);
-const version = readFileSync(join(here, "../versione.txt"), "utf8").trim();
-const sets = [["chip 3.x", v3], ["chip prima della 3.0", v1]].map(([name, dir]) => {
+const version = old === null ? readFileSync(join(here, "../versione.txt"), "utf8").trim() : JSON.parse(old).version;
+const radio = old === null ? image(join(c6, "minimap-radio.bin"), 13) : null;
+const sets = old !== null ? JSON.parse(old).sets.map((s) => ({ ...s, files: s.files.map((f) => ({ ...f, data: Buffer.from(f.data, "base64") })) })) : [["chip 3.x", v3], ["chip prima della 3.0", v1]].map(([name, dir]) => {
     const boot = image(join(dir, "bootloader/bootloader.bin"), 18);
     const app = image(join(dir, "minimap-display.bin"), 18);
     // Le revisioni ammesse stanno scritte nel programma: le stesse che controlla il chip quando parte.
@@ -57,7 +62,7 @@ if (sets[0].min <= sets[1].max) throw new Error("i due programmi vanno sullo ste
 
 const script = await build({ entryPoints: [join(here, "pagina.js")], bundle: true, format: "esm", minify: true, write: false, target: "chrome110", legalComments: "inline", logLevel: "error" });
 const safe = (s) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
-const data = JSON.stringify({ version, sets: sets.map((s) => ({ ...s, files: s.files.map((f) => ({ ...f, data: f.data.toString("base64") })) })) });
+const data = old ?? JSON.stringify({ version, sets: sets.map((s) => ({ ...s, files: s.files.map((f) => ({ ...f, data: f.data.toString("base64") })) })) });
 const page = readFileSync(join(here, "pagina.html"), "utf8")
     .replace("<!-- PROGRAMMI -->", () => `<script id="programmi" type="application/json">${data}</script>`)
     .replace("/* PAGINA */", () => safe(script.outputFiles[0].text));

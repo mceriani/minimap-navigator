@@ -12,6 +12,10 @@ La pagina `creata/installa-schermo.html` è un file solo, con dentro tutto: si a
 
 Se qualcosa non va, la pagina dice che cosa fare. Il tasto «Copia i messaggi» copia tutto quello che serve a chi aiuta.
 
+Se l'installazione si interrompe: riattacca il cavo, ricarica la pagina, premi «Collega lo schermo», poi «Ho già la copia», poi «Installa». Non serve un'altra copia, e la pagina rifiuta di farla: sullo schermo c'è già un pezzo del nostro programma.
+
+Per tornare al programma di fabbrica va bene il file salvato al punto 4, oppure l'immagine ufficiale di Waveshare per questo schermo, da 16 MB, che sta nel loro repository `ESP32-P4-WIFI6-Touch-LCD-XC`, cartella `firmware`. Quella del 6/11/2026 è solo per i chip 3.x: su un altro chip la pagina la rifiuta.
+
 ## Se la pagina non va: esptool
 
 `esptool` di Espressif, dalla pagina delle versioni del suo repository, è un programma solo per Windows. COM3 è il numero che si legge in Gestione dispositivi, Porte.
@@ -30,6 +34,8 @@ Il primo comando dice la revisione: per quelle 1.x si usa `riserva-chip-da-100-a
     (cd radio && idf.py -B ../build/c6 -D SDKCONFIG=../build/c6/sdkconfig build)
     cd installazione && npm ci
     node crea.mjs ../build/v3 ../build/v1 ../build/c6
+    # solo la pagina, con dentro i programmi di una già fatta
+    node crea.mjs --da VECCHIA.html
     CHROME=/percorso/chrome node prove/prove.mjs
 
 Le prove usano la pagina vera con una scheda finta (`prove/finta.js`), anche con il cavo che si stacca, byte rovinati e chip sbagliati. Non provano la scheda vera. La libreria è esptool-js di Espressif, licenza Apache 2.0; la 0.7.1 non legge la memoria in modo affidabile, dalla 0.8.1 confronta ogni pezzo con l'impronta calcolata dal chip. Gli eFuse non si scrivono mai.

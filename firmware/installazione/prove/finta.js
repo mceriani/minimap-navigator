@@ -15,20 +15,24 @@ const join = (...parts) => {
     return all;
 };
 
-/** [o]: {revision, chipId, flashCode, vid, dead, tornWrite, dropReads, unplugAt, speaks} */
+/** [o]: {revision, chipId, flashCode, vid, dead, tornWrite, dropReads, unplugAt, speaks, noisyAbove, deafAbove}: sopra [noisyAbove] baud si perdono dati, sopra [deafAbove] non risponde */
 export function board(o = {}) {
     const flash = new Uint8Array(32 * MEGA);
     // La memoria di fabbrica: un programma di avvio per la revisione di questo chip, il resto numeri qualunque.
     for (let i = 0, x = 7; i < flash.length; i++) flash[i] = (x = (x * 1103515245 + 12345) & 0x7fffffff) >> 16;
     const major = Math.floor((o.revision ?? 301) / 100), minor = (o.revision ?? 301) % 100;
+    // Un'intestazione di 24 byte, un pezzo di 64, e il byte di controllo in fondo al blocco da 16.
     flash.set([0xe9, 1, 2, 0x5f], 0x2000);
+    flash.set([0, 0, 0xf0, 0x4f, 64, 0, 0, 0], 0x2018);
+    flash[0x206f] = flash.subarray(0x2020, 0x2060).reduce((a, b) => a ^ b, 0xef);
     flash.set([18, 0, 0, (major * 100) & 255, (major * 100) >> 8, (major * 100 + 99) & 255, (major * 100 + 99) >> 8], 0x200c);
 
     const events = new EventTarget();
-    const state = { flash, opens: 0, writes: [], resets: [], reads: 0, efuse: 0 };
+    const state = { flash, opens: 0, writes: [], resets: [], reads: 0, efuse: 0, bauds: [], baud: 0 };
     const regs = new Map([[0x5012d044, 0x11223344], [0x5012d048, 0x5566], [0x5012d04c, minor | ((major & 3) << 4) | ((major >> 2) << 23)]]);
     let mode = "off", stub = false, inbound = [], out = null, open = false, dtr = false, rts = false, defl = null, reading = null, talk = 0;
 
+    const noisy = () => o.noisyAbove !== undefined && state.baud > o.noisyAbove;
     const send = (b) => open && out.enqueue(b);
     const packet = (b) => {
         const r = [0xc0];
@@ -68,7 +72,7 @@ export function board(o = {}) {
         while (r.sent < r.size && r.sent - r.acked < r.block * r.flight) {
             const n = Math.min(r.block, r.size - r.sent), b = flash.slice(r.at + r.sent, r.at + r.sent + n);
             r.sent += n;
-            if (o.dropReads > 0 && r.sent > 5 * r.block) {
+            if ((o.dropReads > 0 || noisy()) && r.sent > 5 * r.block) {
                 o.dropReads--;
                 packet(b.subarray(0, 1000));
             } else packet(b);
@@ -80,7 +84,7 @@ export function board(o = {}) {
     }
 
     function handle(p) {
-        if (o.dead || mode !== "rom") return;
+        if (o.dead || mode !== "rom" || state.baud > (o.deafAbove ?? Infinity)) return;
         if (reading !== null) {
             reading.acked = new DataView(p.buffer).getUint32(0, true);
             state.reads++;
@@ -111,7 +115,7 @@ export function board(o = {}) {
             }
             case 0x11: {
                 const data = p.subarray(24, 24 + w(0));
-                if (data.reduce((a, b) => a ^ b, 0xef) !== p[4]) return answer(op, 0, undefined, 1);
+                if (noisy() || data.reduce((a, b) => a ^ b, 0xef) !== p[4]) return answer(op, 0, undefined, 1);
                 defl.inflate.push(data);
                 if (o.unplugAt === "write" && defl.at > 0x40000) return unplug();
                 return answer(op);
@@ -139,12 +143,14 @@ export function board(o = {}) {
     const port = Object.assign(new EventTarget(), {
         readable: null, writable: null,
         getInfo: () => ({ usbVendorId: o.vid ?? 0x1a86, usbProductId: 0x55d3 }),
-        async open() {
+        async open({ baudRate }) {
             if (o.busy) throw new DOMException("Failed to open serial port.", "NetworkError");
             if (state.unplugged) throw new DOMException("Failed to open serial port.", "NetworkError");
             if (open) throw new DOMException("The port is already open.", "InvalidStateError");
             open = true;
             state.opens++;
+            state.baud = baudRate;
+            if (state.bauds.at(-1) !== baudRate) state.bauds.push(baudRate);
             const fresh = () => (port.readable = new ReadableStream({ start: (c) => { out = c; }, cancel: () => { if (open) fresh(); } }));
             fresh();
             let packetNow = null, esc = false;

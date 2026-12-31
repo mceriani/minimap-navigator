@@ -1,9 +1,11 @@
 /** La pagina: che cosa si può premere, che cosa si legge. Il lavoro sulla scheda sta in scheda.js. */
-import { backupMinutes, Board, FLASH, inspectBackup, Trouble } from "./scheda.js";
+import { backupFiles, backupMinutes, Board, FLASH, inspectBackup, RESUME, Trouble } from "./scheda.js";
 
 const $ = (id) => document.getElementById(id);
 /** I programmi stanno dentro la pagina: {version, sets: [{name, min, max, files: [{name, address, data}]}]}. */
 const programs = JSON.parse($("programmi").textContent);
+/** Cambia quando cambia la pagina, anche se i programmi restano gli stessi: si legge nei messaggi. */
+const EDITION = 2;
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 let board = null, copied = false, busy = false, awake = null, heard = null;
@@ -54,7 +56,11 @@ async function work(job) {
     } catch (e) {
         say(`errore: ${e.stack ?? e}`);
         if (e instanceof Trouble) tell("male", e.message, e.todo);
-        else tell("male", "Qualcosa è andato storto.", "Stacca e riattacca il cavo, ricarica la pagina e riprova. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.");
+        else {
+            // Senza una copia salvata non si manda nessuno a premere "Ho già la copia".
+            const next = board?.resume ?? (copied ? RESUME : "premi Collega lo schermo e riprova");
+            tell("male", "Qualcosa è andato storto.", `Stacca e riattacca il cavo, ricarica la pagina, ${next}. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.`);
+        }
         await board?.release();
         if (board?.lost || !board?.known) board = null;
     } finally {
@@ -93,24 +99,39 @@ async function connect(filters) {
     });
 }
 
+const filesOf = (set) => set.files.map((f) => ({ ...f, data: bytes(f.data) }));
+/** Tutto quello che scriviamo noi, per i due chip: serve a riconoscerlo. */
+const ours = () => programs.sets.flatMap(filesOf);
+
+/** Mostra quanto manca. Se la velocità cambia ricomincia a misurare, se no i minuti sarebbero quelli di prima. */
+function countdown() {
+    let speed = board.speed, from = Date.now(), first = 0;
+    return (part) => {
+        progress(part);
+        const slow = speed !== board.speed;
+        if (slow) (speed = board.speed), (from = Date.now()), (first = part);
+        // All'inizio, e appena cambiata, vale il conto fatto dalla velocità: per scrivere è il caso peggiore.
+        const left = part - first > 0.01 ? ((Date.now() - from) / (part - first)) * (1 - part) / 60000 : backupMinutes(speed) * (1 - part);
+        const minutes = Math.max(1, Math.ceil(left));
+        $("spiega").textContent = `Non staccare il cavo. ${minutes === 1 ? "Manca circa un minuto" : `Mancano circa ${minutes} minuti`}.${speed < 921600 ? " Vado più piano perché si perdevano dei dati." : ""}`;
+    };
+}
+
 async function backup() {
     await ready();
+    tell("", "Guardo che cosa c'è sullo schermo...", "Ci vuole qualche secondo.");
+    await board.factory(ours());
     const all = new Uint8Array(FLASH);
     let at = 0;
     tell("", "Salvo la copia...", "Non staccare il cavo.");
-    const from = Date.now();
     await board.backup(
         (part) => {
             all.set(part, at);
             at += part.length;
         },
-        (part) => {
-            progress(part);
-            const left = ((Date.now() - from) / part) * (1 - part);
-            $("spiega").textContent = `Non staccare il cavo. Mancano circa ${Math.max(1, Math.ceil(left / 60000))} minuti.`;
-        },
+        countdown(),
     );
-    inspectBackup(all);
+    inspectBackup(all, ours());
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([all], { type: "application/octet-stream" }));
     link.download = `schermo-copia-di-fabbrica-${new Date().toISOString().slice(0, 10)}.bin`;
@@ -122,7 +143,7 @@ async function backup() {
 
 /** Dopo aver ascoltato lo schermo bisogna ricollegarsi. */
 async function ready() {
-    if (board.loader === null) await board.connect();
+    if (!board.loader) await board.connect();
 }
 
 async function install() {
@@ -130,19 +151,21 @@ async function install() {
     const set = programsFor(board.revision);
     say(`installo ${programs.version}, ${set.name}`);
     tell("", "Installo...", "Non staccare il cavo.");
-    await board.write(set.files.map((f) => ({ ...f, data: bytes(f.data) })), progress);
+    await board.write(filesOf(set), countdown(), RESUME);
     tell("bene", "Installato, ed è uguale al file.", "Lo schermo riparte. Tra qualche secondo deve comparire «Prova dello schermo». Aspetto che dica com'è andata: può volerci un minuto.");
     await listen(true);
 }
 
 async function restore(file) {
-    const data = new Uint8Array(await file.arrayBuffer());
-    const { min, max } = inspectBackup(data);
+    const { data, min, max } = inspectBackup(new Uint8Array(await file.arrayBuffer()), ours());
     await ready();
-    if (board.revision < min || board.revision > max) throw new Trouble("Questa copia è di uno schermo con un altro chip.", "Non ho scritto niente. Scegli la copia salvata da questo schermo.");
+    if (board.revision < min || board.revision > max) {
+        const text = (n) => `${Math.floor(n / 100)}.${n % 100}`;
+        throw new Trouble("Questo file è per uno schermo con un altro chip.", `Non ho scritto niente. Il file va bene per i chip da ${text(min)} a ${text(max)}, il tuo è ${text(board.revision)}: scegli la copia salvata da questo schermo, o un'altra immagine ufficiale.`);
+    }
     tell("", "Rimetto il programma di fabbrica...", "Non staccare il cavo.");
-    await board.write([{ name: "copia", address: 0, data }], progress);
-    tell("bene", "Rimesso, ed è uguale alla copia.", "Lo schermo riparte com'era.");
+    await board.write(backupFiles(data), countdown(), "premi Collega lo schermo e scegli di nuovo il file in «Rimettere il programma di fabbrica»");
+    tell("bene", "Rimesso, ed è uguale al file.", "Lo schermo riparte con il programma di fabbrica.");
     await listen(false);
 }
 
@@ -165,7 +188,7 @@ async function listen(ours) {
         if (m[2] !== "si") bad.push("la radio non risponde");
         else if (m[4] !== "si") bad.push("il Bluetooth non parte");
         if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.join(" e ")}.`, "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
-        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito.");
+        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
     });
 }
 
@@ -202,7 +225,7 @@ $("file").onchange = (e) => {
     if (file) work(() => restore(file));
 };
 $("copiaMessaggi").onclick = async () => {
-    const text = `Pagina ${programs.version}, ${navigator.userAgent}\n${log.join("\n")}`;
+    const text = `Pagina ${programs.version}, edizione ${EDITION}, ${navigator.userAgent}\n${log.join("\n")}`;
     try {
         await navigator.clipboard.writeText(text);
     } catch {

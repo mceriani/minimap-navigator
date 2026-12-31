@@ -1,6 +1,7 @@
 /**
  * Prova la pagina vera, creata/installa-schermo.html, aperta da file dentro Chromium con la scheda finta.
  *   CHROME=/percorso/chrome node prove/prove.mjs [cartella per le schermate] [solo i gruppi con questo nome]
+ * PAGINA=file.html ne prova un'altra, per esempio la prossima edizione prima di metterla in creata/.
  */
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
@@ -10,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const page = join(here, "../creata/installa-schermo.html");
+const page = process.env.PAGINA ?? join(here, "../creata/installa-schermo.html");
 const shots = process.argv[2];
 const fake = (await build({ entryPoints: [join(here, "finta.js")], bundle: true, format: "iife", write: false, logLevel: "error" })).outputFiles[0].text;
 const programs = JSON.parse(readFileSync(page, "utf8").match(/<script id="programmi" type="application\/json">(.*?)<\/script>/s)[1]);
@@ -104,7 +105,7 @@ group("giro completo", async (check) => {
     check(s.efuse === 0, "nessuna scrittura negli eFuse");
     await p.tab.click("#copiaMessaggi");
     const text = await p.tab.evaluate(() => navigator.clipboard.readText());
-    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 2") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
+    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 3") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
     // Dopo l'installazione una copia sarebbe del nostro programma.
     const reads = await p.tab.evaluate(() => scheda.state.reads);
     await p.tab.click("#copia");
@@ -167,6 +168,27 @@ group("ripresa dopo il distacco", async (check) => {
         check(await q.until("Lo schermo è partito") && await same(q, programs.sets[0]), "  Ho già la copia, Installa: finisce il lavoro");
         await q.close();
     });
+    // Staccato mentre si rimette quello di fabbrica: non deve mandare a premere Installa, nemmeno dopo aver ricaricato la pagina.
+    const r = await connected(check, {});
+    const factory = await factoryFile(r, "ritorno.bin");
+    const put = (fs) => { for (const f of fs) scheda.state.flash.set(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)), f.address); };
+    await r.tab.evaluate(put, programs.sets[0].files);
+    await r.tab.evaluate(() => scheda.unplugAt("write"));
+    await r.tab.setInputFiles("#file", factory);
+    check(await r.until("cavo si è staccato", 60000), "cavo staccato mentre rimette il programma di fabbrica: lo dice subito");
+    const returns = async () => { const t = await r.tab.textContent("#spiega"); return t.includes("scegli di nuovo il file") && !t.includes("Installa"); };
+    check(await returns(), "  e manda a scegliere di nuovo il file, non a premere Installa");
+    await r.tab.reload();
+    await r.tab.evaluate(put, programs.sets[0].files.slice(5));
+    await r.tab.click("#collega");
+    check(await r.until("Schermo trovato") && await returns(), "  anche ricaricando la pagina");
+    await r.tab.click("#copia");
+    check(await r.until("c'è già il nostro programma") && await returns(), "  anche chiedendo un'altra copia");
+    await r.tab.setInputFiles("#file", factory);
+    check(await r.until("Rimesso, ed è uguale", 300000), "  e scegliendo il file finisce");
+    await r.tab.click("#collega");
+    check(await r.until("Schermo trovato") && (await r.text()).includes("Adesso salva la copia"), "  e dopo è come all'inizio");
+    await r.close();
     const p = await connected(check, { unplugAt: "read" });
     await p.tab.click("#copia");
     check(await p.until("cavo si è staccato", 20000) && !(await p.text()).includes("Ho già la copia"), "cavo staccato mentre copia: lo dice subito, e non manda a dire che la copia c'è");
@@ -205,6 +227,14 @@ group("chip e scritture", async (check) => {
         check(await p.until("il Bluetooth non parte"), "Bluetooth fermo: lo dice");
         await p.shot("4-bluetooth-fermo");
     });
+    const dark = "PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=no causa=comandi di accensione: ESP_ERR_TIMEOUT";
+    await install(check, { speaks: [`I (1) display: ${dark}`, `I (11000) display: ${dark}`] }, async (p) => {
+        check(await p.until("il pannello non si accende (comandi di accensione: ESP_ERR_TIMEOUT)"), "pannello spento: lo dice, con la causa");
+        check((await p.text()).includes("Resta nero, ma non è rovinato"), "  e dice che cosa fare");
+        await p.shot("6-pannello-spento");
+    });
+    await install(check, { speaks: ["I (1) display: PROVA tocco=no radio=si versione=2.13.1 bluetooth=no pannello=no causa=collegamento: bloccato"] }, async (p) => check(await p.until("il pannello non si accende (collegamento: bloccato), il tocco non risponde e il Bluetooth non parte"), "tre guasti insieme: li dice tutti"));
+    await install(check, { speaks: ["I (1) display: PROVA tocco=si radio=si versione=1.4.0 bluetooth=si"] }, async (p) => check(await p.until("Lo schermo è partito e il Bluetooth"), "un programma che del pannello non dice niente: va bene lo stesso"));
     await install(check, { speaks: ["I (1) display: PROVA tocco=no radio=no versione= bluetooth=no"] }, async (p) => check(await p.until("il tocco non risponde e la radio non risponde"), "tocco e radio fermi: lo dice"));
 });
 

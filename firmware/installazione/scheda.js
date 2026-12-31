@@ -165,16 +165,18 @@ export class Board {
 
     /**
      * Prima di copiare: un guasto se sullo schermo non c'è più il programma di fabbrica intero. [ours] sono i file che scriviamo noi: ne basta un settore, perché una
-     * scrittura può essersi interrotta in qualunque punto. Le impronte le calcola il chip, quindi si fa in pochi secondi.
+     * scrittura può essersi interrotta in qualunque punto. Le impronte le calcola il chip: meno di un minuto. [returning]: si sa che si stava tornando a quello di fabbrica.
      */
-    async factory(ours) {
+    async factory(ours, returning) {
         const boot = await this.read(BOOT, BOOT_END - BOOT);
         const mine = await this.insist("controllo di che cosa c'è sullo schermo", async () => {
             for (const s of sectors(ours)) if ((await this.md5(s.address, s.data.length)) === hex(md5(s.data))) return s;
             return null;
         }, () => new Trouble("Non riesco a leggere che cosa c'è sullo schermo.", `Non ho scritto niente. ${DRIVER}`));
         if (mine !== null) this.say(`a 0x${mine.address.toString(16)} c'è già il nostro programma (${mine.name})`);
-        const todo = "Non serve un'altra copia: premi Ho già la copia, poi Installa. Per tornare indietro serve il file salvato la prima volta, o l'immagine ufficiale di Waveshare.";
+        const back = "scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo";
+        const todo = returning ? `Il ritorno al programma di fabbrica non è finito, e una copia fatta adesso non servirebbe: ${back}.`
+            : `Non serve un'altra copia. Se stai installando, premi Ho già la copia, poi Installa. Se invece stavi rimettendo il programma di fabbrica, ${back}: va bene quello salvato la prima volta, o l'immagine ufficiale di Waveshare.`;
         if (mine !== null) throw new Trouble("Sullo schermo c'è già il nostro programma.", todo);
         if (!wholeProgram(boot)) throw new Trouble("Sullo schermo il programma di fabbrica non è intero: una scrittura si è interrotta.", todo);
     }

@@ -6,6 +6,7 @@
  */
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -21,6 +22,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "minimap/attempts.h"
 #include "minimap/pixels.h"
 #include "minimap/screen.h"
 #include "nvs.h"
@@ -149,6 +151,12 @@ std::atomic<bool> repairWanted{false};
 std::atomic<uint8_t> framesPerSecond{0};
 std::atomic<uint32_t> slowestMap{0};
 
+/** Come è andata l'accensione, su una riga che la pagina di installazione sa leggere. La causa sta in fondo: può avere degli spazi. */
+void tellChecks() {
+    ESP_LOGI(TAG, "PROVA tocco=%s radio=%s versione=%s bluetooth=%s pannello=%s causa=%s", board::touches() ? "si" : "no", radioFound == Checks::Good ? "si" : "no",
+             radioFound == Checks::Good ? radio::version().c_str() : "", bluetoothOn == Checks::Good ? "si" : "no", board::shows() ? "si" : "no", board::trouble());
+}
+
 void readMail(uint32_t now) {
     Session& s = screen->session();
     Mailbox::Event e;
@@ -209,8 +217,10 @@ void screenTask(void*) {
 
         if (screen->lively() || down || now - drawnAt >= kStillMs) {
             drawnAt = now;
-            painter->paint(board::image());
-            board::show();
+            if (board::shows()) {
+                painter->paint(board::image());
+                board::show();
+            }
             frames++;
             longest = std::max(longest, millis() - now);
         }
@@ -219,6 +229,8 @@ void screenTask(void*) {
             ESP_LOGI(TAG, "%d fotogrammi al secondo, il più lento %u ms, mappa più lenta %u ms, %d gradi, liberi %u + %u KB, persi %u", framesPerSecond.load(), static_cast<unsigned>(longest),
                      static_cast<unsigned>(slowestMap.exchange(0)), board::celsius(), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), mailbox.dropped.load());
+            // Con lo schermo nero questa riga è l'unica cosa che si può leggere: si ripete per chi collega il cavo dopo.
+            if (!board::shows() && bluetoothOn != Checks::Wait) tellChecks();
             countedAt = now;
             frames = 0;
             longest = 0;
@@ -273,17 +285,13 @@ void saveTurn(bool turned) {
     nvs_close(h);
 }
 
-/** Quante volte di fila si è provato ad accendere la radio senza riuscirci. Resta anche riavviando, non staccando la corrente. */
-RTC_NOINIT_ATTR uint32_t radioFailures, radioFailuresCheck;
-constexpr uint32_t kCheck = 0x5a17c6e1;
+RTC_NOINIT_ATTR Attempts radioTries;
+/** Le ultime sono una in più: dopo tre riavvii si prova ancora, e se non va si resta accesi a dirlo. */
+constexpr uint32_t kRadioTries = trial::kTries + 1;
 
 void startRadio() {
-    if (esp_reset_reason() == ESP_RST_POWERON || (radioFailures ^ kCheck) != radioFailuresCheck) radioFailures = 0;
-    // Si conta prima di provare: se il collegamento con il C6 cade a metà, ESP-Hosted riavvia tutto da solo e di qui non si passa più. Senza il conto
-    // girerebbe per sempre senza dire niente a chi guarda.
-    radioFailures++;
-    radioFailuresCheck = radioFailures ^ kCheck;
-    const radio::Found found = radioFailures > trial::kTries + 1 ? radio::Found::Nothing : radio::start({
+    // Se il collegamento con il C6 cade a metà, ESP-Hosted riavvia tutto da solo e di qui non si passa più.
+    const radio::Found found = !radioTries.begin(kRadioTries) ? radio::Found::Nothing : radio::start({
         .arrived = [] { mailbox.put({Mailbox::Event::Arrived, 0, {}}); },
         .left = [] { mailbox.put({Mailbox::Event::Left, 0, {}}); },
         .connected = [](size_t most) { mailbox.put({Mailbox::Event::Connected, most, {}}); },
@@ -293,18 +301,15 @@ void startRadio() {
         .code = [](const std::string& c) { mailbox.code(c); },
     });
     const bool works = found == radio::Found::Everything;
-    if (works) {
-        radioFailures = 0;
-        radioFailuresCheck = kCheck;
-    }
+    if (works) radioTries.passed();
     // Riavviando si riavvia anche il C6. Un firmware in prova, se non basta, torna a quello di prima.
-    if (!works && radioFailures <= trial::kTries) {
-        ESP_LOGW(TAG, "la radio non va: riavvio, tentativo %u", static_cast<unsigned>(radioFailures));
+    if (!works && radioTries.count < kRadioTries) {
+        ESP_LOGW(TAG, "la radio non va: riavvio, tentativo %u", static_cast<unsigned>(radioTries.count));
         esp_restart();
     }
     radioFound = found == radio::Found::Nothing ? Checks::Bad : Checks::Good;
     bluetoothOn = works ? Checks::Good : Checks::Bad;
-    ESP_LOGI(TAG, "PROVA tocco=%s radio=%s versione=%s bluetooth=%s", board::touches() ? "si" : "no", found == radio::Found::Nothing ? "no" : "si", radio::version().c_str(), works ? "si" : "no");
+    tellChecks();
     if (found != radio::Found::NoBluetooth) return;
 
     // Il C6 dal cavo non si recupera: il suo programma si tocca solo se chi guarda lo conferma.
@@ -316,8 +321,7 @@ void startRadio() {
     if (!done) return;
     // Il C6 deve fare in tempo a riavviarsi da solo: toglierglielo a metà lo farebbe tornare alla copia di prima.
     vTaskDelay(pdMS_TO_TICKS(4000));
-    radioFailures = 0;
-    radioFailuresCheck = kCheck;
+    radioTries.passed();
     esp_restart();
 }
 }  // namespace
@@ -326,7 +330,12 @@ extern "C" void app_main() {
     openStorage();
     radio::recall();
     trial::start();
-    board::start();
+    const bool powered = esp_reset_reason() == ESP_RST_POWERON;
+    uint32_t program;
+    memcpy(&program, esp_app_get_description()->app_elf_sha256, sizeof(program));
+    // Prima del pannello: se è lui a riavviare, il conto della radio di un'altra accensione resterebbe lì.
+    radioTries.wake(powered, program);
+    board::start(powered, program);
     ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
 
     // Quello che il disegno tocca di continuo sta nella memoria veloce del chip, i fogli e i pezzi di mappa in quella grande.

@@ -8,11 +8,15 @@ La pagina `creata/installa-schermo.html` è un file solo, con dentro tutto: si a
 2. Attacca il cavo USB alla presa dello schermo con scritto **USB TO UART**. Quella di fianco, con scritto USB, non va bene.
 3. Premi «Collega lo schermo», scegli la riga con COM e un numero, premi «Connetti».
 4. Premi «Salva la copia» e aspetta circa 7 minuti.
-5. Premi «Installa» e aspetta un paio di minuti. Sullo schermo compare «Prova dello schermo».
+5. Premi «Installa» e aspetta un paio di minuti. Sullo schermo compare «Prova dello schermo»: la scritta PRESE USB QUI deve stare dalla parte delle prese. Se è sottosopra, tenendo premuto il tasto in basso si gira.
 
 Se qualcosa non va, la pagina dice che cosa fare. Il tasto «Copia i messaggi» copia tutto quello che serve a chi aiuta.
 
 Se l'installazione si interrompe: riattacca il cavo, ricarica la pagina, premi «Collega lo schermo», poi «Ho già la copia», poi «Installa». Non serve un'altra copia, e la pagina rifiuta di farla: sullo schermo c'è già un pezzo del nostro programma.
+
+Se si interrompe mentre si rimette il programma di fabbrica, invece, si sceglie di nuovo il file: la pagina se lo ricorda e lo dice.
+
+Se lo schermo resta nero ma la pagina dice «il pannello non si accende», il display ha provato tre volte e poi è rimasto acceso ad aspettare; tra parentesi c'è a che punto si è fermato. Riprova da capo solo staccando la corrente.
 
 Per tornare al programma di fabbrica va bene il file salvato al punto 4, oppure l'immagine ufficiale di Waveshare per questo schermo, da 16 MB, che sta nel loro repository `ESP32-P4-WIFI6-Touch-LCD-XC`, cartella `firmware`. Quella del 6/11/2026 è solo per i chip 3.x: su un altro chip la pagina la rifiuta.
 
@@ -37,6 +41,8 @@ Il primo comando dice la revisione: per quelle 1.x si usa `riserva-chip-da-100-a
     # solo la pagina, con dentro i programmi di una già fatta
     node crea.mjs --da VECCHIA.html
     CHROME=/percorso/chrome node prove/prove.mjs
+    # la prossima edizione, fuori da creata/
+    PAGINA=/altrove/pagina.html CHROME=/percorso/chrome node prove/prove.mjs
 
 Le prove usano la pagina vera con una scheda finta (`prove/finta.js`), anche con il cavo che si stacca, byte rovinati e chip sbagliati. Non provano la scheda vera. La libreria è esptool-js di Espressif, licenza Apache 2.0; la 0.7.1 non legge la memoria in modo affidabile, dalla 0.8.1 confronta ogni pezzo con l'impronta calcolata dal chip. Gli eFuse non si scrivono mai.
 

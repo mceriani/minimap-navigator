@@ -10,8 +10,16 @@ constexpr int kSide = 720;
 /** Rosso, verde e blu, 8 bit l'uno: con meno colori le sfumature della mappa farebbero le righe. */
 constexpr int kPixelBytes = 3;
 
-/** Accende il pannello, con la luce spenta. */
-void start();
+/**
+ * Accende il pannello, con la luce spenta, il tocco e il termometro. Se il pannello non parte riavvia, fino a tre volte; poi va avanti senza: Bluetooth e porta
+ * seriale servono proprio a capire che cosa non va. [powered]: è arrivata la corrente, non un riavvio. [program]: un numero diverso per ogni programma.
+ */
+void start(bool powered, uint32_t program);
+
+/** Il pannello è acceso. Se no [image] e [show] non si possono usare. */
+bool shows();
+/** Dove si è fermato il pannello e l'errore, su una riga sola. Vuoto se va. */
+const char* trouble();
 
 /** L'immagine da riempire: [kSide] righe di [kSide] pixel, ognuno blu, verde e rosso. */
 uint8_t* image();

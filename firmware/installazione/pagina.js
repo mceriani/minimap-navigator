@@ -5,8 +5,24 @@ const $ = (id) => document.getElementById(id);
 /** I programmi stanno dentro la pagina: {version, sets: [{name, min, max, files: [{name, address, data}]}]}. */
 const programs = JSON.parse($("programmi").textContent);
 /** Cambia quando cambia la pagina, anche se i programmi restano gli stessi: si legge nei messaggi. */
-const EDITION = 2;
+const EDITION = 3;
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/**
+ * Un ritorno al programma di fabbrica cominciato e non finito: allora non si manda a premere Installa. Vale anche ricaricando la pagina, se il browser lo permette.
+ */
+const RETURN = "premi Collega lo schermo e scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo";
+let returning = false;
+try {
+    returning = localStorage.getItem("ritorno") !== null;
+} catch {}
+function setReturning(on) {
+    returning = on;
+    try {
+        if (on) localStorage.setItem("ritorno", "1");
+        else localStorage.removeItem("ritorno");
+    } catch {}
+}
 
 let board = null, copied = false, busy = false, awake = null, heard = null;
 const log = [];
@@ -58,7 +74,7 @@ async function work(job) {
         if (e instanceof Trouble) tell("male", e.message, e.todo);
         else {
             // Senza una copia salvata non si manda nessuno a premere "Ho già la copia".
-            const next = board?.resume ?? (copied ? RESUME : "premi Collega lo schermo e riprova");
+            const next = board?.resume ?? (returning ? RETURN : copied ? RESUME : "premi Collega lo schermo e riprova");
             tell("male", "Qualcosa è andato storto.", `Stacca e riattacca il cavo, ricarica la pagina, ${next}. Se succede ancora, copia i messaggi e mandali a chi ti aiuta.`);
         }
         await board?.release();
@@ -95,7 +111,7 @@ async function connect(filters) {
         await board.connect();
         programsFor(board.revision);
         board.known = true;
-        tell("bene", "Schermo trovato.", copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica.");
+        tell("bene", "Schermo trovato.", returning ? "Il ritorno al programma di fabbrica non è finito: scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo." : copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica.");
     });
 }
 
@@ -119,8 +135,8 @@ function countdown() {
 
 async function backup() {
     await ready();
-    tell("", "Guardo che cosa c'è sullo schermo...", "Ci vuole qualche secondo.");
-    await board.factory(ours());
+    tell("", "Guardo che cosa c'è sullo schermo...", "Ci vuole meno di un minuto.");
+    await board.factory(ours(), returning);
     const all = new Uint8Array(FLASH);
     let at = 0;
     tell("", "Salvo la copia...", "Non staccare il cavo.");
@@ -151,6 +167,7 @@ async function install() {
     const set = programsFor(board.revision);
     say(`installo ${programs.version}, ${set.name}`);
     tell("", "Installo...", "Non staccare il cavo.");
+    setReturning(false);
     await board.write(filesOf(set), countdown(), RESUME);
     tell("bene", "Installato, ed è uguale al file.", "Lo schermo riparte. Tra qualche secondo deve comparire «Prova dello schermo». Aspetto che dica com'è andata: può volerci un minuto.");
     await listen(true);
@@ -164,7 +181,9 @@ async function restore(file) {
         throw new Trouble("Questo file è per uno schermo con un altro chip.", `Non ho scritto niente. Il file va bene per i chip da ${text(min)} a ${text(max)}, il tuo è ${text(board.revision)}: scegli la copia salvata da questo schermo, o un'altra immagine ufficiale.`);
     }
     tell("", "Rimetto il programma di fabbrica...", "Non staccare il cavo.");
-    await board.write(backupFiles(data), countdown(), "premi Collega lo schermo e scegli di nuovo il file in «Rimettere il programma di fabbrica»");
+    setReturning(true);
+    await board.write(backupFiles(data), countdown(), RETURN);
+    setReturning(false);
     tell("bene", "Rimesso, ed è uguale al file.", "Lo schermo riparte con il programma di fabbrica.");
     await listen(false);
 }
@@ -180,15 +199,18 @@ async function listen(ours) {
     }
     await board.listen((line) => {
         say(line);
-        const m = line.match(/PROVA tocco=(\S+) radio=(\S+) versione=(\S*) bluetooth=(\S+)/);
+        const m = line.match(/PROVA tocco=(\S+) radio=(\S+) versione=(\S*) bluetooth=(\S+)(?: pannello=(\S+) causa=(.*))?/);
         if (m === null || m[0] === heard) return;
         heard = m[0];
         const bad = [];
+        // I programmi prima della 0.1.2 del pannello non dicono niente.
+        const dark = m[5] === "no";
+        if (dark) bad.push(`il pannello non si accende (${m[6].trim() || "causa non detta"})`);
         if (m[1] !== "si") bad.push("il tocco non risponde");
         if (m[2] !== "si") bad.push("la radio non risponde");
         else if (m[4] !== "si") bad.push("il Bluetooth non parte");
-        if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.join(" e ")}.`, "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
-        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
+        if (bad.length > 0) tell("male", `Lo schermo è partito, ma ${bad.length > 1 ? `${bad.slice(0, -1).join(", ")} e ` : ""}${bad.at(-1)}.`, dark ? "Resta nero, ma non è rovinato: ha provato tre volte e adesso è fermo ad aspettare. Stacca il cavo, aspetta dieci secondi, riattaccalo, premi Collega lo schermo e poi Riavvia lo schermo e ascolta. Se dice ancora così, copia i messaggi e mandali a chi ti aiuta." : "Non toccare altro sullo schermo: copia i messaggi e mandali a chi ti aiuta.");
+        else tell("bene", "Lo schermo è partito e il Bluetooth è acceso.", "Adesso guarda lo schermo: la scritta ALTO deve essere in alto e dritta, con PRESE USB QUI dalla parte delle prese (se è sottosopra tieni premuto il tasto in basso, e si gira), i colori devono corrispondere al loro nome, e toccandolo deve comparire un cerchio sotto il dito. Se è nero o non è così, copia i messaggi e mandali a chi ti aiuta.");
     });
 }
 

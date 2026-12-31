@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 
 #include "driver/i2c_master.h"
@@ -17,9 +18,12 @@
 #include "esp_lcd_touch_gt911.h"
 #include "esp_ldo_regulator.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "minimap/attempts.h"
 #include "panel.h"
 
 namespace board {
@@ -60,7 +64,7 @@ void startLight() {
     timer.timer_num = LEDC_TIMER_1;
     timer.freq_hz = 5000;
     timer.clk_cfg = LEDC_AUTO_CLK;
-    ESP_ERROR_CHECK(ledc_timer_config(&timer));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_timer_config(&timer));
     ledc_channel_config_t channel = {};
     channel.gpio_num = kLight;
     channel.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -68,26 +72,39 @@ void startLight() {
     channel.timer_sel = LEDC_TIMER_1;
     // Al contrario: con il piedino basso è accesa.
     channel.flags.output_invert = 1;
-    ESP_ERROR_CHECK(ledc_channel_config(&channel));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(ledc_channel_config(&channel));
 }
 
-void startPanel() {
+/** I passi dell'accensione, con le parole che si leggono nei messaggi. */
+enum Step : uint32_t { Power, Bus, Channel, Memory, Reset, Commands, Images, Notice };
+const char* const kSteps[] = {"alimentazione", "collegamento", "canale dei comandi", "memoria delle immagini", "riavvio del pannello", "comandi di accensione", "immagini", "avviso di fine immagine"};
+constexpr uint32_t kPanelTries = 3;
+RTC_NOINIT_ATTR minimap::Attempts panelTries;
+char panelTrouble[96];
+
+#define STEP(step, call) \
+    do { \
+        panelTries.at(step); \
+        ESP_RETURN_ON_ERROR(call, TAG, "pannello, %s", kSteps[step]); \
+    } while (0)
+
+esp_err_t startPanel() {
     esp_ldo_channel_handle_t power = nullptr;
     esp_ldo_channel_config_t ldo = {};
     ldo.chan_id = kDsiPower;
     ldo.voltage_mv = kDsiMillivolts;
-    ESP_ERROR_CHECK(esp_ldo_acquire_channel(&ldo, &power));
+    STEP(Power, esp_ldo_acquire_channel(&ldo, &power));
 
     esp_lcd_dsi_bus_handle_t bus = nullptr;
     esp_lcd_dsi_bus_config_t busConfig = {};
     busConfig.num_data_lanes = kLanes;
     busConfig.lane_bit_rate_mbps = kLaneMbps;
-    ESP_ERROR_CHECK(esp_lcd_new_dsi_bus(&busConfig, &bus));
+    STEP(Bus, esp_lcd_new_dsi_bus(&busConfig, &bus));
     esp_lcd_panel_io_handle_t io = nullptr;
     esp_lcd_dbi_io_config_t dbi = {};
     dbi.lcd_cmd_bits = 8;
     dbi.lcd_param_bits = 8;
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_dbi(bus, &dbi, &io));
+    STEP(Channel, esp_lcd_new_panel_io_dbi(bus, &dbi, &io));
 
     esp_lcd_dpi_panel_config_t dpi = {};
     dpi.dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT;
@@ -114,15 +131,37 @@ void startPanel() {
     device.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
     device.bits_per_pixel = 8 * kPixelBytes;
     device.vendor_config = &vendor;
-    ESP_ERROR_CHECK(esp_lcd_new_panel_jd9365(io, &device, &panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    STEP(Memory, esp_lcd_new_panel_jd9365(io, &device, &panel));
+    STEP(Reset, esp_lcd_panel_reset(panel));
+    STEP(Commands, esp_lcd_panel_init(panel));
 
-    ESP_ERROR_CHECK(esp_lcd_dpi_panel_get_frame_buffer(panel, kImages, reinterpret_cast<void**>(&images[0]), reinterpret_cast<void**>(&images[1]), reinterpret_cast<void**>(&images[2])));
+    STEP(Images, esp_lcd_dpi_panel_get_frame_buffer(panel, kImages, reinterpret_cast<void**>(&images[0]), reinterpret_cast<void**>(&images[1]), reinterpret_cast<void**>(&images[2])));
     for (uint8_t* p : images) memset(p, 0, kSide * kSide * kPixelBytes);
     esp_lcd_dpi_panel_event_callbacks_t callbacks = {};
     callbacks.on_frame_buf_complete = refreshed;
-    ESP_ERROR_CHECK(esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, nullptr));
+    STEP(Notice, esp_lcd_dpi_panel_register_event_callbacks(panel, &callbacks, nullptr));
+    return ESP_OK;
+}
+
+/** Il pannello può anche non rispondere mai: allora riavvia il cane da guardia, e il conto è già fatto. */
+void tryPanel(bool powered, uint32_t program) {
+    panelTries.wake(powered, program);
+    if (panelTries.begin(kPanelTries)) {
+        const bool watched = esp_task_wdt_add(nullptr) == ESP_OK;
+        const esp_err_t e = startPanel();
+        if (watched) esp_task_wdt_delete(nullptr);
+        if (e == ESP_OK) {
+            panelTries.passed();
+            return;
+        }
+        panelTries.failed(static_cast<uint32_t>(e));
+        ESP_LOGE(TAG, "il pannello non parte, tentativo %u di %u: %s, %s", static_cast<unsigned>(panelTries.count), static_cast<unsigned>(kPanelTries), kSteps[panelTries.step], esp_err_to_name(e));
+        // Ripartire da capo rimette a posto anche quello che è rimasto acceso a metà.
+        esp_restart();
+    }
+    panel = nullptr;
+    snprintf(panelTrouble, sizeof(panelTrouble), "%s: %s", kSteps[std::min<uint32_t>(panelTries.step, Notice)], panelTries.error == 0 ? "bloccato" : esp_err_to_name(static_cast<esp_err_t>(panelTries.error)));
+    ESP_LOGE(TAG, "il pannello non parte: vado avanti senza (%s)", panelTrouble);
 }
 
 /** Senza tocco il display funziona lo stesso: mancano solo i tasti. */
@@ -156,9 +195,9 @@ esp_err_t startTouch() {
 }
 }  // namespace
 
-void start() {
+void start(bool powered, uint32_t program) {
     startLight();
-    startPanel();
+    tryPanel(powered, program);
     if (startTouch() != ESP_OK) {
         touch = nullptr;
         ESP_LOGE(TAG, "il tocco non risponde");
@@ -166,6 +205,9 @@ void start() {
     temperature_sensor_config_t t = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
     if (temperature_sensor_install(&t, &thermometer) != ESP_OK || temperature_sensor_enable(thermometer) != ESP_OK) thermometer = nullptr;
 }
+
+bool shows() { return panel != nullptr; }
+const char* trouble() { return panelTrouble; }
 
 uint8_t* image() {
     // Il pannello può leggere questa finché non ricomincia dall'alto con la successiva, quella consegnata per ultima.

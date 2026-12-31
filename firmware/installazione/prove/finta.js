@@ -47,7 +47,7 @@ export function board(o = {}) {
 
     async function speak(run) {
         const words = new TextEncoder();
-        const lines = o.speaks ?? ["ESP-ROM:esp32p4", "\u001b[0;32mI (300) display: avvio\u001b[0m", "I (4100) display: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si"];
+        const lines = o.speaks ?? ["ESP-ROM:esp32p4", "\u001b[0;32mI (300) display: avvio\u001b[0m", "I (4100) display: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si causa="];
         for (const l of lines) {
             await sleep(60);
             if (run !== talk || mode !== "app") return;
@@ -180,7 +180,7 @@ export function board(o = {}) {
             if (was && !(rts && !dtr)) reset();
         },
     });
-    return { port, state, events, unplug };
+    return { port, state, events, unplug, unplugAt: (when) => (o.unplugAt = when) };
 }
 
 window.finta = (o) => {

@@ -9,7 +9,8 @@ ESEMPI := esempi.tsv
 SEMI ?= 1 2 3 4 5 6
 
 .PHONY: prove schermo
-prove: $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
+prove: $(OUT)/tentativi $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
+	$(OUT)/tentativi
 	$(OUT)/aggiornamenti
 	$(OUT)/messaggi esempi $(ESEMPI)
 	$(OUT)/messaggi rotti $(ESEMPI) 200000
@@ -34,6 +35,9 @@ $(OUT)/viaggio.tsv: viaggio.tsv.gz
 $(OUT)/aggiornamenti: aggiornamenti.cpp ../main/updater.cpp ../main/updater.h finti/scheda.h
 	@mkdir -p $(@D)
 	$(CXX) $(FLAGS) $(SAFE) -Ifinti aggiornamenti.cpp ../main/updater.cpp -o $@
+$(OUT)/tentativi: tentativi.cpp $(CORE)/include/minimap/attempts.h
+	@mkdir -p $(@D)
+	$(CXX) $(FLAGS) $(SAFE) tentativi.cpp -o $@
 $(OUT)/schermo: schermo.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/fast/%.o)
 	$(CXX) $(FLAGS) -O2 $(filter %.cpp %.o,$^) -o $@ -lpthread
 

@@ -59,6 +59,9 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
 
     companion object {
         private const val TAG = "MinimapNav"
+        private const val TRAFFIC_TERMS = "Il traffico usa funzioni e contenuti di Google Maps. Il loro uso è soggetto ai Termini aggiuntivi di Google Maps " +
+            "(https://maps.google.com/help/terms_maps/) e alle Norme sulla privacy di Google (https://policies.google.com/privacy).\n\n" +
+            "Quando il traffico è acceso, a ogni controllo Google riceve la tua posizione, la destinazione e alcuni punti del percorso. Puoi spegnerlo quando vuoi."
         /** Lunghezza del viaggio simulato, in metri. */
         private const val TRIP_DEFAULT_M = 5000.0
         /** La seconda manovra si annuncia ("Poi") se arriva entro questi metri dalla prima. */
@@ -113,6 +116,12 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private lateinit var search: SearchPanel
     private lateinit var voicePanel: VoicePanel
     private lateinit var menu: MenuPanel
+    private val faster by lazy { FasterBox(this, ::takeFaster) { journey.traffic.refuse(); offerClosed() } }
+
+    private fun takeFaster() {
+        if (!journey.takeFaster()) hud.showBanner("Il bivio è passato: resto su questa strada", 4000)
+        offerClosed()
+    }
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
     /** Strade, nomi e parcheggi attorno all'auto. */
@@ -194,6 +203,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         search = SearchPanel(this, Photon(BuildConfig.SEARCH), ::goTo, ::simulate) { if (!traveling) toggleDemo() }
         root.addView(search)
         menu = MenuPanel(this, ::menuState, menuCommands)
+        root.addView(faster)
         root.addView(menu)
         voicePanel = VoicePanel(this, journey.voice, journey.googleKey) { journey.place != null }
         root.addView(voicePanel)
@@ -242,6 +252,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         lookOnDisplay()
         display.changed = { menu.refresh() }
         tolls = prefs.getBoolean("tolls", true)
+        journey.traffic.on = prefs.getBoolean("traffic", false)
         // Un viaggio può essere già in corso, se l'app era stata chiusa solo sullo schermo.
         if (Journey.running() != null) showJourney()
         updateStatus()
@@ -295,6 +306,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         tolls = tolls,
         voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
         look = look(),
+        traffic = if (journey.googleKey.get() == null) null else journey.traffic.on,
+        trafficTrouble = journey.traffic.trouble,
         phoneMap = PhoneMap.state(),
         display = DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(),
             refused = display.asked && !DisplayDevice.allowed(this)),
@@ -309,6 +322,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         override fun simulate() = openSearch(simulated = true)
         override fun stopSimulation() = this@MainActivity.stopSimulation()
         override fun setTolls(on: Boolean) = this@MainActivity.setTolls(on)
+        override fun setTraffic(on: Boolean) = this@MainActivity.setTraffic(on)
         override fun openVoice() = voicePanel.open()
         override fun showLicenses() = this@MainActivity.showLicenses()
         override fun downloadMap() = MapJob.start(this@MainActivity)
@@ -1233,6 +1247,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         hud.maneuverStreet = if (into.isEmpty()) into else intent.getStringExtra("via")?.replace('_', ' ') ?: into
         // Solo per le prove: km e minuti scelti da fuori, per vedere i numeri molto lunghi e molto corti.
         hud.remainingM = intent.getFloatExtra("resta_m", 0f).toDouble().takeIf { it > 0 } ?: d.remaining()
+        hud.queues = if (live == null || journey.arrived) Queues.OFF else journey.traffic.queues
         hud.remainingS = intent.getFloatExtra("resta_s", 0f).toDouble().takeIf { it > 0 } ?: d.remainingS()
     }
 
@@ -1581,6 +1596,29 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         Journey.running()?.setTolls(on)
     }
 
+    /** La prima volta si dice che cosa riceve Google, con i collegamenti alle sue condizioni: le sue regole lo chiedono. */
+    private fun setTraffic(on: Boolean) {
+        if (!on || prefs.getBoolean("traffic_told", false)) return keepTraffic(on)
+        val body = TextView(this).apply {
+            text = TRAFFIC_TERMS
+            textSize = 16f
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            android.text.util.Linkify.addLinks(this, android.text.util.Linkify.WEB_URLS)
+        }
+        AlertDialog.Builder(this).setTitle("Traffico").setView(ScrollView(this).apply { addView(body) })
+            .setPositiveButton("Accendi") { _, _ ->
+                prefs.edit().putBoolean("traffic_told", true).apply()
+                keepTraffic(true)
+            }.setNegativeButton("Annulla", null).show()
+    }
+
+    private fun keepTraffic(on: Boolean) {
+        prefs.edit().putBoolean("traffic", on).apply()
+        journey.traffic.on = on
+        menu.refresh()
+    }
+
     /** Quando è comparso "Annulla". */
     private var undoSince = 0L
     private val hideUndo = Runnable { hud.offerUndo = false }
@@ -1591,6 +1629,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         val t = Journey.running()?.trip
         if (t == null || journey.arrived) closedOffer.reset() else closedOffer.tick(t.leftRoad, t.route.number, t.now?.turn, journey.clock())
         hud.closedSide = if (hud.round) closedOffer.side else 0
+        faster.show(Journey.running()?.traffic?.offer, hud.freeTop)
     }
 
     /** Quello che chi guida deve sapere anche senza la voce. */
@@ -1781,7 +1820,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             else journey.trip?.takeIf { !it.offRoute }?.let { it.now to it.then } ?: (null to null)
         override fun end(): LL? = shown?.takeIf { it.end != null }?.let { drawn(it.line).at(it.tripM) }
         override fun remaining(): Double = if (journey.arrived) 0.0 else journey.trip?.leftM ?: 0.0
-        override fun remainingS(): Double = if (journey.arrived) 0.0 else journey.trip?.leftS ?: 0.0
+        override fun remainingS(): Double = if (journey.arrived) 0.0 else journey.leftS ?: 0.0
         override fun progress(): Float = remaining().let { left -> if (left + journey.drivenM <= 0) 0f else (journey.drivenM / (left + journey.drivenM)).toFloat() }
     }
 

@@ -5,7 +5,8 @@ import org.json.JSONObject
 
 /**
  * Un pezzo di strada che il percorso deve evitare, nel verso dei punti. È un peso e non un divieto: se non c'è altra strada il
- * percorso si trova lo stesso. Serve per le strade chiuse e, più avanti, per le code.
+ * percorso si trova lo stesso. Serve per le strade chiuse e per cercare strade diverse, mai per dire al motore dov'è una coda vista da Google: le sue
+ * condizioni lo vietano.
  */
 class Avoid(val points: List<LL>, val factor: Double) {
     val length = DemoRoute.length(points)
@@ -37,6 +38,9 @@ class RouteRequest(
                 if (forbid.isNotEmpty()) put("exclude_locations", JSONArray(forbid.map { place(it) }))
             }.toString()
     }
+
+    /** La stessa domanda, con un'altra strada da evitare. */
+    fun with(a: Avoid) = RouteRequest(from, heading, to, tolls, avoid + a, forbid)
 
     private fun place(p: LL) = JSONObject().put("lat", p.lat).put("lon", p.lon)
 }

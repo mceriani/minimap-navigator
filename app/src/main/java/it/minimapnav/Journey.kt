@@ -43,6 +43,37 @@ class Journey private constructor(private val app: Context) : NavigationListener
     /** Senza chiave di Google dice le frasi registrate nell'app, senza i nomi delle vie. */
     val voice = Voice(app, googleKey)
 
+    private val traffics = Executors.newSingleThreadExecutor()
+    private val candidates = AtomicInteger(CANDIDATES)
+    private val quota = app.getSharedPreferences("traffico", Context.MODE_PRIVATE).let { p ->
+        TrafficQuota({ p.getString("richieste", null) }, { p.edit().putString("richieste", it).apply() })
+    }
+    /** Le code di Google, e una strada più veloce da proporre. Spento finché non lo si accende dal menu. */
+    val traffic = Traffic(GoogleRoutes(BuildConfig.TRAFFIC, quota, googleKey::get, googleKey::sign), ::candidate, quota::left,
+        { traffics.execute(it) }, { main.post(it) }, { TrafficLights.onLongRoute(it, PhoneMap.lights()::near) })
+    private val ride = object : Traffic.Ride {
+        override val tolls get() = nav.tolls
+        override val busy get() = nav.wanted != null || arrived
+        override fun request() = nav.request()
+        override fun closed() = nav.closedRoads.toList().takeIf { it.isNotEmpty() }?.let { all -> { r: Route -> all.any { it.check(r) != ClosedRoad.Check.GOOD } } }
+    }
+    /** Secondi all'arrivo, contando le code se si sanno. */
+    val leftS get() = trip?.let { traffic.leftS(it, clock()) }
+
+    /** Una strada diversa da provare. Il motore è lo stesso, ma non deve sembrare che abbia risposto alla domanda del viaggio. */
+    private fun candidate(request: RouteRequest): Route? = try {
+        Route.parse(PhoneMap.search.route(request), candidates.incrementAndGet())
+    } catch (e: org.json.JSONException) {
+        null
+    }
+
+    /** Chi guida ha scelto la strada più veloce. False se intanto non si può più prendere. */
+    fun takeFaster(): Boolean {
+        val o = traffic.accept() ?: return false
+        counted = o.route.points to o.lights
+        return nav.switchTo(o.route, o.leaves, o.rejoin).also { Log.i(TAG, if (it) "strada più veloce scelta" else "strada più veloce non più buona") }
+    }
+
     /** Dove si va, null se non c'è un viaggio. */
     var place: Place? = null
         private set
@@ -175,6 +206,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
         app.getSystemService(LocationManager::class.java).removeUpdates(this)
         app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         awake.release()
+        traffic.stop()
         nav.stop()
         latest.incrementAndGet()
         interrupt()
@@ -217,6 +249,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         if (t != null && t.guessed && t.done != before?.done) seenAt = now
         // La voce ha l'ora vera: è quella con cui decide se una frase è ormai in ritardo.
         voice.trip.tick(t, now())
+        // Un'auto finta non è in nessuna coda, e le richieste a Google sono contate.
+        if (!simulated) traffic.tick(t, ride, now)
         // Dimenticato acceso con l'auto parcheggiata: consumerebbe la batteria tutto il giorno. All'arrivo invece si lascia il tempo alla voce
         // di dirlo e allo schermo di mostrarlo.
         if (now - movedAt > PARKED_MS || arrived && now - arrivedAt > ARRIVED_MS) stop()
@@ -299,6 +333,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         routeLights = counted?.second.orEmpty()
         pace?.let { car?.follow(it) }
         trip = nav.tick(clock())
+        // L'ora di prima parlava di un'altra strada: via subito.
+        if (!simulated) traffic.tick(trip, ride, clock())
         Log.i(TAG, "percorso pronto ($why): ${route.length.toInt()} m, ${route.plan.size} manovre" + if (closedAnyway) ", passa dalla strada chiusa" else "")
         tell { it.routeReady(route, why, closedAnyway) }
     }
@@ -324,6 +360,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         private const val AWAKE_MS = 24 * 3_600_000L
         private const val PARKED_MS = 3 * 3_600_000L
         const val ARRIVED_MS = 8_000L
+        /** I numeri delle strade candidate, lontani da quelli dei percorsi chiesti: le manovre si distinguono da lì. */
+        private const val CANDIDATES = 500_000
         private const val TIMES_MAX = 4
 
         @SuppressLint("StaticFieldLeak")

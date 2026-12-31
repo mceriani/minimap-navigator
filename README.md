@@ -15,6 +15,8 @@ Scritta in Kotlin (`minSdk` 30).
 - **Navigazione:** percorso richiesto a Valhalla, map matching delle posizioni GPS (1 Hz), rilevamento dell'uscita dal percorso e ricalcolo. In galleria la posizione è stimata lungo il tracciato. La logica non dipende dalle API Android ed è coperta da test unitari.
 - **Rendering:** MapLibre Native con tile vettoriali OpenMapTiles. Rotonde, raccordi, bordi dei ponti e tracciato sono generati dall'app fuori dal thread di rendering. La posizione è interpolata tra due letture GPS.
 - **Guida vocale:** le frasi senza nomi propri sono registrate e incluse nell'app; quelle con i nomi delle vie sono sintetizzate in rete, se è configurata una chiave Google Cloud.
+- **Traffico (facoltativo, spento in partenza):** l'ora di arrivo conta le code, con i tempi della Routes API di Google chiesti per il percorso calcolato
+  dall'app. Una strada più veloce viene proposta, mai scelta da sola. Serve una propria chiave Google.
 - **Esecuzione in background:** il viaggio prosegue in un foreground service, anche a schermo spento.
 
 ### Firmware ESP32-P4 (in programma)
@@ -75,6 +77,7 @@ Servizi GATT, formato dei messaggi e gestione della riconnessione sono da defini
 | Calcolo del percorso | [Valhalla](https://github.com/valhalla/valhalla), server pubblico [FOSSGIS](https://valhalla1.openstreetmap.de) |
 | Ricerca | [Photon](https://photon.komoot.io) |
 | Sintesi vocale | Google Cloud Text-to-Speech |
+| Traffico | Google Maps Platform, Routes API |
 
 ## Compilazione
 
@@ -89,8 +92,8 @@ Non sono distribuiti APK già compilati.
 
 - **Vista tonda:** riproduce sul telefono l'area del display esterno.
 - **Viaggio simulato:** percorre un itinerario senza GPS, per provare indicazioni, voce e ricalcolo.
-- **Server alternativi:** le variabili d'ambiente `PROVA_PERCORSI` (Valhalla) e `PROVA_RICERCA` (Photon), impostate prima della compilazione, sostituiscono
-  i server pubblici. Vanno usate per le prove ripetute, perché i server pubblici richiedono un uso moderato.
+- **Server alternativi:** le variabili d'ambiente `PROVA_PERCORSI` (Valhalla), `PROVA_RICERCA` (Photon) e `PROVA_TRAFFICO` (Google Routes), impostate prima
+  della compilazione, sostituiscono i server veri. Vanno usate per le prove ripetute, perché i server pubblici richiedono un uso moderato.
 
 Le frasi in `app/src/main/assets/voce` usano le voci Chirp 3 HD Callirrhoe (`1`) e Despina (`2`). Il nome di ogni file deriva dal testo della frase
 (`VoicePhrases.file`): una frase modificata va generata di nuovo, e una prova automatica verifica che non ne manchino.
@@ -105,8 +108,11 @@ Il progetto non ha un proprio server e non raccoglie dati. Per funzionare, l'app
 | Photon | Testo cercato e posizione |
 | FOSSGIS | Partenza, destinazione e strade da evitare |
 | Google Cloud Text-to-Speech (facoltativo) | Nomi delle vie e delle uscite del percorso |
+| Google Routes API (facoltativo) | Posizione, destinazione e alcuni punti del percorso, a ogni controllo del traffico |
 
-L'ultimo servizio si attiva solo inserendo nell'app una propria chiave Google, per ascoltare anche i nomi delle vie. La chiave resta cifrata sul telefono.
+I servizi di Google si attivano solo inserendo nell'app una propria chiave, che resta cifrata sul telefono. Il traffico va poi acceso dal menu: il suo uso è
+soggetto ai [Termini aggiuntivi di Google Maps](https://maps.google.com/help/terms_maps/) e alle
+[Norme sulla privacy di Google](https://policies.google.com/privacy). I tempi di Google restano in memoria solo durante il viaggio.
 Le destinazioni recenti sono salvate solo sul telefono.
 
 ## Licenze

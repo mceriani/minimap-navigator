@@ -29,7 +29,10 @@ android {
         buildConfigField("String", "SEARCH", "\"" + (testSearch ?: "https://photon.komoot.io/api/") + "\"")
         // Dove si prende la mappa: la pubblica ogni notte scripts/mappa/prepara.sh. Qualunque sito che dia i file va bene.
         buildConfigField("String", "MAP", "\"" + (testMap ?: "https://github.com/mceriani/minimap-navigator/releases/download/mappa") + "\"")
-        manifestPlaceholders["cleartext"] = listOf(testRoutes, testSearch, testMap).any { it?.startsWith("http://") == true }.toString()
+        // Google per le code: nelle prove uno finto, perché ogni richiesta vera si conta.
+        val testTraffic = System.getenv("PROVA_TRAFFICO")
+        buildConfigField("String", "TRAFFIC", "\"" + (testTraffic ?: "https://routes.googleapis.com/directions/v2:computeRoutes") + "\"")
+        manifestPlaceholders["cleartext"] = listOf(testRoutes, testSearch, testMap, testTraffic).any { it?.startsWith("http://") == true }.toString()
         buildConfigField("String", "GIT_SHA", "\"" + (commit?.take(7) ?: "locale") + "\"")
     }
 

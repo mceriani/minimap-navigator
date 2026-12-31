@@ -2,6 +2,7 @@
 #include <iostream>
 #include <vector>
 
+#include "minimap/pixels.h"
 #include "minimap/screen.h"
 
 using namespace minimap;
@@ -15,27 +16,33 @@ void check(bool ok, const char* what) {
 
 /** Lo schermo appena installato, senza telefono, con lo stesso ordine di main.cpp: prima quello che si sa, poi il dito, poi il fotogramma. */
 struct Display {
-    std::vector<uint32_t> a = std::vector<uint32_t>(Screen::kSheet * Screen::kSheet), b = a;
+    std::vector<uint32_t> a = std::vector<uint32_t>(Sheet::pixels(Screen::kSheet)), b = a;
     uint32_t* sheets[2] = {a.data(), b.data()};
     Screen screen{SessionConfig{}, sheets};
     Checks checks;
     uint32_t now = 1000;
     int repaired = 0, turned = 0;
-    bool down = false;
-    float x = 360, y = 0;
+    bool down = false, wasDown = false;
+    float x = 360, y = 0, wasX = 0, wasY = 0;
+    int at = 0;
 
     Display() {
         checks.version = "0";
         checks.touch = true;
         checks.radio = Checks::Good;
         screen.onRepairRadio = [this] { repaired++; };
-        screen.onTurn = [this](bool) { turned++; };
+        screen.onTurn = [this](uint8_t) { turned++; };
         run(2000);
     }
     void run(uint32_t ms) {
         for (const uint32_t end = now + ms; now < end; now += 33) {
             screen.checks(checks);
-            screen.finger(down, x, y, now);
+            // Il punto è quello che vede chi guarda; il tocco lo dà il pannello, che non sa come è montato. Un dito fermo resta dov'è anche se l'immagine gira.
+            if (down != wasDown || x != wasX || y != wasY) at = panelAt(static_cast<int>(x), static_cast<int>(y), Screen::kSide, screen.turn());
+            wasDown = down;
+            wasX = x;
+            wasY = y;
+            screen.finger(down, static_cast<float>(at % Screen::kSide), static_cast<float>(at / Screen::kSide), now);
             screen.plan(now);
         }
     }
@@ -58,6 +65,24 @@ int main() {
         d.press(kTurn);
         d.run(3300);
         check(d.turned == 1 && d.repaired == 0, "gira l'immagine: tre secondi");
+    }
+    {
+        Display d;
+        bool good = true;
+        for (const int next : {1, 2, 3, 0}) {
+            d.x = 200;
+            d.press(kTurn);
+            d.run(2800);
+            good = good && d.screen.turn() != next;
+            d.run(500);
+            good = good && d.screen.turn() == next;
+            // Il dito resta lì: dopo il giro sotto c'è un altro punto dell'immagine, e da solo non deve girare ancora.
+            d.run(5000);
+            good = good && d.screen.turn() == next;
+            d.down = false;
+            d.run(300);
+        }
+        check(good && d.turned == 4, "  ogni volta un quarto di giro, e il tasto risponde dove si vede in tutte e quattro le posizioni");
     }
     for (const float at : {kBoth, kTurn}) {
         Display d;

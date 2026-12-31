@@ -5,8 +5,10 @@ import it.minimapnav.DisplayDevice.Status
 /** A che punto è il display rotondo, a parole, per il menu. */
 data class DisplayState(
     val status: Status = Status.NONE,
-    /** L'immagine è girata di mezzo giro; null se non lo si sa, e allora non si può cambiare. */
-    val turned: Boolean? = null,
+    /** Quarti di giro dell'immagine in senso orario; null se non lo si sa, e allora non si può cambiare. */
+    val turn: Int? = null,
+    /** Il display sa girarla anche di un quarto. */
+    val quarters: Boolean = false,
     /** La versione del programma del display. */
     val version: String = "",
     /** Il permesso è già stato chiesto e non c'è: Android non lo chiede più. */
@@ -15,6 +17,9 @@ data class DisplayState(
     val light: Int = 0,
 ) {
     private val noPermission get() = refused && (status == Status.NONE || status == Status.NO_PERMISSION)
+
+    /** Si può scegliere da che parte stanno le prese USB, tra [SOCKETS]. Se no si può solo capovolgere. */
+    val anySide get() = turn != null && quarters
 
     /** Accanto al nome, nel primo menu. */
     val short: String get() = when (status) {
@@ -58,4 +63,12 @@ data class DisplayState(
     val leave get() = if (status == Status.LOOKING) "Ferma la ricerca" else "Scollega"
     /** C'è un display da lasciare, o una ricerca da fermare. */
     val paired get() = status !in listOf(Status.NONE, Status.NOT_FOUND, Status.NOT_PAIRED)
+
+    companion object {
+        /**
+         * Dove stanno le prese USB per chi guarda, e i quarti di giro in senso orario che ci vogliono perché lì l'immagine sia dritta. Nel verso del pannello le prese
+         * stanno sopra.
+         */
+        val SOCKETS = listOf("Sopra" to 0, "Destra" to 3, "Sotto" to 2, "Sinistra" to 1)
+    }
 }

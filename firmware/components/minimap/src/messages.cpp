@@ -331,7 +331,7 @@ Bytes write(const DeviceHello& m) {
 }
 
 Bytes write(const Status& m) {
-    return start(Type::Status).u16(m.scene).u8(m.framesPerSecond).u8(static_cast<uint8_t>(m.celsius)).u32(m.freeKb).u16(m.errors).u32(m.seconds).u8(m.turned).out;
+    return start(Type::Status).u16(m.scene).u8(m.framesPerSecond).u8(static_cast<uint8_t>(m.celsius)).u32(m.freeKb).u16(m.errors).u32(m.seconds).u8(verse(m.turn)).out;
 }
 
 Bytes writeMissing(uint16_t scene, const std::vector<bool>& missing) {

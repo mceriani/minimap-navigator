@@ -170,8 +170,9 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         if (now == null || shown || now.route != s.route) startScene()
     }
 
-    fun turn(turned: Boolean) {
-        if (connected && status?.turned != null) quick.add(DisplayMessages.turn(turned))
+    /** [quarters]: quarti di giro in senso orario. Quelli dispari un display di prima li rifiuterebbe come un messaggio rovinato: non glieli si manda. */
+    fun turn(quarters: Int) {
+        if (connected && status?.turn != null && (quarters % 2 == 0 || display?.quarters == true)) quick.add(DisplayMessages.turn(quarters))
     }
 
     fun update(f: Firmware) {

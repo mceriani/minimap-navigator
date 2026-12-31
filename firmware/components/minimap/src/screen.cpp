@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "minimap/font.h"
 
@@ -12,6 +13,7 @@ namespace {
 constexpr float kMiddle = Screen::kSide / 2.0f;
 constexpr float kHalfSheet = Screen::kSheet / 2.0f;
 constexpr int kBuildRows = 32;
+constexpr float kQuarter = 1.5707963f;
 
 // I tempi della tabella "Dati vecchi" del protocollo.
 constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
@@ -54,10 +56,10 @@ void pill(Drawing& d, const std::string& text, float y, float size) {
 
 Screen::Screen(SessionConfig config, uint32_t* sheets[2])
     : session_([&] {
-          config.turn = [this](bool t) { turnTo(t); };
+          config.turn = [this](uint8_t quarters) { turnTo(quarters); };
           return std::move(config);
       }()),
-      builder_(kSheet, kBuildRows) {
+      builder_(kSheet + Sheet::kSpare, kBuildRows) {
     for (int i = 0; i < 2; i++) sheets_[i] = std::make_unique<Sheet>(kSheet, sheets[i]);
 }
 
@@ -176,6 +178,14 @@ void Screen::plan(uint32_t now) {
             building_ = false;
         }
     }
+    if (quarter_ != ((turn_ & 1) != 0)) {
+        // Quello che è già disegnato è nell'altro verso.
+        quarter_ = !quarter_;
+        ready_.clear();
+        labels_.clear();
+        carSymbol_ = nullptr;
+        noticeText_.clear();
+    }
     situation(now);
     watchHold(now);
     // Il telefono sa che una scena è sullo schermo quando lo è davvero.
@@ -275,6 +285,12 @@ void Screen::map(const Moment& m, uint32_t) {
     v_ = fixed(v);
     du_ = fixed(cs);
     dv_ = fixed(sn);
+    if (quarter_) {
+        // Lungo una riga del pannello si scende nell'immagine: si parte dal fondo e si va dove prima si andava in basso.
+        u_ -= (kSide - 1) * dv_;
+        v_ += (kSide - 1) * du_;
+        du_ = std::exchange(dv_, -du_);
+    }
     outside_ = style.background;
     if (!view_.dim && m.pose.brightness != 255) brightness_ = std::clamp<int>(m.pose.brightness, 5, 100);
     else if (!view_.dim) brightness_ = 100;
@@ -341,7 +357,7 @@ void Screen::vectors(const Moment& m) {
         }
         vectors_.paint(o.pass.color, o.pass.alpha);
     }
-    frame_.place(vectors_, c, kSide, kSide);
+    frame_.place(vectors_, {c.at, drawnAt(c.car), quarter_ ? c.turn + kQuarter : c.turn, c.scale}, kSide, kSide);
 }
 
 const Sprite* Screen::sprite(const MapScene::Sign& s, bool mayMake) {
@@ -372,6 +388,7 @@ const Sprite* Screen::sprite(const MapScene::Sign& s, bool mayMake) {
         if (oldest->second.used == planned_) return nullptr;
         labels_.erase(oldest);
     }
+    if (quarter_) d.quarter(0);
     Label& l = labels_[key];
     l.sprite = Sprite(d);
     l.used = planned_;
@@ -461,7 +478,9 @@ void Screen::place(const Moment& m, uint32_t passed) {
         c.seen->at = planned_;
         if (s == nullptr) continue;
         const float room = c.sign->text.empty() ? 2 : 8;
-        const Box b = {c.at.x + s->left() - room, c.at.y + s->top() - room, c.at.x + s->right() + room, c.at.y + s->bottom() + room};
+        // Il disegno può essere già girato: qui conta l'ingombro che si vede.
+        const float left = quarter_ ? s->top() : s->left(), top = quarter_ ? -s->right() : s->top(), right = quarter_ ? s->bottom() : s->right(), bottom = quarter_ ? -s->left() : s->bottom();
+        const Box b = {c.at.x + left - room, c.at.y + top - room, c.at.x + right + room, c.at.y + bottom + room};
         // Tutto dentro il cerchio: mezzo nome non serve.
         const float ex = std::max(std::fabs(b.x0 - kMiddle), std::fabs(b.x1 - kMiddle)), ey = std::max(std::fabs(b.y0 - kMiddle), std::fabs(b.y1 - kMiddle));
         bool fits = std::hypot(ex, ey) < kMiddle && std::none_of(taken.begin(), taken.end(), [&](const Box& t) { return t.touches(b); });
@@ -473,7 +492,7 @@ void Screen::place(const Moment& m, uint32_t passed) {
         c.seen->alpha = std::clamp(c.seen->alpha + (fits ? step : -step), 0.0f, 255.0f);
         const int alpha = static_cast<int>(c.seen->alpha) * c.sign->pass->color.alpha / 255;
         // Mentre spariscono restano dove sono, ma non sotto le scritte.
-        if (alpha > 0) placed_.push_back({s, c.at, alpha});
+        if (alpha > 0) placed_.push_back({s, drawnAt(c.at), alpha});
     }
     for (auto it = seen_.begin(); it != seen_.end();) it = it->second.at != planned_ ? seen_.erase(it) : std::next(it);
     // I primi stanno sopra.
@@ -481,6 +500,11 @@ void Screen::place(const Moment& m, uint32_t passed) {
 }
 
 // ---------------------------------------------------------------- interfaccia
+
+Overlay Screen::ready(Drawing& d) const {
+    if (quarter_) d.quarter(kSide);
+    return Overlay(d, kSide, kSide);
+}
 
 void Screen::dress(Drawing& d, const Element& e) const {
     const float x = quarters(e.x), y = quarters(e.y), size = quarters(e.size);
@@ -528,7 +552,7 @@ void Screen::prepareGroup(Ready& r, const std::shared_ptr<const Group>& g) {
         else if (e.kind == Element::Free) r.free.push_back(z);
         else dress(d, e);
     }
-    r.overlay = Overlay(d, kSide, kSide);
+    r.overlay = ready(d);
 }
 
 void Screen::overlays(uint32_t now) {
@@ -572,12 +596,12 @@ void Screen::notice(uint32_t now) {
             const float side = static_cast<float>(symbol->side) / 16 * static_cast<float>(style.pixelsPerDp) / 256;
             Drawing d;
             addSymbol(d, *symbol, at, side, 0, kWhite);
-            car_ = Overlay(d, kSide, kSide);
+            car_ = ready(d);
             Symbol grey = *symbol;
             for (SymbolPart& p : grey.parts) p.color.rgb = blend(p.color.rgb, 0x6b7280, 170);
             d.clear();
             addSymbol(d, grey, at, side, 0, {0x9aa0a8, 255});
-            greyCar_ = Overlay(d, kSide, kSide);
+            greyCar_ = ready(d);
         }
         // L'auto sta sotto le scritte: se una le finisce sopra deve restare leggibile.
         if (symbol != nullptr) shown_.insert(shown_.begin(), {view_.greyCar ? &greyCar_ : &car_, 255});
@@ -589,7 +613,7 @@ void Screen::notice(uint32_t now) {
         Drawing d;
         addRoundRect(d.rings(), zone_.x, zone_.y, zone_.w, zone_.h, std::min(zone_.w, zone_.h) * 0.3f);
         d.paint(0xffffff, 70);
-        pressed_ = Overlay(d, kSide, kSide);
+        pressed_ = ready(d);
         shown_.push_back({&pressed_, 255});
     }
 
@@ -609,7 +633,7 @@ void Screen::notice(uint32_t now) {
     }
     spotted_ = false;
     if (view_.notice == View::Check) {
-        checkup_.update(checks_, touched_);
+        checkup_.update(checks_, touched_, turn_);
         shown_.push_back({&checkup_.picture(), 255});
         shown_.push_back({&checkup_.words(), 255});
         if (down_) {
@@ -647,7 +671,7 @@ void Screen::notice(uint32_t now) {
         } else if (!text.empty()) {
             pill(d, text, view_.notice == View::NoAnswer ? 330 : 300, 32);
         }
-        notice_ = Overlay(d, kSide, kSide);
+        notice_ = ready(d);
         d.clear();
         if (hold != nullptr) {
             const bool small = view_.notice == View::Check;
@@ -655,7 +679,7 @@ void Screen::notice(uint32_t now) {
             d.paint(0x262930, 255);
             addLabel(d, hold, Face::Medium, 26, {kMiddle, holdY() + (small ? 38 : 47)}, 1, small ? 370 : 300, kSoft, 0, kInk);
         }
-        hold_ = Overlay(d, kSide, kSide);
+        hold_ = ready(d);
     }
     if (!notice_.empty()) shown_.push_back({&notice_, 255});
     if (hold != nullptr) {
@@ -688,17 +712,18 @@ void Screen::watchHold(uint32_t now) {
 
 // ---------------------------------------------------------------- dito
 
-void Screen::turnTo(bool t) {
-    if (t == turned_) return;
-    turned_ = t;
-    if (onTurn) onTurn(t);
+void Screen::turnTo(uint8_t quarters) {
+    if (quarters == turn_) return;
+    turn_ = quarters & 3;
+    if (onTurn) onTurn(turn_);
 }
 
 void Screen::finger(bool down, float x, float y, uint32_t now) {
-    if (turned_) {
+    if (upsideDown()) {
         x = kSide - 1 - x;
         y = kSide - 1 - y;
     }
+    if ((turn_ & 1) != 0) x = std::exchange(y, kSide - 1 - x);
     if (!down) for (auto& [action, a] : arms_) a.lifted = true;
     const bool pressed = down && !down_, released = !down && down_;
     down_ = down;
@@ -722,7 +747,8 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
     if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
         holdSince_ = 0;
         if (view_.notice == View::Check) {
-            turnTo(!turned_);
+            // Le prese passano dall'alto a sinistra, in basso, a destra.
+            turnTo((turn_ + 1) & 3);
         } else {
             const auto& act = view_.notice == View::Repair ? onRepairRadio : onForgetPhone;
             if (act) act();
@@ -772,7 +798,7 @@ void Screen::draw(Raster& raster, uint32_t* pixels) const {
     const Strip s = {pixels, kSide, top, rows};
     for (const Placed& p : placed_) p.sprite->draw(s, p.at, p.alpha);
     for (const Shown& o : shown_) o.overlay->draw(s, o.alpha);
-    if (spotted_) spot_.draw(s, fingerAt_, 255);
+    if (spotted_) spot_.draw(s, drawnAt(fingerAt_), 255);
 }
 
 }  // namespace minimap

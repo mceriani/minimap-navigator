@@ -313,8 +313,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         trafficTrouble = journey.traffic.trouble,
         phoneMap = PhoneMap.state(),
         // L'emulatore non ha il Bluetooth: per vedere la pagina con il display collegato lo si finge.
-        display = if (GoogleRoutes.FAKE && intent.getBooleanExtra("display_finto", false)) DisplayState(DisplayDevice.Status.READY, false, "0.0.0", light = display.light)
-        else DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(), refused = display.asked && !DisplayDevice.allowed(this), light = display.light),
+        display = if (GoogleRoutes.FAKE && intent.getBooleanExtra("display_finto", false)) DisplayState(DisplayDevice.Status.READY, 0, true, "0.0.0", light = display.light)
+        else DisplayState(display.status, display.turn, display.hello?.quarters == true, display.hello?.p4.orEmpty(), refused = display.asked && !DisplayDevice.allowed(this), light = display.light),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -349,7 +349,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             AlertDialog.Builder(this@MainActivity).setMessage("Scollego il display? Per usarlo di nuovo andrà collegato da capo.")
                 .setPositiveButton("Scollega") { _, _ -> display.forget() }.setNegativeButton("Annulla", null).show()
         }
-        override fun turnDisplay(turned: Boolean) { display.turn(turned) }
+        override fun turnDisplay(quarters: Int) { display.turn(quarters) }
         override fun lightDisplay(correction: Int) {
             display.light = correction
             prefs.edit().putInt("display_light", correction).apply()

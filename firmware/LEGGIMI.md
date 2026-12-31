@@ -74,7 +74,7 @@ Misurata nell'emulatore con la 0.1.3; in KB, solo quella che può usare anche la
 lo dicono i messaggi dell'accensione, passo per passo.
 
 Il pezzo intero più grande, prima degli ultimi due, è di 94 KB: ne serve uno da 30. Le ultime due righe non sono misurate, vengono dal codice di ESP-Hosted. Nella memoria esterna stanno le tre immagini del pannello, i due fogli
-della mappa, i loro segni (128 KB l'uno) e chi li prepara: li usa solo chi disegna una mappa nuova, non ogni fotogramma.
+della mappa, da 4,25 MB l'uno, i loro segni (128 KB l'uno) e chi li prepara: li usa solo chi disegna una mappa nuova, non ogni fotogramma.
 
 ## Se il display non parte
 
@@ -105,19 +105,26 @@ Riavvia fino a tre volte, poi resta acceso con lo schermo nero: il Bluetooth e l
 
 La causa è il passo dell'accensione (`kSteps` in `main/board.cpp`) e l'errore, oppure `bloccato` se non ha mai risposto. Si riprova staccando la corrente, o con un programma nuovo.
 
-## Schermo montato con le prese in alto
+## Da che parte stanno le prese
 
-L'immagine e il tocco si girano di mezzo giro tenendo premuto il tasto in basso nella prova dello schermo, oppure dall'app: Menu, Display, "Gira l'immagine". Il display se lo ricorda anche
-spento.
+Nel verso del pannello le prese USB stanno in alto: si parte così. Lo schermo si può montare anche con le prese a destra, in basso o a sinistra, e l'immagine e il tocco si girano insieme:
+
+- nella prova dello schermo, tenendo premuto il tasto in basso: ogni volta un quarto di giro, e le prese passano dall'alto a sinistra, in basso, a destra. "PRESE USB QUI" sta sempre dalla loro parte;
+- dall'app: Menu, Display, "Gira l'immagine: dove vedi le prese USB?".
+
+Il display se lo ricorda anche spento, negli appunti, con i numeri di `verse` (`minimap/messages.h`): 0 e 1 sono gli stessi di quando si girava solo di mezzo giro, quindi aggiornando l'immagine resta com'era. Il verso resta anche
+in una memoria che i riavvii non cancellano, per la frase del modo minimo quando gli appunti non si aprono; se in più è mancata la corrente la frase esce nel verso del pannello.
+
+Tornando a un firmware prima della 0.1.4 con le prese di lato, quello mostra l'immagine girata di mezzo giro.
 
 ## Che cosa non è ancora provato
 
-Su una scheda vera (chip 3.2) ha girato solo la 0.1.0, che si fermava appena acceso il pannello: pannello, tocco e termometro rispondono, la memoria esterna c'è. **Tutto il resto non ha ancora girato su una scheda vera**, e il firmware per i chip prima della 3.0 nemmeno nell'emulatore. Restano da provare lì:
+Su una scheda vera (chip 3.2) la 0.1.3 parte: l'immagine è nitida e non specchiata, i colori sono giusti, il tocco segue il dito anche con l'immagine a rovescio, la radio con il programma di fabbrica risponde e il Bluetooth si accende. **Il resto non ha ancora girato su una scheda vera**, e il firmware per i chip prima della 3.0 nemmeno nell'emulatore. Restano da provare lì:
 
-- colori, tocco, regolazione della luce: quanto si legge al sole e quanto disturba di notte (i valori stanno tutti in `DisplayLight.kt`, nell'app);
+- lo schermo girato di lato, regolazione della luce: quanto si legge al sole e quanto disturba di notte (i valori stanno tutti in `DisplayLight.kt`, nell'app);
 - fotogrammi al secondo e quanto è occupata la memoria esterna (tre immagini da 1,5 MB lette di continuo dal pannello);
 - Bluetooth: abbinamento, velocità vera, convivenza con l'audio verso l'autoradio;
-- che il C6 di fabbrica risponda, e i suoi aggiornamenti: finché non sono provati il display non dichiara di saperli fare;
+- gli aggiornamenti del C6: finché non sono provati il display non dichiara di saperli fare;
 - display spento e riacceso, telefono riavviato: devono ricollegarsi da soli, senza toccare niente;
 - il C6 che si blocca durante un viaggio;
 - temperatura al sole e leggibilità.

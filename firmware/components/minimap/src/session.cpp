@@ -181,10 +181,10 @@ void Session::message(uint8_t channel, const Bytes& m, uint16_t crc, uint32_t no
             break;
         }
         case Type::Turn: {
-            const uint8_t turned = r.u8();
-            good = !r.bad() && turned <= 1;
+            const uint8_t v = r.u8();
+            good = !r.bad() && v <= 3;
             if (!good) break;
-            if (config_.turn) config_.turn(turned == 1);
+            if (config_.turn) config_.turn(verse(v));
             // L'app lo deve sapere subito, non tra due secondi.
             statusAt_ = now - kStatusMs;
             break;

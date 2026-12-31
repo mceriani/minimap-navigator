@@ -11,7 +11,8 @@
  *   A                   spento e riacceso
  *   B radio bluetooth tocco riparazione percento
  *                       quello che il display sa di sé: 0 aspetta, 1 bene, 2 male; tocco 0 o 1; riparazione come in [Checks::Repair]. "R" se si conferma la riscrittura
- *   G 0 o 1             il verso salvato all'accensione: 1 = girato. "G 1" anche come risposta, quando cambia da solo
+ *   G da 0 a 3          il verso salvato all'accensione, in quarti di giro in senso orario; poi serve un fotogramma. Anche come risposta, quando cambia da solo
+ *   V CAPACITÀ          dalla prossima accensione dice di saper fare questo, come un firmware di prima
  *   K CODICE            mostra il codice di abbinamento
  * Il foglio della mappa si prepara ogni 300 ms, come se ci volesse quel tempo.
  */
@@ -68,25 +69,26 @@ private:
 };
 
 struct Device {
-    std::vector<uint32_t> memory[2] = {std::vector<uint32_t>(Screen::kSheet * Screen::kSheet), std::vector<uint32_t>(Screen::kSheet * Screen::kSheet)};
+    std::vector<uint32_t> memory[2] = {std::vector<uint32_t>(Sheet::pixels(Screen::kSheet)), std::vector<uint32_t>(Sheet::pixels(Screen::kSheet))};
     FakeUpdater updater;
     std::unique_ptr<Screen> screen;
-    bool turned = false;
-    uint32_t boot = 100, builtAt = 0;
+    /** Quarti di giro in senso orario. */
+    int turn = 0;
+    uint32_t boot = 100, builtAt = 0, can = kCapabilities;
 
     void start() {
         SessionConfig c;
-        c.hello = {boot++, 0b1100, 720, 720, 8192, 4 * 1024 * 1024, 32767, 301, "prova", "prova"};
+        c.hello = {boot++, can, 720, 720, 8192, 4 * 1024 * 1024, 32767, 301, "prova", "prova"};
         c.send = [](const Bytes& b) { hex(b); return true; };
-        c.status = [this] { return Status{0, 30, 40, 20000, 0, 1, screen->turned()}; };
+        c.status = [this] { return Status{0, 30, 40, 20000, 0, 1, screen->turn()}; };
         c.updater = &updater;
         uint32_t* sheets[2] = {memory[0].data(), memory[1].data()};
         screen = std::make_unique<Screen>(std::move(c), sheets);
         // Come la memoria della scheda: resta anche spegnendo.
-        screen->turned(turned);
-        screen->onTurn = [this](bool t) {
-            turned = t;
-            std::cout << "G " << t << "\n";
+        screen->turn(turn);
+        screen->onTurn = [this](uint8_t t) {
+            turn = t;
+            std::cout << "G " << turn << "\n";
         };
     }
 };
@@ -140,7 +142,7 @@ int main() {
             std::ofstream out(text, std::ios::binary);
             out << "P6 720 720 255\n";
             // Come arriva al pannello della scheda: blu, verde, rosso, e girata se serve.
-            const bool turned = d.screen->turned();
+            const bool turned = d.screen->upsideDown();
             std::vector<uint32_t> panel(720 * 720 * 3 / 4);
             for (int y = 0; y < 720; y++) packRow(&pixels[static_cast<size_t>(y) * 720], &panel[static_cast<size_t>(turned ? 719 - y : y) * 540], 720, turned);
             const uint8_t* const bytes = reinterpret_cast<const uint8_t*>(panel.data());
@@ -158,8 +160,8 @@ int main() {
             in >> text;
             d.screen->pairing(text);
         } else if (what == "G") {
-            in >> d.turned;
-            d.screen->turned(d.turned);
+            in >> d.turn;
+            d.screen->turn(d.turn);
         } else if (what == "B") {
             int radio = 0, bluetooth = 0, touch = 1, repair = 0;
             Checks c;
@@ -173,6 +175,8 @@ int main() {
             c.repair = static_cast<Checks::Repair>(repair);
             d.screen->checks(c);
             d.screen->onRepairRadio = [] { std::cout << "R\n"; };
+        } else if (what == "V") {
+            in >> d.can;
         } else if (what == "A") {
             d.start();
         } else if (what == "S") {

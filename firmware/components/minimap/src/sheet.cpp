@@ -89,12 +89,12 @@ void Sheet::sample(uint32_t* out, int count, int32_t u, int32_t v, int32_t du, i
         past++;
     }
     const uint32_t* const pixels = pixels_;
-    const int side = side_;
+    const int stride = stride_;
     // 7 passi in 8 pixel: vale finché un passo non è più lungo di 8/7.
     const bool shrunk = std::max(std::abs(du), std::abs(dv)) > 65536 * 8 / 7;
     const uint32_t wide = shrunk ? 0 : kWide4;
     for (uint32_t* const end = out + count; out < end; u += du, v += dv) {
-        const uint32_t* p = pixels + (v >> 16) * side + (u >> 16);
+        const uint32_t* p = pixels + (v >> 16) * stride + (u >> 16);
         const uint32_t a = p[0];
         if (a & kPlain) {
             const uint32_t color = a & kColor;
@@ -111,7 +111,7 @@ void Sheet::sample(uint32_t* out, int count, int32_t u, int32_t v, int32_t du, i
         }
         // Prima in orizzontale e poi in verticale, rosso e blu insieme.
         const uint32_t fx = static_cast<uint32_t>(u >> 8) & 255, fy = static_cast<uint32_t>(v >> 8) & 255;
-        *out++ = blend(blend(a, p[1], fx), blend(p[side], p[side + 1], fx), fy);
+        *out++ = blend(blend(a, p[1], fx), blend(p[stride], p[stride + 1], fx), fy);
     }
     while (past-- > 0) *out++ = outside;
 }

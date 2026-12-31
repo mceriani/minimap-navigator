@@ -49,8 +49,8 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Versioni e capacità del display collegato. */
     var hello: FromDisplay.Hello? = null
         private set
-    /** L'immagine è girata di mezzo giro; null finché il display non lo dice. */
-    var turned: Boolean? = null
+    /** Quarti di giro dell'immagine in senso orario; null finché il display non lo dice. */
+    var turn: Int? = null
         private set
     /** Il permesso è stato chiesto e Android ha risposto, da quando l'app è aperta. */
     var asked = false
@@ -94,8 +94,8 @@ class Display private constructor(private val app: Context) : NavigationListener
         }
         override fun told(s: FromDisplay.Status) {
             main.post {
-                if (turned == s.turned) return@post
-                turned = s.turned
+                if (turn == s.turn) return@post
+                turn = s.turn
                 changed?.invoke(status)
             }
         }
@@ -166,8 +166,8 @@ class Display private constructor(private val app: Context) : NavigationListener
         }
     }
 
-    /** Per chi monta lo schermo con le prese dall'altra parte. Il display se lo ricorda. */
-    fun turn(turned: Boolean) = handler.post { link.turn(turned) }
+    /** Per chi monta lo schermo con le prese da un'altra parte: quarti di giro in senso orario. Il display se lo ricorda. */
+    fun turn(quarters: Int) = handler.post { link.turn(quarters) }
 
     fun forget() = handler.post { device.forget() }
 
@@ -178,7 +178,7 @@ class Display private constructor(private val app: Context) : NavigationListener
         status = s
         if (s != DisplayDevice.Status.READY) {
             hello = null
-            turned = null
+            turn = null
             // Nessuno le guarda: la memoria serve al resto. Dal thread del display, dopo l'ultimo disegno chiesto.
             if (before == DisplayDevice.Status.READY) handler.post { tiles.want(emptyList(), NearTiles.DISPLAY) }
         }

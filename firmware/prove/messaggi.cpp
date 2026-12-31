@@ -40,7 +40,7 @@ static Bytes fromDisplay(const std::string& name) {
     if (name == "display-tocco") return writeTouch(7, 1, 0x01020304);
     if (name == "display-mostrata") return writeShown(513);
     if (name == "display-perso") return writeLost(2, LostReason::Crc);
-    if (name == "display-stato") return write(Status{513, 28, -5, 12345, 3, 86400, true});
+    if (name == "display-stato") return write(Status{513, 28, -5, 12345, 3, 86400, 2});
     if (name == "display-firmware") return writeUpdate(1, 3, 65536, 6);
     return {};
 }

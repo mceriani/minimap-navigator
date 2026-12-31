@@ -60,8 +60,8 @@ interface MenuCommands {
     /** Cerca il display e lo abbina, chiedendo prima il permesso se manca. */
     fun connectDisplay()
     fun forgetDisplay()
-    /** Gira di mezzo giro quello che si vede sul display. */
-    fun turnDisplay(turned: Boolean)
+    /** Gira quello che si vede sul display, di tanti quarti di giro in senso orario. */
+    fun turnDisplay(quarters: Int)
     /** La luce del display, in passi di [DisplayLight]. Chiamata anche mentre il dito trascina. */
     fun lightDisplay(correction: Int)
 }
@@ -224,7 +224,12 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
     private fun display(d: DisplayState) {
         for (t in d.long) rows.addView(ui.text(t, 16f, Color.WHITE).apply { setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(10)) })
         if (d.canConnect) rows.addView(ui.wide(MenuIcon.DISPLAY, d.connect, Color.WHITE) { run.connectDisplay(); refresh() })
-        d.turned?.let { t -> rows.addView(ui.switch("Gira l'immagine", t, "Se la vedi sottosopra") { run.turnDisplay(!t) }) }
+        d.turn?.let { t ->
+            if (d.anySide) {
+                rows.addView(ui.title("Gira l'immagine: dove vedi le prese USB?"))
+                rows.addView(ui.choice(DisplayState.SOCKETS.map { it.first }, DisplayState.SOCKETS.indexOfFirst { it.second == t }) { run.turnDisplay(DisplayState.SOCKETS[it].second) })
+            } else rows.addView(ui.switch("Gira l'immagine", t == 2, "Se la vedi sottosopra") { run.turnDisplay(if (t == 2) 0 else 2) })
+        }
         if (d.paired) rows.addView(ui.slider("Luminosità", DisplayLight.STEPS, d.light, DisplayLight::words, { dragging = it; if (!it) refresh() }, run::lightDisplay))
         if (d.paired) rows.addView(ui.wide(MenuIcon.CLOSE, d.leave, RED) { run.forgetDisplay() })
     }
@@ -358,7 +363,7 @@ class MenuParts(private val context: Context) {
 
     fun title(t: String): View = text(t, 14f, SOFT).apply { setPadding(px(8), px(12), 0, px(6)); isAccessibilityHeading = true }
 
-    /** Due scelte una accanto all'altra. */
+    /** Le scelte una accanto all'altra. */
     fun choice(names: List<String>, chosen: Int, tap: (Int) -> Unit): View = LinearLayout(context).apply {
         background = card(TILE, 16)
         setPadding(px(4), px(4), px(4), px(4))

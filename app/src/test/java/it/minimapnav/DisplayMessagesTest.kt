@@ -115,7 +115,8 @@ class DisplayMessagesTest {
             " | tasto 109,368 132x168 azione 1 gettone 4294967295 | libera 0,0 15x15")
         add("gruppo-vuoto", DisplayMessages.group(DisplayGroup(9, emptyList())), "GRUPPO 9 durata 0.0 fino a 0.0 percorso 0")
         add("esito", DisplayMessages.touchResult(7, 2), "ESITO 7 2")
-        add("verso", DisplayMessages.turn(true), "VERSO 1")
+        add("verso", DisplayMessages.turn(2), "VERSO 1")
+        add("verso-quarto", DisplayMessages.turn(1), "VERSO 2")
         val sha = ByteArray(32) { it.toByte() }
         add("firmware-inizio", DisplayMessages.updateBegin(1, 1234567, sha, "1.3.0"), "FIRMWARE INIZIO parte 1 lungo 1234567 sha 00..1f versione '1.3.0'")
         add("firmware-blocco", DisplayMessages.updateBlock(8, ByteArray(20) { it.toByte() }, 12), "FIRMWARE BLOCCO 8 lungo 12")
@@ -133,7 +134,7 @@ class DisplayMessagesTest {
         Triple("display-tocco", "8407000104030201", FromDisplay.Touch(7, 1, 0x01020304)),
         Triple("display-mostrata", "850102", FromDisplay.Shown(513)),
         Triple("display-perso", "860203", FromDisplay.Lost(2, 3)),
-        Triple("display-stato", "8701021cfb3930000003008051010001", FromDisplay.Status(513, 28, -5, 12345, 3, 86400, true)),
+        Triple("display-stato", "8701021cfb3930000003008051010001", FromDisplay.Status(513, 28, -5, 12345, 3, 86400, 2)),
         Triple("display-firmware", "a001030000010006", FromDisplay.Update(1, 3, 65536, 6)))
 
     private fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
@@ -150,7 +151,7 @@ class DisplayMessagesTest {
         for ((name, hex, m) in fromDisplay) {
             assertEquals(name, m, FromDisplay.read(bytes(hex)))
             // Un firmware di prima, che non si può girare.
-            if (m is FromDisplay.Status) assertEquals(m.copy(turned = null), FromDisplay.read(bytes(hex.dropLast(2))))
+            if (m is FromDisplay.Status) assertEquals(m.copy(turn = null), FromDisplay.read(bytes(hex.dropLast(2))))
             // Un campo in più in fondo, da un firmware più nuovo, non dà fastidio.
             assertEquals(name, m, FromDisplay.read(bytes(hex) + 1 + 2))
             // Troncato non dà mai valori inventati.

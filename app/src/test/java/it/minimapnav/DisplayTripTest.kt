@@ -381,40 +381,67 @@ class DisplayTripTest {
         }
     }
 
-    /** Lo schermo montato a rovescio: gira l'immagine, gira il tocco, e resta così anche spegnendo. */
+    /** Lo schermo montato con le prese a sinistra, in basso o a destra: gira l'immagine, gira il tocco, e resta così anche spegnendo. */
     @Test fun loSchermoGirato() {
         assumeTrue(DisplayScreen.program != null)
+        for (quarters in 1..3) {
+            val d = Drive(listOf(p(0.0, 0.0), p(0.0, 480.0), p(1200.0, 480.0)))
+            // Dove finisce sul pannello un punto di quello che si vede.
+            fun panel(x: Int, y: Int) = when (quarters) { 1 -> 719 - y to x; 2 -> 719 - x to 719 - y; else -> y to 719 - x }
+            d.untilGood("inizio", 8000)
+            d.run(3000)
+            assertEquals("il display dice che è nel verso del pannello", 0, d.link.status?.turn)
+            d.link.turn(quarters)
+            d.run(400)
+            assertEquals("l'app lo sa subito", quarters, d.link.status?.turn)
+            d.run(1000)
+            // Nello stesso istante, girata e dritta. I nomi delle vie si rifanno due per fotogramma.
+            val turned = d.picture()
+            d.device.ask("G 0")
+            repeat(30) { d.device.ask("F ${d.now}") }
+            val straight = d.picture()
+            assertTrue("cambia qualcosa", !turned.contentEquals(straight))
+            var different = 0
+            for (y in 0 until 720) for (x in 0 until 720) {
+                // Sul bordo del cerchio mezzo pixel c'è o non c'è.
+                if ((x - 359.5) * (x - 359.5) + (y - 359.5) * (y - 359.5) > 358.0 * 358) continue
+                val (px, py) = panel(x, y)
+                if ((0..2).any { c -> kotlin.math.abs((straight[(y * 720 + x) * 3 + c].toInt() and 255) - (turned[(py * 720 + px) * 3 + c].toInt() and 255)) > 24 }) different++
+            }
+            assertTrue("$quarters quarti: $different pixel diversi", different < 60)
+            d.device.ask("G $quarters")
+
+            while (d.nav.wanted != Ask.OFF_ROUTE) d.run(100)
+            d.run(1500)
+            d.untilGood("percorso nuovo", 6000)
+            d.run(1500)
+            // Gli stessi tasti di sempre, dove si vedono adesso.
+            for ((x, y) in listOf(175 to 434, 545 to 434)) panel(x, y).let { (px, py) -> d.tap(px, py) }
+            assertEquals("il tocco è girato con l'immagine", 1, d.closed)
+
+            d.fall()
+            d.device.ask("A")
+            d.untilGood("riacceso", 10_000)
+            d.run(2500)
+            assertEquals("riacceso è ancora girato", quarters, d.link.status?.turn)
+        }
+    }
+
+    /** Un display con un programma di prima della 0.1.4: si può solo capovolgere, e un quarto di giro non gli arriva nemmeno. */
+    @Test fun unDisplayDiPrimaSiPuoSoloCapovolgere() {
+        assumeTrue(DisplayScreen.program != null)
         val d = Drive(listOf(p(0.0, 0.0), p(0.0, 480.0), p(1200.0, 480.0)))
+        d.device.ask("V 12")
+        d.device.ask("A")
         d.untilGood("inizio", 8000)
         d.run(3000)
-        val before = d.picture()
-        assertEquals("il display dice che è dritto", false, d.link.status?.turned)
-        d.link.turn(true)
+        assertEquals(false, d.link.display?.quarters)
+        d.link.turn(1)
         d.run(400)
-        assertEquals("l'app lo sa subito", true, d.link.status?.turned)
-        // Nello stesso istante, girata e dritta.
-        val turned = d.picture()
-        d.device.ask("G 0")
-        val straight = d.picture()
-        assertTrue("cambia qualcosa", !turned.contentEquals(straight))
-        for (i in 0 until 720 * 720) for (c in 0..2) assertEquals("punto $i", straight[i * 3 + c], turned[(720 * 720 - 1 - i) * 3 + c])
-        assertEquals(before.size, turned.size)
-        d.device.ask("G 1")
-
-        while (d.nav.wanted != Ask.OFF_ROUTE) d.run(100)
-        d.run(1500)
-        d.untilGood("percorso nuovo", 6000)
-        d.run(1500)
-        // Gli stessi tasti di sempre, dall'altra parte.
-        d.tap(719 - 175, 719 - 434)
-        d.tap(719 - 545, 719 - 434)
-        assertEquals("il tocco è girato con l'immagine", 1, d.closed)
-
-        d.fall()
-        d.device.ask("A")
-        d.untilGood("riacceso", 10_000)
-        d.run(2500)
-        assertEquals("riacceso è ancora girato", true, d.link.status?.turned)
+        assertEquals(0, d.link.status?.turn)
+        d.link.turn(2)
+        d.run(400)
+        assertEquals(2, d.link.status?.turn)
     }
 
     /** Di giorno, senza segnale come in galleria, la luce non si muove. Di notte è bassa, e il cursore la corregge. */

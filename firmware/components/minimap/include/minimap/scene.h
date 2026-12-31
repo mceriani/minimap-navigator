@@ -62,7 +62,7 @@ struct MapScene {
 
 /**
  * Prepara una scena sul foglio. Ci mette qualche decimo di secondo: va fatto in sottofondo. Se [stop] diventa vero smette prima e dà nullptr. [raster] è largo
- * quanto il foglio.
+ * quanto una riga intera del foglio, [Sheet::stride].
  */
 std::shared_ptr<const MapScene> prepare(std::shared_ptr<const SceneParts> parts, World centre, Sheet& sheet, Raster& raster, int rows, const std::atomic<bool>& stop);
 

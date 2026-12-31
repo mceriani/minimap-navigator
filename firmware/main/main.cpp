@@ -101,7 +101,7 @@ public:
     }
     void paint(uint8_t* image) {
         image_ = image;
-        turned_ = screen_.turned();
+        turned_ = screen_.upsideDown();
         next_ = 0;
         caller_ = xTaskGetCurrentTaskHandle();
         xTaskNotifyGive(helper_);
@@ -288,21 +288,36 @@ void openStorage() {
 }
 
 const char* const kChoices = "scelte";
+/** Come [verse]: chi aveva scelto quando c'erano solo dritta e mezzo giro, 0 e 1, ritrova quello che aveva. */
 const char* const kTurned = "girato";
+/** Il verso in una memoria che resta riavviando, per quando gli appunti non si aprono: la frase del modo minimo deve essere dritta anche allora. */
+RTC_NOINIT_ATTR struct {
+    uint32_t turn, check;
+} keptTurn;
+constexpr uint32_t kKept = 0x7e4505a1;
 
-bool savedTurn() {
+void keepTurn(uint8_t quarters) { keptTurn = {quarters, quarters ^ kKept}; }
+
+/** Quarti di giro in senso orario. */
+uint8_t savedTurn() {
     nvs_handle_t h;
     uint8_t v = 0;
-    if (nvs_open(kChoices, NVS_READONLY, &h) != ESP_OK) return false;
-    nvs_get_u8(h, kTurned, &v);
-    nvs_close(h);
-    return v != 0;
+    const esp_err_t e = nvs_open(kChoices, NVS_READONLY, &h);
+    // Senza appunti vale l'ultimo verso visto. Se si aprono e non c'è scritto niente nessuno ha ancora scelto.
+    if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) return (keptTurn.turn ^ kKept) == keptTurn.check ? keptTurn.turn & 3 : 0;
+    if (e == ESP_OK) {
+        nvs_get_u8(h, kTurned, &v);
+        nvs_close(h);
+    }
+    keepTurn(v <= 3 ? verse(v) : 0);
+    return keptTurn.turn;
 }
 
-void saveTurn(bool turned) {
+void saveTurn(uint8_t quarters) {
+    keepTurn(quarters);
     nvs_handle_t h;
     if (nvs_open(kChoices, NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_set_u8(h, kTurned, turned) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGE(TAG, "il verso dell'immagine non si è potuto salvare");
+    if (nvs_set_u8(h, kTurned, verse(quarters)) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGE(TAG, "il verso dell'immagine non si è potuto salvare");
     nvs_close(h);
 }
 
@@ -355,18 +370,18 @@ void startRadio() {
     boot::restart();
 }
 
-SessionConfig sessionConfig(std::function<bool()> turned) {
+SessionConfig sessionConfig(std::function<uint8_t()> turn) {
     SessionConfig c;
-    c.hello = {esp_random(), 0b1100, board::kSide, board::kSide, 8192, 4 * 1024 * 1024, 32767, board::revision(), esp_app_get_description()->version, ""};
+    c.hello = {esp_random(), kCapabilities, board::kSide, board::kSide, 8192, 4 * 1024 * 1024, 32767, board::revision(), esp_app_get_description()->version, ""};
     c.send = radio::send;
-    c.status = [turned] {
+    c.status = [turn] {
         return Status{0,
                       framesPerSecond,
                       static_cast<int8_t>(board::celsius()),
                       static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                       mailbox.dropped,
                       static_cast<uint32_t>(esp_timer_get_time() / 1'000'000),
-                      turned()};
+                      turn()};
     };
     c.updater = updater.get();
     return c;
@@ -378,14 +393,9 @@ extern const uint8_t noticeFrom[] asm("_binary_avviso_bin_start"), noticeTo[] as
  * "Il display non è riuscito a partire", già disegnato da prove/avviso.cpp: due bit per pixel, largo come lo schermo. Così per mostrarlo non serve niente di quello che
  * potrebbe essere la causa.
  */
-void showNotice(bool turned) {
-    const int rows = (noticeTo - noticeFrom) * 4 / board::kSide, top = (board::kSide - rows) / 2;
-    uint8_t* image = board::image();
-    memset(image, 0, board::kSide * board::kSide * board::kPixelBytes);
-    for (int i = 0; i < rows * board::kSide; i++) {
-        const int at = top * board::kSide + i;
-        memset(image + (turned ? board::kSide * board::kSide - 1 - at : at) * board::kPixelBytes, (noticeFrom[i / 4] >> (i % 4 * 2) & 3) * 85, board::kPixelBytes);
-    }
+void showNotice(uint8_t turn) {
+    static_assert(board::kPixelBytes == 3);
+    showPlain(noticeFrom, (noticeTo - noticeFrom) * 4 / board::kSide, board::image(), board::kSide, turn);
     board::show();
     board::light(70);
 }
@@ -456,14 +466,14 @@ extern "C" void app_main() {
     boot::at(Boots::Sheets);
     uint32_t* sheets[2];
     for (uint32_t*& s : sheets) {
-        s = static_cast<uint32_t*>(heap_caps_aligned_alloc(128, Screen::kSheet * Screen::kSheet * sizeof(uint32_t), MALLOC_CAP_SPIRAM));
+        s = static_cast<uint32_t*>(heap_caps_aligned_alloc(128, Sheet::pixels(Screen::kSheet) * sizeof(uint32_t), MALLOC_CAP_SPIRAM));
         if (s == nullptr) boot::fail("la memoria esterna non basta");
     }
     boot::at(Boots::Display);
     updater = std::make_unique<FlashUpdater>(board::revision());
-    screen = std::make_unique<Screen>(sessionConfig([] { return screen->turned(); }), sheets);
+    screen = std::make_unique<Screen>(sessionConfig([] { return screen->turn(); }), sheets);
     screen->onForgetPhone = radio::forget;
-    screen->turned(savedTurn());
+    screen->turn(savedTurn());
     screen->onTurn = saveTurn;
     screen->onRepairRadio = [] { repairWanted = true; };
     boot::at(Boots::Strips);

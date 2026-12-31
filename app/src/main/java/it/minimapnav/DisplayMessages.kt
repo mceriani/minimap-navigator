@@ -93,6 +93,8 @@ sealed class FromDisplay {
         val tall get() = capabilities and 2 != 0L
         val ribbons get() = capabilities and 4 != 0L
         /** Se si può aggiornare quella parte: 0 il P4, 1 il C6. */
+        /** L'immagine si gira anche di un quarto. Prima della 0.1.4 solo di mezzo giro. */
+        val quarters get() = capabilities and 32 != 0L
         fun updates(part: Int) = capabilities shr (3 + part) and 1 != 0L
     }
     data class Missing(val scene: Int, val pieces: List<Boolean>) : FromDisplay()
@@ -101,8 +103,8 @@ sealed class FromDisplay {
     data class Shown(val scene: Int) : FromDisplay()
     data class Lost(val channel: Int, val reason: Int) : FromDisplay()
     data class Status(val scene: Int, val framesPerSecond: Int, val celsius: Int, val freeKb: Long, val errors: Int, val seconds: Long,
-                      /** L'immagine è girata di mezzo giro; null se quel firmware non la sa girare. */
-                      val turned: Boolean? = null) : FromDisplay()
+                      /** Di quanti quarti di giro in senso orario è girata l'immagine, da 0 a 3; null se quel firmware non la sa girare. */
+                      val turn: Int? = null) : FromDisplay()
     data class Update(val part: Int, val state: Int, val written: Long, val error: Int) : FromDisplay()
 
     companion object {
@@ -134,7 +136,7 @@ sealed class FromDisplay {
                 0x84 -> Touch(r.u16(), r.u8(), r.u32())
                 0x85 -> Shown(r.u16())
                 0x86 -> Lost(r.u8(), r.u8())
-                0x87 -> Status(r.u16(), r.u8(), r.u8().toByte().toInt(), r.u32(), r.u16(), r.u32(), if (r.left > 0) r.u8() == 1 else null)
+                0x87 -> Status(r.u16(), r.u8(), r.u8().toByte().toInt(), r.u32(), r.u16(), r.u32(), if (r.left > 0) DisplayMessages.verse(r.u8()) else null)
                 0xA0 -> Update(r.u8(), r.u8(), r.u32(), r.u8())
                 else -> return null
             }
@@ -284,8 +286,11 @@ object DisplayMessages {
         return b.done()
     }
 
-    /** Gira l'immagine e il tocco di mezzo giro, o li rimette dritti. Il display se lo ricorda. */
-    fun turn(turned: Boolean) = start(0x13).u8(if (turned) 1 else 0).done()
+    /** Gira l'immagine e il tocco di [quarters] quarti di giro in senso orario. Il display se lo ricorda. */
+    fun turn(quarters: Int) = start(0x13).u8(verse(quarters)).done()
+
+    /** Il verso come viaggia: 0 dritta, 1 mezzo giro, e poi 2 e 3, i due quarti di giro, che i display di prima non hanno. Va dai quarti di giro al verso e indietro. */
+    fun verse(quarters: Int) = when (quarters) { 1 -> 2; 2 -> 1; else -> quarters and 3 }
 
     fun touchResult(number: Int, outcome: Int) = start(0x12).u16(number).u8(outcome).done()
     fun updateBegin(part: Int, size: Int, sha256: ByteArray, version: String) = start(0x20).u8(part).u32(size).bytes(sha256).text(version).done()

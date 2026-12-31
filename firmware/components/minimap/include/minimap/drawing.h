@@ -56,6 +56,9 @@ public:
     /** Aggiunge i contorni di [s] disegnata con [p], senza colorarli. */
     void add(const Pass& p, const Shape& s);
 
+    /** Gira tutto di un quarto di giro in senso orario attorno all'angolo in alto a sinistra, e lo riporta dentro uno schermo alto [height]: 0 per lasciarlo lì. */
+    void quarter(int height);
+
     size_t points() const { return rings_.pts.size(); }
     bool empty() const { return ops_.empty(); }
     Rgb background() const { return background_; }

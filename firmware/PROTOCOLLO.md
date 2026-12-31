@@ -129,7 +129,7 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x10 | POSIZIONE | 0 | sotto |
 | 0x11 | GRUPPO | 1 | sezione 8 |
 | 0x12 | ESITO | 0 | numero del tocco u16, esito u8: 0 fatto, 1 rifiutato, 2 gettone scaduto |
-| 0x13 | VERSO | 0 | 0 dritta, 1 girata di mezzo giro (u8). Si manda solo se lo `STATO` del display dice già il suo verso |
+| 0x13 | VERSO | 0 | verso u8. Si manda solo se lo `STATO` del display dice già il suo; 2 e 3 solo se ha la capacità 5 |
 | 0x20 | FIRMWARE INIZIO | 3 | parte u8 (0 P4, 1 C6), lunghezza u32, SHA-256 (32 byte), versione (testo) |
 | 0x21 | FIRMWARE BLOCCO | 3 | posizione u32, poi fino a 4.096 byte |
 | 0x22 | FIRMWARE FINE | 3 | niente |
@@ -145,12 +145,14 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x84 | TOCCO | 0 | numero u16, azione u8, gettone u32 |
 | 0x85 | MOSTRATA | 0 | scena u16 |
 | 0x86 | PERSO | 0 | canale u8, motivo u8 |
-| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32, verso u8 (0 dritta, 1 girata; se manca il display non si può girare). Parte subito anche dopo un `VERSO` |
+| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32, verso u8 (se manca il display non si può girare). Parte subito anche dopo un `VERSO` |
 | 0xA0 | FIRMWARE | 0 | parte u8, stato u8, byte già scritti u32, errore u8 (sezione 11) |
 
 I testi sono UTF-8 con la lunghezza davanti (u8).
 
-- **Capacità:** bit 0 vista inclinata, 1 aree alte, 2 nastri, 3 si aggiorna il P4, 4 si aggiorna il C6. Gli altri bit sono zero.
+- **Capacità:** bit 0 vista inclinata, 1 aree alte, 2 nastri, 3 si aggiorna il P4, 4 si aggiorna il C6, 5 quattro versi. Gli altri bit sono zero.
+- **Verso:** 0 com'è il pannello, 1 mezzo giro, 2 un quarto di giro in senso orario, 3 un quarto in senso antiorario. Con il verso 0 le prese USB stanno in alto per chi guarda, con 1 in basso, con
+  2 a sinistra, con 3 a destra. Un'app di prima legge 2 e 3 come "non girata": il suo interruttore mostra spento, e toccandolo il display passa a 1. Un display senza la capacità 5 rifiuta 2 e 3.
 - **Motivi di PERSO:** 1 contatore saltato, 2 messaggio troppo lungo, 3 CRC, 4 contenuto non valido, 5 l'interfaccia non è quella annunciata, 6 la scena annunciata non è arrivata,
   7 memoria finita, 8 manca uno stile o un simbolo nominato da un altro messaggio (l'app rimanda lo stile e tutti i simboli).
 
@@ -415,6 +417,19 @@ Ridisegnare tutto darebbe 5-13 fotogrammi al secondo. Perciò il display disegna
 girato e ingrandito; linea del percorso, scritte e interfaccia si disegnano sopra, sempre nitide. I tempi dell'ultima colonna sono la sola copia, su un processore: linea, scritte e interfaccia si aggiungono, e i due processori si dividono il lavoro.
 **30 fotogrammi al secondo sono un obiettivo, non una misura.**
 Il costo di un fotogramma non dipende da quanto è fitta la mappa.
+
+**Schermo girato di lato.** Il quarto di giro non è un lavoro in più: mappa, linea, scritte e tasti si disegnano già girati, e al pannello si scrive sempre riga per riga. Contato al computer con un modello della cache del P4 (256 KB, 8 vie,
+righe da 128 byte, due nuclei, un foglio senza nessuna zona in tinta unita), in migliaia di righe lette e scritte nella memoria esterna per fotogramma, media e massimo su tutte le direzioni:
+
+| | media | massimo |
+| --- | ---: | ---: |
+| disegnata già girata, con 64 pixel in più in fondo a ogni riga del foglio | 38 | 44 |
+| dritta, con lo stesso foglio | 38 | 44 |
+| dritta e poi scritta per colonne, con lo stesso foglio | 60 | 73 |
+| dritta, con il foglio di prima, largo 4096 byte tondi | 148 | 345 |
+
+L'ultima riga valeva già con lo schermo dritto: andando verso est o ovest i pixel letti in colonna finivano tutti negli stessi pochi posti della cache. Il PPA avrebbe voluto un'immagine in più da 1,5 MB, o strisce
+nella memoria del chip, e avrebbe riletto e riscritto tutto. **È un modello, non una misura**: i tempi veri li dice la scheda, nella riga dei fotogrammi al secondo.
 
 **Se la scheda ne fa solo 10 il protocollo non cambia.** Le posizioni arrivano comunque 10 volte al secondo e il display disegna quando può. I rimedi sono tutti nel firmware: meno colori nel
 foglio (16 bit), istruzioni vettoriali del P4, copia a metà righe mentre si gira in fretta.

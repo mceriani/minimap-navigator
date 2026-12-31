@@ -24,7 +24,7 @@ public:
     /** Il foglio della mappa: più grande dello schermo, perché l'auto si muove e gira prima che ne arrivi un altro. */
     static constexpr int kSheet = 1024;
 
-    /** [sheets] sono due fogli di [kSheet] x [kSheet] pixel, nella memoria grande. */
+    /** [sheets] sono due pezzi di memoria grande, ognuno di [Sheet::pixels] pixel per un foglio di lato [kSheet]. */
     Screen(SessionConfig config, uint32_t* sheets[2]);
 
     Session& session() { return session_; }
@@ -38,12 +38,15 @@ public:
     /** Quello che il display sa di sé: si vede finché nessun telefono è abbinato. */
     void checks(const Checks& c) { checks_ = c; }
     /**
-     * L'immagine è girata di mezzo giro, per chi monta lo schermo con le prese dall'altra parte. Qui si gira il tocco; l'immagine la gira chi la porta al pannello, con
-     * [packRow]. [onTurn] è chiamata quando cambia, dallo schermo o dall'app: va tenuta da parte per la prossima accensione.
+     * Di quanti quarti di giro in senso orario è girata l'immagine, da 0 a 3, secondo da che parte stanno le prese: in alto, a sinistra, in basso, a destra di chi guarda.
+     * Il quarto di giro si disegna già girato, dal prossimo [plan]: portare al pannello un'immagine dritta scrivendola per colonne vorrebbe dire saltare da un capo
+     * all'altro della memoria esterna. Il mezzo giro non costa niente e lo fa chi la porta al pannello, con [packRow], se [upsideDown]. Il tocco si gira da solo.
+     * [onTurn] è chiamata quando cambia, dallo schermo o dall'app: va tenuta da parte per la prossima accensione.
      */
-    void turned(bool t) { turned_ = t; }
-    bool turned() const { return turned_; }
-    std::function<void(bool)> onTurn;
+    void turn(uint8_t quarters) { turn_ = quarters & 3; }
+    uint8_t turn() const { return turn_; }
+    bool upsideDown() const { return (turn_ & 2) != 0; }
+    std::function<void(uint8_t)> onTurn;
     /** Chiamata quando si tiene premuto "Collega un altro telefono". */
     std::function<void()> onForgetPhone;
     /** Chiamata quando si tiene premuto il tasto che riscrive la radio. */
@@ -146,8 +149,18 @@ private:
     Checks checks_;
     Checkup checkup_;
     /** Un dito ha già toccato lo schermo, e dov'è adesso. */
-    bool touched_ = false, spotted_ = false, turned_ = false;
+    bool touched_ = false, spotted_ = false;
     Pt fingerAt_{};
+
+    // --- Verso
+    uint8_t turn_ = 0;
+    /** Il fotogramma preparato, e tutto quello che è già disegnato, sono girati di un quarto. */
+    bool quarter_ = false;
+    void turnTo(uint8_t quarters);
+    /** Da dove si vede a dove si disegna. */
+    Pt drawnAt(Pt p) const { return quarter_ ? Pt{kSide - p.y, p.x} : p; }
+    /** Un disegno in pixel dello schermo, pronto da copiare. */
+    Overlay ready(Drawing& d) const;
 
     // --- Mappa: la scena che si vede, e quella che si prepara
     std::shared_ptr<const MapScene> scene_;
@@ -205,7 +218,6 @@ private:
     const char* holdText() const;
     /** Dove comincia in alto. */
     float holdY() const { return view_.notice == View::Check ? 592 : 520; }
-    void turnTo(bool t);
     uint32_t holdSince_ = 0;
     /** Il tasto da tenere premuto che si vede, da quando, e l'ultima volta che il dito è stato giù. */
     const char* holdShown_ = nullptr;

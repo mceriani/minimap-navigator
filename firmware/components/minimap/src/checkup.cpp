@@ -39,22 +39,61 @@ void city(Drawing& d) {
     }
 }
 
+void triangle(Drawing& d, Pt a, Pt b, Pt c, Rgb color) {
+    const Pt p[] = {a, b, c};
+    const uint32_t end = 3;
+    addArea(d.rings(), p, &end, 1);
+    d.paint(color, 255);
+}
+
+/**
+ * Da che parte è l'alto e da che parte esce il cavo: è quello che decide se l'immagine va girata. Nel verso del pannello le prese stanno in alto, visto sulla scheda
+ * vera; quindi girando l'immagine in senso orario per chi guarda vanno in alto, a sinistra, in basso, a destra. Di lato il posto è stretto: una parola per riga.
+ */
+void sides(Drawing& d, int turn) {
+    const auto card = [&](float x, float y, float w, float h, float r) {
+        addRoundRect(d.rings(), x, y, w, h, r);
+        d.paint(0x0c0e12, 232);
+    };
+    const char* const here = "PRESE USB QUI";
+    if (turn == 0) {
+        card(286, 10, 148, 76, 24);
+        triangle(d, {kMiddle, 18}, {kMiddle + 22, 48}, {kMiddle - 22, 48}, 0xffffff);
+        word(d, "ALTO", Face::Bold, 30, 77, kWhite);
+        card(246, 90, 228, 32, 16);
+        word(d, here, Face::Bold, 24, 115, kWait);
+        return;
+    }
+    card(286, 12, 148, 96, 26);
+    triangle(d, {kMiddle, 24}, {kMiddle + 26, 62}, {kMiddle - 26, 62}, 0xffffff);
+    word(d, "ALTO", Face::Bold, 34, 96, kWhite);
+    if (turn == 2) {
+        card(252, 660, 216, 46, 23);
+        word(d, here, Face::Bold, 25, 692, kWait);
+        return;
+    }
+    const float way = turn == 3 ? 1 : -1, x = kMiddle + way * 312;
+    addRoundRect(d.rings(), x - 42, 290, 84, 146, 20);
+    d.paint(0x0c0e12, 255);
+    float y = 324;
+    for (const char* const w : {"PRESE", "USB", "QUI"}) {
+        addLabel(d, w, Face::Bold, 23, {x, y}, 1, 76, kWait, 0, kInk);
+        y += 28;
+    }
+    triangle(d, {x + way * 18, 408}, {x - way * 14, 392}, {x - way * 14, 424}, kWait.rgb);
+}
+
 }  // namespace
 
-void Checkup::update(const Checks& c, bool touched) {
-    if (picture_.empty()) {
+void Checkup::update(const Checks& c, bool touched, int turn) {
+    if (picture_.empty() || turn_ != turn) {
+        turn_ = turn;
+        ready_ = false;
         Drawing d;
         city(d);
         // Il cerchio sul bordo: se è tutto uguale in giro l'immagine è centrata.
         addArc(d.rings(), {kMiddle, kMiddle}, kMiddle - 7, 0, 360, 3, false);
         d.paint(0xffffff, 255);
-        addRoundRect(d.rings(), 286, 12, 148, 96, 26);
-        d.paint(0x0c0e12, 232);
-        const Pt arrow[] = {{kMiddle, 24}, {kMiddle + 26, 62}, {kMiddle - 26, 62}};
-        const uint32_t end = 3;
-        addArea(d.rings(), arrow, &end, 1);
-        d.paint(0xffffff, 255);
-        word(d, "ALTO", Face::Bold, 34, 96, kWhite);
         addRoundRect(d.rings(), 70, 124, 580, 458, 36);
         d.paint(0x0c0e12, 232);
         word(d, "Prova dello schermo", Face::Bold, 38, 178, kWhite);
@@ -70,10 +109,8 @@ void Checkup::update(const Checks& c, bool touched) {
             addLabel(d, p.name, Face::Bold, 25, {x + 62.5f, 250}, 1, 115, p.ink, 0, kInk);
             x += 133;
         }
-        // Il cavo esce da questa parte: è quella che decide se l'immagine va girata.
-        addRoundRect(d.rings(), 252, 660, 216, 46, 23);
-        d.paint(0x0c0e12, 232);
-        word(d, "PRESE USB QUI", Face::Bold, 25, 692, kWait);
+        sides(d, turn);
+        if (turn & 1) d.quarter(Screen::kSide);
         picture_ = Overlay(d, Screen::kSide, Screen::kSide);
     }
     if (ready_ && drawn_ == c && touched_ == touched) return;
@@ -113,6 +150,7 @@ void Checkup::update(const Checks& c, bool touched) {
     if (mute) word(d, "Il Bluetooth non risponde. Stacca e riattacca la corrente.", Face::Medium, 22, 524, kSoft);
     const int minor = c.chip % 100;
     word(d, "Programma " + c.version + ", chip " + std::to_string(c.chip / 100) + "." + std::to_string(minor), Face::Regular, 22, 552, kSoft);
+    if (turn & 1) d.quarter(Screen::kSide);
     words_ = Overlay(d, Screen::kSide, Screen::kSide);
 }
 

@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DisplayStateTest {
+    @Test fun lePreseSiScelgonoSoloSeIlDisplayLoSaFare() {
+        assertTrue(DisplayState(Status.READY, 0, true).anySide)
+        assertFalse("un display di prima si può solo capovolgere", DisplayState(Status.READY, 2, false).anySide)
+        assertFalse("uno che non dice il suo verso non si gira", DisplayState(Status.READY, null, true).anySide)
+        assertEquals("ogni verso ha il suo posto", listOf(0, 1, 2, 3), DisplayState.SOCKETS.map { it.second }.sorted())
+    }
+
     @Test
     fun ogniStatoSiSpiegaEHaUnaViaDuscita() {
         for (s in Status.values()) {

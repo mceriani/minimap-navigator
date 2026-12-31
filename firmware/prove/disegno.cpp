@@ -123,6 +123,8 @@ private:
 
     void frame() {
         now_ += 33;
+        // Chi gira lo schermo mentre succede di tutto.
+        if (random_() % 40 == 0) screen_.turn(static_cast<uint8_t>(random_() % 4));
         screen_.session().tick(now_);
         screen_.plan(now_);
         for (int y = 0; y < kSide; y += kRows) {
@@ -135,7 +137,7 @@ private:
 
     static SessionConfig config() {
         SessionConfig c;
-        c.hello = {1, 0b1100, kSide, kSide, 8192, 4 * 1024 * 1024, 32767, 301, "", ""};
+        c.hello = {1, kCapabilities, kSide, kSide, 8192, 4 * 1024 * 1024, 32767, 301, "", ""};
         c.send = [](const Bytes&) { return true; };
         c.status = [] { return Status{}; };
         return c;
@@ -143,7 +145,7 @@ private:
 
     std::vector<Message> messages_;
     std::mt19937 random_;
-    std::vector<uint32_t> pixels_, first_ = std::vector<uint32_t>(1024 * 1024), second_ = std::vector<uint32_t>(1024 * 1024);
+    std::vector<uint32_t> pixels_, first_ = std::vector<uint32_t>(Sheet::pixels(Screen::kSheet)), second_ = first_;
     uint32_t* sheets_[2] = {first_.data(), second_.data()};
     Screen screen_{config(), sheets_};
     Raster raster_{kSide, kRows};

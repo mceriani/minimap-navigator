@@ -32,8 +32,8 @@ struct Checks {
  */
 class Checkup {
 public:
-    /** [touched]: un dito ha già toccato lo schermo. Rifà solo quello che è cambiato. */
-    void update(const Checks& c, bool touched);
+    /** [touched]: un dito ha già toccato lo schermo. [turn]: di quanti quarti di giro è girata l'immagine. Rifà solo quello che è cambiato. */
+    void update(const Checks& c, bool touched, int turn);
     const Overlay& picture() const { return picture_; }
     const Overlay& words() const { return words_; }
 
@@ -41,6 +41,7 @@ private:
     Overlay picture_, words_;
     Checks drawn_;
     bool touched_ = false, ready_ = false;
+    int turn_ = 0;
 };
 
 /** La domanda prima di riscrivere il programma della radio, e come sta andando. */

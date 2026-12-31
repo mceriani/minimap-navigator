@@ -21,6 +21,10 @@ void Drawing::paint(Rgb color, uint8_t alpha) {
 
 void Drawing::veil(Rgb color, uint8_t alpha) { ops_.push_back({color, alpha, true, static_cast<uint32_t>(rings_.ends.size())}); }
 
+void Drawing::quarter(int height) {
+    for (Pt& p : rings_.pts) p = {static_cast<float>(height) - p.y, p.x};
+}
+
 void Drawing::build(Rgb background, const std::vector<Pass>& passes, const std::vector<Shape>& shapes) {
     clear(background);
     std::vector<std::vector<const Shape*>> byClass(256);

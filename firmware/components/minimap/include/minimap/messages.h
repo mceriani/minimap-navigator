@@ -192,9 +192,16 @@ struct Status {
     uint32_t freeKb;
     uint16_t errors;
     uint32_t seconds;
-    /** L'immagine è girata di mezzo giro. */
-    bool turned = false;
+    /** Quarti di giro dell'immagine in senso orario, da 0 a 3. */
+    uint8_t turn = 0;
 };
+/**
+ * Il verso dell'immagine come lo dicono i messaggi e gli appunti: 0 dritta, 1 mezzo giro, 2 un quarto in senso orario, 3 un quarto in senso antiorario. I primi due
+ * sono quelli che c'erano quando si girava solo di mezzo giro. La stessa funzione va dai quarti di giro al verso e dal verso ai quarti.
+ */
+constexpr uint8_t verse(uint8_t quarters) { return quarters == 1 ? 2 : quarters == 2 ? 1 : quarters & 3; }
+/** Quello che questo firmware sa fare, da dire nel [DeviceHello]: nastri, aggiornamento del P4, quattro versi. */
+constexpr uint32_t kCapabilities = 0b101100;
 enum class LostReason : uint8_t { Gap = 1, TooLong, Crc, Content, Groups, Scene, Memory, Unknown };
 
 /** I messaggi pronti, con il tipo davanti e senza CRC. */

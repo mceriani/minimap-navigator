@@ -164,16 +164,18 @@ class Board:
     def ends(self):
         """
         Com'è finita ogni partenza tranne l'ultima: "fermo" se il programma si è fermato, "voluto" se ha deciso lui di ripartire, e lo ha scritto, "?" se non si sa. La
-        seconda parola è la riga da leggere.
+        seconda parola è la riga da leggere. "riavvio": aveva già deciso di ripartire, e mentre il sistema spegneva l'altro processore quello ha fatto in tempo a sbagliare un
+        accesso. Il riavvio non aspetta nemmeno che finisca di scriverlo, e infatti l'indirizzo manca: non cambia niente, ma non si nasconde.
         """
         out = []
         boots = self.messages().split("ESP-ROM:")[1:]
         for k, m in enumerate(boots):
             # A inizio riga: le stesse parole, dopo, sono la causa ripetuta dal display.
-            stopped = re.search(r"(?m)^(?:Guru Meditation Error|abort\(\) was called)[^\r\n]*", m)
-            if stopped: out.append(("fermo", stopped[0].strip()))
+            stopped = re.search(r"(?m)^(?:Guru Meditation Error|abort\(\) was called|assert failed)[^\r\n]*", m)
+            why = re.findall(r"[^\r\n]*(?:prima di ripartire|riavvio, tentativo|il pannello non parte, tentativo|torna la versione di prima)[^\r\n]*", m[:stopped.start()] if stopped else m)
+            if stopped and why and "MEPC" not in m: out += [("voluto", why[-1]), ("riavvio", stopped[0].strip())]
+            elif stopped: out.append(("fermo", stopped[0].strip()))
             elif k < len(boots) - 1:
-                why = re.findall(r"[^\r\n]*(?:prima di ripartire|riavvio, tentativo|il pannello non parte, tentativo)[^\r\n]*", m)
                 out.append(("voluto", why[-1]) if why else ("?", m[-200:].strip()))
         return out
 

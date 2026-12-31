@@ -31,13 +31,15 @@ def check(ok, what):
 
 
 def unasked(b, name, own=None):
-    """Nessuna fermata che la prova non abbia provocato. [own]: le ripartenze decise dal programma che in questa prova ci devono essere."""
+    """Nessuna fermata che la prova non abbia provocato. [own]: le ripartenze decise dal programma, o le fermate che il guasto di questa prova porta con sé."""
     ends = b.ends()
     b.close()
     if b.mended:
         faults[name] = faults.get(name, 0) + b.mended
         print(f"NOTA   difetto noto dell'emulatore (fflags), rimediato {b.mended} volte: sulla scheda non c'è", flush=True)
-    stops = [line for kind, line in ends if kind == "fermo"]
+    for kind, line in ends:
+        if kind == "riavvio": print(f"NOTA   durante un riavvio già deciso, senza conseguenze: {line}", flush=True)
+    stops = [line for kind, line in ends if kind == "fermo" and not (own and re.search(own, line))]
     odd = [line for kind, line in ends if kind == "?" or kind == "voluto" and not (own and re.search(own, line))]
     check(len(stops) == len(b.provoked) and not odd, f"  {len(stops)} fermate, tutte provocate dalla prova" if len(stops) == len(b.provoked) and not odd else
           f"  FERMATE NON PROVOCATE: {len(stops)} invece di {len(b.provoked)}: {stops + odd}")
@@ -287,7 +289,7 @@ def back():
     tell(m)
     check(o[-1] == "0x20000" and set(o[:-1]) == {"0x420000"} and len(o) <= 5, f"in-prova: {len(o) - 1} partenze di quello nuovo, poi quello di prima")
     check("avvio=completo" in m and "avvio=minimo" not in m, "  che parte del tutto")
-    unasked(b, "in-prova")
+    unasked(b, "in-prova", "torna la versione di prima")
 
 
 def fallen(name, how, after=0, times=1000, most=5):
@@ -346,7 +348,8 @@ TESTS = {
     "velocita": speed,
     "appunti": broken("appunti", r"^appunti: il programma si è fermato", stop=("nvs_flash_init", die)),
     # Non risponde nemmeno la memoria del programma, e con lei né pannello né radio.
-    "memoria-guasta": broken("memoria-guasta", r"il programma si è fermato", stop=("esp_ldo_acquire_channel", lambda b: pezzi.TIMEOUT), until=r"avvio=minimo.*\n", times=8, bare=True),
+    "memoria-guasta": broken("memoria-guasta", r"il programma si è fermato", stop=("esp_ldo_acquire_channel", lambda b: pezzi.TIMEOUT), until=r"avvio=minimo.*\n", times=8, bare=True,
+                             own="il pannello non parte, tentativo|assert failed: xQueueTakeMutexRecursive"),
     "disegnatore": broken("disegnatore", r"il programma si è fermato, abort.*compito (strisce|schermo)", stop=("minimap::Screen::draw", die)),
     "compito": broken("compito", r"il compito mappa non parte", stop=("xTaskCreatePinnedToCore", lambda b: 0xffffffff if b.text(b.reg(11)) == "mappa" else None), own="prima di ripartire"),
     "senza-memoria-esterna": broken("senza-memoria-esterna", r"la memoria esterna non basta", memory=False, own="prima di ripartire"),

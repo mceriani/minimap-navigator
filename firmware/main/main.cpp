@@ -144,7 +144,11 @@ Mailbox mailbox;
 std::unique_ptr<FlashUpdater> updater;
 std::unique_ptr<Screen> screen;
 std::unique_ptr<Painter> painter;
-std::atomic<bool> radioWorks{true};
+/** Quello che si sa della radio: lo scrive chi la accende, lo legge lo schermo. */
+std::atomic<Checks::State> radioFound{Checks::Wait}, bluetoothOn{Checks::Wait};
+std::atomic<Checks::Repair> repair{Checks::None};
+std::atomic<int> repairPercent{0};
+std::atomic<bool> repairWanted{false};
 std::atomic<uint8_t> framesPerSecond{0};
 std::atomic<uint32_t> slowestMap{0};
 
@@ -188,7 +192,17 @@ void screenTask(void*) {
         readMail(now);
         screen->pairing(mailbox.code());
         screen->paired = radio::paired();
-        screen->fault(radioWorks ? "" : "Il Bluetooth non risponde. Stacca e riattacca la corrente.");
+        screen->fault(bluetoothOn != Checks::Bad ? "" : "Il Bluetooth non risponde. Stacca e riattacca la corrente.");
+        Checks c;
+        c.version = esp_app_get_description()->version;
+        c.chip = board::revision();
+        c.touch = board::touches();
+        c.radio = radioFound;
+        if (c.radio == Checks::Good) c.radioVersion = radio::version();
+        c.bluetooth = bluetoothOn;
+        c.repair = repair;
+        c.repairPercent = repairPercent;
+        screen->checks(c);
         float x = 0, y = 0;
         const bool down = board::finger(x, y);
         screen->finger(down, x, y, now);
@@ -243,13 +257,17 @@ void openStorage() {
     ESP_ERROR_CHECK(e);
 }
 
-/** Quante volte di fila la radio non ha risposto. Resta anche riavviando, non staccando la corrente. */
+/** Quante volte di fila si è provato ad accendere la radio senza riuscirci. Resta anche riavviando, non staccando la corrente. */
 RTC_NOINIT_ATTR uint32_t radioFailures, radioFailuresCheck;
 constexpr uint32_t kCheck = 0x5a17c6e1;
 
 void startRadio() {
-    if ((radioFailures ^ kCheck) != radioFailuresCheck) radioFailures = 0;
-    const bool works = radio::start({
+    if (esp_reset_reason() == ESP_RST_POWERON || (radioFailures ^ kCheck) != radioFailuresCheck) radioFailures = 0;
+    // Si conta prima di provare: se il collegamento con il C6 cade a metà, ESP-Hosted riavvia tutto da solo e di qui non si passa più. Senza il conto
+    // girerebbe per sempre senza dire niente a chi guarda.
+    radioFailures++;
+    radioFailuresCheck = radioFailures ^ kCheck;
+    const radio::Found found = radioFailures > trial::kTries + 1 ? radio::Found::Nothing : radio::start({
         .arrived = [] { mailbox.put({Mailbox::Event::Arrived, 0, {}}); },
         .left = [] { mailbox.put({Mailbox::Event::Left, 0, {}}); },
         .connected = [](size_t most) { mailbox.put({Mailbox::Event::Connected, most, {}}); },
@@ -258,17 +276,39 @@ void startRadio() {
         .packet = [](Bytes&& b) { mailbox.put({Mailbox::Event::Packet, 0, std::move(b)}); },
         .code = [](const std::string& c) { mailbox.code(c); },
     });
-    radioFailures = works ? 0 : radioFailures + 1;
-    radioFailuresCheck = radioFailures ^ kCheck;
-    if (works) return;
+    const bool works = found == radio::Found::Everything;
+    if (works) {
+        radioFailures = 0;
+        radioFailuresCheck = kCheck;
+    }
     // Riavviando si riavvia anche il C6. Un firmware in prova, se non basta, torna a quello di prima.
-    if (radioFailures <= trial::kTries) esp_restart();
-    radioWorks = false;
+    if (!works && radioFailures <= trial::kTries) {
+        ESP_LOGW(TAG, "la radio non va: riavvio, tentativo %u", static_cast<unsigned>(radioFailures));
+        esp_restart();
+    }
+    radioFound = found == radio::Found::Nothing ? Checks::Bad : Checks::Good;
+    bluetoothOn = works ? Checks::Good : Checks::Bad;
+    ESP_LOGI(TAG, "PROVA tocco=%s radio=%s versione=%s bluetooth=%s", board::touches() ? "si" : "no", found == radio::Found::Nothing ? "no" : "si", radio::version().c_str(), works ? "si" : "no");
+    if (found != radio::Found::NoBluetooth) return;
+
+    // Il C6 dal cavo non si recupera: il suo programma si tocca solo se chi guarda lo conferma.
+    repair = Checks::Offered;
+    while (!repairWanted) vTaskDelay(pdMS_TO_TICKS(100));
+    repair = Checks::Running;
+    const bool done = radio::repair([](int percent) { repairPercent = percent; });
+    repair = done ? Checks::Done : Checks::Failed;
+    if (!done) return;
+    // Il C6 deve fare in tempo a riavviarsi da solo: toglierglielo a metà lo farebbe tornare alla copia di prima.
+    vTaskDelay(pdMS_TO_TICKS(4000));
+    radioFailures = 0;
+    radioFailuresCheck = kCheck;
+    esp_restart();
 }
 }  // namespace
 
 extern "C" void app_main() {
     openStorage();
+    radio::recall();
     trial::start();
     board::start();
     ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
@@ -295,6 +335,7 @@ extern "C" void app_main() {
     c.updater = updater.get();
     screen = std::make_unique<Screen>(std::move(c), sheets);
     screen->onForgetPhone = radio::forget;
+    screen->onRepairRadio = [] { repairWanted = true; };
     painter = std::make_unique<Painter>(*screen);
     heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
 

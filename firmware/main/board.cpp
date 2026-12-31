@@ -210,6 +210,8 @@ bool finger(float& x, float& y) {
     return true;
 }
 
+bool touches() { return touch != nullptr; }
+
 int celsius() {
     float c = 0;
     return thermometer != nullptr && temperature_sensor_get_celsius(thermometer, &c) == ESP_OK ? static_cast<int>(c) : -128;

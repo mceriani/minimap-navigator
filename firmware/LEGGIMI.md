@@ -40,7 +40,7 @@ idf.py -C firmware/radio -B build/c6 -DSDKCONFIG=build/c6/sdkconfig build
 
 La revisione del chip la scrive il programma di installazione appena si collega (`esptool chip_id`). Il firmware sbagliato non parte, ma non fa danni.
 
-La prima installazione passa dal cavo USB-C: `idf.py -C firmware -B build/v3 flash monitor`. Dopo, gli aggiornamenti arrivano dal telefono. Un firmware nuovo resta in prova finché il telefono non
+La prima installazione passa dal cavo USB-C, dalla pagina di [installazione](installazione/LEGGIMI.md), oppure `idf.py -C firmware -B build/v3 flash monitor`. Dopo, gli aggiornamenti arrivano dal telefono. Un firmware nuovo resta in prova finché il telefono non
 riesce a parlarci: se si riavvia da solo tre volte, se tre collegamenti non riescono o se in mezz'ora nessuno riesce a parlarci, torna quello di prima.
 
 ## Che cosa non è ancora provato

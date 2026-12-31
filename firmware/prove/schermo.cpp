@@ -9,6 +9,8 @@
  *   I FILE              scrive l'ultimo fotogramma in un'immagine PPM
  *   S                   che cosa si vede e che cosa ha ricevuto
  *   A                   spento e riacceso
+ *   B radio bluetooth tocco riparazione percento
+ *                       quello che il display sa di sé: 0 aspetta, 1 bene, 2 male; tocco 0 o 1; riparazione come in [Checks::Repair]. "R" se si conferma la riscrittura
  *   K CODICE            mostra il codice di abbinamento
  * Il foglio della mappa si prepara ogni 300 ms, come se ci volesse quel tempo.
  */
@@ -80,7 +82,7 @@ struct Device {
     }
 };
 
-const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento", "guasto"};
+const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento", "guasto", "prova", "riscrivi-radio"};
 
 }  // namespace
 
@@ -142,6 +144,19 @@ int main() {
         } else if (what == "K") {
             in >> text;
             d.screen->pairing(text);
+        } else if (what == "B") {
+            int radio = 0, bluetooth = 0, touch = 1, repair = 0;
+            Checks c;
+            in >> radio >> bluetooth >> touch >> repair >> c.repairPercent;
+            c.version = "0.1.0";
+            c.chip = 301;
+            c.touch = touch != 0;
+            c.radio = static_cast<Checks::State>(radio);
+            c.radioVersion = radio == 1 ? "2.13.1" : "";
+            c.bluetooth = static_cast<Checks::State>(bluetooth);
+            c.repair = static_cast<Checks::Repair>(repair);
+            d.screen->checks(c);
+            d.screen->onRepairRadio = [] { std::cout << "R\n"; };
         } else if (what == "A") {
             d.start();
         } else if (what == "S") {

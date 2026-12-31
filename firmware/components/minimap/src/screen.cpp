@@ -117,12 +117,15 @@ void Screen::situation(uint32_t now) {
         view_.at = moment_.at;
     }
 
-    if (!fault_.empty()) view_.notice = View::Fault;
+    // Al primo giro, senza telefono, anche un guasto si legge nella prova: lì si vede che cosa va e che cosa no.
+    const bool first = !paired && !everLive_ && !session_.connected() && !checks_.version.empty();
+    if (checks_.repair != Checks::None) view_.notice = View::Repair;
+    else if (!fault_.empty()) view_.notice = first ? View::Check : View::Fault;
     else if (!code_.empty()) view_.notice = View::Code;
     else if (session_.updateSize() != 0) view_.notice = View::Updating;
     else if (session_.wrongVersion()) view_.notice = View::WrongVersion;
     else if (view_.dim) view_.notice = View::Lost;
-    else if (!everLive_) view_.notice = View::Waiting;
+    else if (!everLive_) view_.notice = first ? View::Check : View::Waiting;
     else if (session_.touchState() == Session::TouchState::Unanswered && now - session_.touchAt() < kNoAnswerMs) view_.notice = View::NoAnswer;
     else if (view_.map) {
         const SceneMessage& s = scene_->parts->scene;
@@ -567,7 +570,9 @@ void Screen::notice(uint32_t now) {
 
     std::string text;
     switch (view_.notice) {
-        case View::None: break;
+        case View::None:
+        case View::Check:
+        case View::Repair: break;
         case View::Waiting: text = session_.greeted() ? "In arrivo dal telefono" : "In attesa del telefono"; break;
         case View::Code: text = code_; break;
         case View::WrongVersion: text = "Aggiornamento necessario"; break;
@@ -577,12 +582,37 @@ void Screen::notice(uint32_t now) {
         case View::Fault: text = fault_; break;
         case View::Updating: text = "Aggiornamento " + std::to_string(session_.updateDone() / std::max<uint32_t>(1, session_.updateSize() / 100)) + "%"; break;
     }
-    const bool forget = view_.notice == View::Waiting && paired && !session_.connected();
-    const std::string key = std::to_string(view_.notice) + text + (forget ? "+" : "");
+    spotted_ = false;
+    if (view_.notice == View::Check) {
+        checkup_.update(checks_, touched_);
+        shown_.push_back({&checkup_.picture(), 255});
+        shown_.push_back({&checkup_.words(), 255});
+        if (down_) {
+            if (spot_.right() <= 0) {
+                Drawing d;
+                addCircle(d.rings(), {0, 0}, 44);
+                d.paint(0xffd000, 150);
+                addArc(d.rings(), {0, 0}, 44, 0, 360, 2, false);
+                d.paint(0xffffff, 255);
+                spot_ = Sprite(d);
+            }
+            spotted_ = true;
+        }
+        // Il segno deve seguire il dito.
+        lively_ = down_;
+    } else if (view_.notice != View::Code && !checkup_.picture().empty() && paired) {
+        // Non serve più, e pesa due megabyte.
+        checkup_ = Checkup();
+    }
+    const char* const hold = holdText();
+    const std::string key = std::to_string(view_.notice) + text + (hold != nullptr ? hold : "") +
+                            (view_.notice == View::Repair ? std::to_string(checks_.repair) + ":" + std::to_string(checks_.repairPercent) : "");
     if (key != noticeText_) {
         noticeText_ = key;
         Drawing d;
-        if (view_.notice == View::Code) {
+        if (view_.notice == View::Repair) {
+            addRepair(d, checks_);
+        } else if (view_.notice == View::Code) {
             addLabel(d, "Codice da scrivere sul telefono", Face::Medium, 30, {kMiddle, 300}, 1, 600, kSoft, 0, kInk);
             addLabel(d, text, Face::Bold, 110, {kMiddle, 420}, 1, 640, kWhite, 0, kInk);
         } else if (view_.notice == View::Waiting || view_.notice == View::Updating || view_.notice == View::WrongVersion || view_.notice == View::Fault) {
@@ -594,20 +624,26 @@ void Screen::notice(uint32_t now) {
         }
         notice_ = Overlay(d, kSide, kSide);
         d.clear();
-        if (forget) {
+        if (hold != nullptr) {
             addRoundRect(d.rings(), 190, 520, 340, 76, 38);
             d.paint(0x262930, 255);
-            addLabel(d, "Collega un altro telefono", Face::Medium, 26, {kMiddle, 567}, 1, 300, kSoft, 0, kInk);
+            addLabel(d, hold, Face::Medium, 26, {kMiddle, 567}, 1, 300, kSoft, 0, kInk);
         }
-        forget_ = Overlay(d, kSide, kSide);
+        hold_ = Overlay(d, kSide, kSide);
     }
     if (!notice_.empty()) shown_.push_back({&notice_, 255});
-    if (forget) {
+    if (hold != nullptr) {
         // Tenendo premuto si riempie piano: si capisce che bisogna aspettare.
-        shown_.push_back({&forget_, forgetSince_ != 0 ? 255 - static_cast<int>(std::min<uint32_t>(now - forgetSince_, kHoldMs) * 150 / kHoldMs) : 255});
+        shown_.push_back({&hold_, holdSince_ != 0 ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, kHoldMs) * 150 / kHoldMs) : 255});
     } else {
-        forgetSince_ = 0;
+        holdSince_ = 0;
     }
+}
+
+const char* Screen::holdText() const {
+    if (view_.notice == View::Waiting && paired && !session_.connected()) return "Collega un altro telefono";
+    if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return "Tieni premuto: riscrivi";
+    return nullptr;
 }
 
 // ---------------------------------------------------------------- dito
@@ -617,11 +653,17 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
     const bool pressed = down && !down_, released = !down && down_;
     down_ = down;
 
-    if (pressed && view_.notice == View::Waiting && paired && !session_.connected() && hit(x, y, 190, 520, 340, 76)) forgetSince_ = now == 0 ? 1 : now;
-    if (!down) forgetSince_ = 0;
-    if (forgetSince_ != 0 && now - forgetSince_ >= kHoldMs) {
-        forgetSince_ = 0;
-        if (onForgetPhone) onForgetPhone();
+    if (down) {
+        touched_ = true;
+        fingerAt_ = {x, y};
+    }
+
+    if (pressed && holdText() != nullptr && hit(x, y, 190, 520, 340, 76)) holdSince_ = now == 0 ? 1 : now;
+    if (!down) holdSince_ = 0;
+    if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
+        holdSince_ = 0;
+        const auto& act = view_.notice == View::Repair ? onRepairRadio : onForgetPhone;
+        if (act) act();
     }
 
     if (pressed) {
@@ -667,6 +709,7 @@ void Screen::draw(Raster& raster, uint32_t* pixels) const {
     const Strip s = {pixels, kSide, top, rows};
     for (const Placed& p : placed_) p.sprite->draw(s, p.at, p.alpha);
     for (const Shown& o : shown_) o.overlay->draw(s, o.alpha);
+    if (spotted_) spot_.draw(s, fingerAt_, 255);
 }
 
 }  // namespace minimap

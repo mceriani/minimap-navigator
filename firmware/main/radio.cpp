@@ -1,18 +1,25 @@
 #include "radio.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 
+#include "esp_app_format.h"
 #include "esp_hosted.h"
 #include "esp_hosted_bt_host_stack.h"
+#include "esp_hosted_ota.h"
 #include "esp_log.h"
+#include "esp_partition.h"
 #include "esp_random.h"
+#include "freertos/semphr.h"
 #include "host/ble_gap.h"
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
 #include "host/util/util.h"
+#include "mbedtls/sha256.h"
+#include "nvs.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
@@ -42,8 +49,17 @@ std::atomic<uint16_t> phone{BLE_HS_CONN_HANDLE_NONE};
 /** Cifrato con il codice, e in ascolto: solo con tutti e due si parla. */
 std::atomic<bool> trusted{false}, listening{false}, open{false};
 std::atomic<bool> known{false};
+/** [known] sta anche negli appunti: chi accende l'auto non deve rivedere la prova dello schermo mentre la radio parte. */
+std::atomic<bool> recalled{false}, counted{false};
+const char* const kSpace = "telefono";
+const char* const kKnown = "abbinato";
 ble_npl_callout timeout;
 std::string installed;
+uint32_t installedNumber = 0;
+/** Il Bluetooth ha risposto e il display si annuncia. */
+SemaphoreHandle_t visible = nullptr;
+/** Con un C6 di fabbrica l'accensione può essere lenta; oltre questo tempo non parte più. */
+constexpr int kStartMs = 12'000;
 
 void advertise();
 
@@ -52,9 +68,19 @@ void hangUp() {
     if (c != BLE_HS_CONN_HANDLE_NONE) ble_gap_terminate(c, BLE_ERR_REM_USER_CONN_TERM);
 }
 
+void setKnown(bool now) {
+    known = now;
+    counted = true;
+    if (recalled.exchange(now) == now) return;
+    nvs_handle_t h;
+    if (nvs_open(kSpace, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, kKnown, now) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+
 void lookForPhone() {
     int count = 0;
-    known = ble_store_util_count(BLE_STORE_OBJ_TYPE_OUR_SEC, &count) == 0 && count > 0;
+    setKnown(ble_store_util_count(BLE_STORE_OBJ_TYPE_OUR_SEC, &count) == 0 && count > 0);
 }
 
 /** Il telefono può accendere le notifiche prima o dopo la cifratura. */
@@ -177,7 +203,8 @@ void advertise() {
         p.itvl_max = BLE_GAP_ADV_ITVL_MS(90);
         rc = ble_gap_adv_start(ownAddress, nullptr, BLE_HS_FOREVER, &p, happened, nullptr);
     }
-    if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGE(TAG, "annuncio: %d", rc);
+    if (rc == 0 || rc == BLE_HS_EALREADY) xSemaphoreGive(visible);
+    else ESP_LOGE(TAG, "annuncio: %d", rc);
 }
 
 void ready() {
@@ -212,18 +239,28 @@ void registerService() {
 }
 }  // namespace
 
-bool start(Events e) {
+Found start(Events e) {
     events = std::move(e);
+    visible = xSemaphoreCreateBinary();
     if (esp_hosted_init() != 0 || esp_hosted_connect_to_slave() != 0) {
         ESP_LOGE(TAG, "il C6 non risponde");
-        return false;
+        return Found::Nothing;
     }
     esp_hosted_coprocessor_fwver_t v = {};
-    if (esp_hosted_get_coprocessor_fwversion(&v) == 0) installed = std::to_string(v.major1) + "." + std::to_string(v.minor1) + "." + std::to_string(v.patch1);
+    if (esp_hosted_get_coprocessor_fwversion(&v) == 0) installedNumber = v.major1 << 16 | v.minor1 << 8 | v.patch1;
+    if (installedNumber != 0) installed = std::to_string(v.major1) + "." + std::to_string(v.minor1) + "." + std::to_string(v.patch1);
     esp_hosted_bt_host_stack_cfg_t config = ESP_HOSTED_BT_HOST_STACK_CONFIG_DEFAULT();
-    if (esp_hosted_bt_host_stack_setup(&config) != ESP_OK || nimble_port_init() != ESP_OK) {
+    ESP_LOGI(TAG, "programma del C6: %s", installed.empty() ? "versione sconosciuta" : installed.c_str());
+    esp_err_t rc = esp_hosted_bt_host_stack_setup(&config);
+    if (rc != ESP_OK) {
+        // Prima della 2.6 il C6 accende il Bluetooth da solo e non conosce questa richiesta: rifiutarla non vuol dire che non va.
+        ESP_LOGW(TAG, "il C6 non accende il Bluetooth a richiesta (0x%x): provo se è già acceso", rc);
+        config.bring_up_controller = false;
+        rc = esp_hosted_bt_host_stack_setup(&config);
+    }
+    if (rc != ESP_OK || nimble_port_init() != ESP_OK) {
         ESP_LOGE(TAG, "il Bluetooth non parte");
-        return false;
+        return Found::NoBluetooth;
     }
     ble_hs_cfg.sync_cb = ready;
     ble_hs_cfg.reset_cb = [](int reason) { ESP_LOGW(TAG, "Bluetooth ripartito, motivo %d", reason); };
@@ -244,6 +281,67 @@ bool start(Events e) {
         nimble_port_run();
         nimble_port_freertos_deinit();
     });
+    // Solo quando la radio ha risposto davvero ai comandi del Bluetooth il telefono può vederci.
+    if (xSemaphoreTake(visible, pdMS_TO_TICKS(kStartMs)) == pdTRUE) return Found::Everything;
+    ESP_LOGE(TAG, "il C6 risponde ma il suo Bluetooth no");
+    return Found::NoBluetooth;
+}
+
+namespace {
+/** Quanto è lungo il programma nella partizione, solo se è intero e per il C6: lo dice l'impronta che ha in fondo. Zero se non va bene. */
+size_t wholeImage(const esp_partition_t* p) {
+    esp_image_header_t h;
+    if (esp_partition_read(p, 0, &h, sizeof h) != ESP_OK || h.magic != ESP_IMAGE_HEADER_MAGIC || h.chip_id != ESP_CHIP_ID_ESP32C6 || h.hash_appended != 1) return 0;
+    size_t at = sizeof h;
+    for (int i = 0; i < h.segment_count; i++) {
+        esp_image_segment_header_t s;
+        if (at + sizeof s > p->size || esp_partition_read(p, at, &s, sizeof s) != ESP_OK || s.data_len > p->size) return 0;
+        at += sizeof s + s.data_len;
+    }
+    // Un byte di controllo in fondo a un blocco di 16, poi l'impronta.
+    const size_t body = (at + 16) & ~size_t{15};
+    if (body + 32 > p->size) return 0;
+    mbedtls_sha256_context hash;
+    mbedtls_sha256_init(&hash);
+    mbedtls_sha256_starts(&hash, 0);
+    uint8_t part[512], got[32], wanted[32];
+    for (size_t k = 0; k < body; k += sizeof part) {
+        const size_t n = std::min(sizeof part, body - k);
+        if (esp_partition_read(p, k, part, n) != ESP_OK) return 0;
+        mbedtls_sha256_update(&hash, part, n);
+    }
+    mbedtls_sha256_finish(&hash, got);
+    mbedtls_sha256_free(&hash);
+    if (esp_partition_read(p, body, wanted, sizeof wanted) != ESP_OK || memcmp(got, wanted, sizeof got) != 0) return 0;
+    return body + 32;
+}
+}  // namespace
+
+bool repair(const std::function<void(int)>& progress) {
+    const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "radio");
+    const size_t size = p != nullptr ? wholeImage(p) : 0;
+    if (size == 0) {
+        ESP_LOGE(TAG, "il programma per il C6 non c'è o è rovinato: non si tocca niente");
+        return false;
+    }
+    ESP_LOGW(TAG, "riscrivo il C6, %u byte", static_cast<unsigned>(size));
+    esp_err_t rc = esp_hosted_slave_ota_begin();
+    uint8_t part[1400];
+    for (size_t at = 0; rc == ESP_OK && at < size; at += sizeof part) {
+        const size_t n = std::min(sizeof part, size - at);
+        rc = esp_partition_read(p, at, part, n);
+        if (rc == ESP_OK) rc = esp_hosted_slave_ota_write(part, n);
+        progress(static_cast<int>(at * 100 / size));
+    }
+    if (rc == ESP_OK) rc = esp_hosted_slave_ota_end();
+    // Prima della 2.6 cambia copia da solo appena finito, e non conosce questa richiesta.
+    if (rc == ESP_OK && installedNumber >= 0x020600) rc = esp_hosted_slave_ota_activate();
+    if (rc != ESP_OK) {
+        ESP_LOGE(TAG, "il C6 non si è lasciato riscrivere: 0x%x", rc);
+        return false;
+    }
+    progress(100);
+    ESP_LOGW(TAG, "il C6 ha il programma nuovo");
     return true;
 }
 
@@ -254,7 +352,16 @@ bool send(const minimap::Bytes& packet) {
     return ble_gatts_notify_custom(phone, toPhone, m) == 0;
 }
 
-bool paired() { return known; }
+void recall() {
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(kSpace, NVS_READONLY, &h) != ESP_OK) return;
+    nvs_get_u8(h, kKnown, &v);
+    nvs_close(h);
+    recalled = v != 0;
+}
+
+bool paired() { return known || (recalled && !counted); }
 
 void forget() {
     ble_addr_t old;
@@ -263,7 +370,7 @@ void forget() {
     if (ble_store_util_bonded_peers(&old, &count, 1) == 0 && count > 0) ble_gap_unpair(&old);
     hangUp();
     ble_store_clear();
-    known = false;
+    setKnown(false);
     ESP_LOGI(TAG, "telefono dimenticato");
 }
 

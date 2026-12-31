@@ -24,6 +24,9 @@ void light(int percent);
 /** true se c'è un dito, e dove. */
 bool finger(float& x, float& y);
 
+/** Il chip del tocco ha risposto all'accensione. */
+bool touches();
+
 int celsius();
 
 /** La revisione del chip per 100: 301 è la 3.1. */

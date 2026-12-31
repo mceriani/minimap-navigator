@@ -24,13 +24,24 @@ struct Events {
     std::function<void(const std::string&)> code;
 };
 
-/** false se la radio non risponde. Può durare qualche secondo. */
-bool start(Events events);
+/** Che cosa va: il chip della radio non risponde, risponde ma il Bluetooth non parte, il telefono può vedere il display. */
+enum class Found : uint8_t { Nothing, NoBluetooth, Everything };
+/** Legge dagli appunti se c'è già un telefono abbinato. Prima di tutto il resto. */
+void recall();
+/** Può durare molti secondi. */
+Found start(Events events);
+
+/**
+ * Riscrive il programma del C6 con quello che sta nella partizione "radio", mandandolo dallo stesso collegamento. Dal cavo USB non si può: ha un connettore suo.
+ * Il C6 scrive nella copia che non sta usando e cambia copia solo alla fine, dopo averla controllata: se la corrente manca prima, riparte quella di adesso.
+ * Se va bene bisogna riavviare tutto. [progress] da 0 a 100.
+ */
+bool repair(const std::function<void(int)>& progress);
 
 /** Manda un pacchetto. false se la coda è piena. */
 bool send(const minimap::Bytes& packet);
 
-/** C'è un telefono abbinato. */
+/** C'è un telefono abbinato. Si sa subito, prima ancora che la radio risponda: resta scritto dall'ultima volta. */
 bool paired();
 /** Dimentica il telefono abbinato: può collegarsene un altro. */
 void forget();

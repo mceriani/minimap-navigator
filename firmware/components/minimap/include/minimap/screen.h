@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 
+#include "minimap/checkup.h"
 #include "minimap/overlay.h"
 #include "minimap/playback.h"
 #include "minimap/scene.h"
@@ -34,8 +35,12 @@ public:
     void pairing(const std::string& code) { code_ = code; }
     /** Un guasto del display che non passa da solo, o vuoto. */
     void fault(const std::string& what) { fault_ = what; }
+    /** Quello che il display sa di sé: si vede finché nessun telefono è abbinato. */
+    void checks(const Checks& c) { checks_ = c; }
     /** Chiamata quando si tiene premuto "Collega un altro telefono". */
     std::function<void()> onForgetPhone;
+    /** Chiamata quando si tiene premuto il tasto che riscrive la radio. */
+    std::function<void()> onRepairRadio;
     /** C'è già un telefono abbinato: si può cambiare. */
     bool paired = false;
 
@@ -54,7 +59,7 @@ public:
     /** Che cosa si sta mostrando, per le prove. */
     struct View {
         /** Che cosa dice lo schermo sulla sua situazione. */
-        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating, Fault } notice = Waiting;
+        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating, Fault, Check, Repair } notice = Waiting;
         bool map = false, dim = false, guidance = false, route = false, greyCar = false;
         uint16_t scene = 0;
         /** I gruppi che si vedono. */
@@ -125,6 +130,11 @@ private:
     bool hasMoment_ = false;
     Moment moment_{};
     std::string code_, fault_;
+    Checks checks_;
+    Checkup checkup_;
+    /** Un dito ha già toccato lo schermo, e dov'è adesso. */
+    bool touched_ = false, spotted_ = false;
+    Pt fingerAt_{};
 
     // --- Mappa: la scena che si vede, e quella che si prepara
     std::shared_ptr<const MapScene> scene_;
@@ -160,7 +170,8 @@ private:
     std::map<uint32_t, Seen> seen_;
     std::map<uint64_t, Label> labels_;
     std::vector<Zone> free_;
-    Overlay car_, greyCar_, notice_, pressed_, forget_;
+    Overlay car_, greyCar_, notice_, pressed_, hold_;
+    Sprite spot_;
     std::shared_ptr<const Symbol> carSymbol_;
     int16_t carAt_[2] = {};
     std::string noticeText_;
@@ -177,7 +188,9 @@ private:
     /** Per ogni azione: da quando c'è quel gettone, e se il dito si è alzato da allora. */
     std::map<uint8_t, Arm> arms_;
     Zone zone_{};
-    uint32_t forgetSince_ = 0;
+    /** Il tasto da tenere premuto di questo fotogramma, e da quando lo si preme. */
+    const char* holdText() const;
+    uint32_t holdSince_ = 0;
 };
 
 }  // namespace minimap

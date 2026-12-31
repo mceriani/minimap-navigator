@@ -11,6 +11,8 @@ data class DisplayState(
     val version: String = "",
     /** Il permesso è già stato chiesto e non c'è: Android non lo chiede più. */
     val refused: Boolean = false,
+    /** La correzione della luce, in passi di [DisplayLight]. */
+    val light: Int = 0,
 ) {
     private val noPermission get() = refused && (status == Status.NONE || status == Status.NO_PERMISSION)
 

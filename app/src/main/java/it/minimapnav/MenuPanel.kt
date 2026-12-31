@@ -18,6 +18,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 /** Quello che il menu deve sapere per disegnarsi: se cambia mentre è aperto, si ridisegna. */
@@ -61,6 +62,8 @@ interface MenuCommands {
     fun forgetDisplay()
     /** Gira di mezzo giro quello che si vede sul display. */
     fun turnDisplay(turned: Boolean)
+    /** La luce del display, in passi di [DisplayLight]. Chiamata anche mentre il dito trascina. */
+    fun lightDisplay(correction: Int)
 }
 
 /**
@@ -126,7 +129,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         show(first)
     }
 
-    fun close() { visibility = GONE }
+    fun close() { visibility = GONE; dragging = false }
 
     /** Il tasto indietro: torna alla pagina di prima, o chiude il menu. */
     fun back() {
@@ -138,7 +141,8 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
 
     /** Da chiamare spesso: ridisegna solo se qualcosa è cambiato, per esempio perché il viaggio è finito. */
     fun refresh() {
-        if (isOpen && shown != state()) fill()
+        // Rifare la pagina sotto il dito toglierebbe il cursore che si sta trascinando.
+        if (isOpen && !dragging && shown != state()) fill()
     }
 
     private fun show(p: Page) {
@@ -215,10 +219,13 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         if (m.present && !m.working && !m.waiting) rows.addView(ui.wide(MenuIcon.CLOSE, "Togli la mappa dal telefono", RED) { run.removeMap() })
     }
 
+    private var dragging = false
+
     private fun display(d: DisplayState) {
         for (t in d.long) rows.addView(ui.text(t, 16f, Color.WHITE).apply { setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(10)) })
         if (d.canConnect) rows.addView(ui.wide(MenuIcon.DISPLAY, d.connect, Color.WHITE) { run.connectDisplay(); refresh() })
         d.turned?.let { t -> rows.addView(ui.switch("Gira l'immagine", t, "Se la vedi sottosopra") { run.turnDisplay(!t) }) }
+        if (d.paired) rows.addView(ui.slider("Luminosità", DisplayLight.STEPS, d.light, DisplayLight::words, { dragging = it; if (!it) refresh() }, run::lightDisplay))
         if (d.paired) rows.addView(ui.wide(MenuIcon.CLOSE, d.leave, RED) { run.forgetDisplay() })
     }
 
@@ -303,6 +310,34 @@ class MenuParts(private val context: Context) {
             stateDescription = if (on) "Acceso" else "Spento"
             setOnClickListener { tap() }
         }
+
+    /** Un cursore da -[most] a [most], con lo zero in mezzo. [about] dice com'è adesso, [drag] quando il dito lo prende e lo lascia. */
+    fun slider(name: String, most: Int, now: Int, about: (Int) -> String, drag: (Boolean) -> Unit, set: (Int) -> Unit): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(8), px(8), px(6), px(14))
+        addView(text(name, 18f, Color.WHITE, 700))
+        val says = text(about(now), 14f, SOFT)
+        addView(says)
+        addView(SeekBar(context).apply {
+            max = 2 * most
+            progress = now + most
+            contentDescription = name
+            stateDescription = about(now)
+            progressTintList = ColorStateList.valueOf(GREEN)
+            thumbTintList = ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.WHITE)
+            minimumHeight = px(48)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, byHand: Boolean) {
+                    says.text = about(value - most)
+                    bar.stateDescription = about(value - most)
+                    if (byHand) set(value - most)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) = drag(true)
+                override fun onStopTrackingTouch(bar: SeekBar) = drag(false)
+            })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(48)))
+    }
 
     private fun bar(high: Int, icon: MenuIcon?, name: String, about: String, size: Float, weight: Int) = LinearLayout(context).apply {
         gravity = Gravity.CENTER_VERTICAL

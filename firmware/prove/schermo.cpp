@@ -178,7 +178,7 @@ int main() {
         } else if (what == "S") {
             const Screen::View& v = d.screen->view();
             std::cout << "s avviso=" << kNotices[v.notice] << " mappa=" << v.map << " spenta=" << v.dim << " guida=" << v.guidance << " linea=" << v.route << " grigia=" << v.greyCar
-                      << " scena=" << v.scene << " x=" << v.at.x << " y=" << v.at.y << " zoom=" << v.zoom << " fatti=" << v.doneDm << " scoperto=" << v.bare << " gruppi=";
+                      << " scena=" << v.scene << " x=" << v.at.x << " y=" << v.at.y << " zoom=" << v.zoom << " fatti=" << v.doneDm << " luce=" << d.screen->brightness() << " scoperto=" << v.bare << " gruppi=";
             for (const uint8_t g : v.groups) std::cout << int(g) << ",";
             std::cout << " ricevuti=";
             for (const auto& [n, g] : s.groups()) std::cout << int(n) << ":" << g.crc << ",";

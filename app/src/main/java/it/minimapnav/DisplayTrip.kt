@@ -43,6 +43,8 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         val leftS: Double? = null, val queues: Queues = Queues.OFF,
         /** La strada più veloce da proporre adesso. */
         val faster: FasterRoute? = null,
+        /** L'ora vera, per la luce ([DisplayLight]), e la correzione scelta da chi guida. Null = la luce la decide il display. */
+        val utcMs: Long? = null, val light: Int = 0,
         /** L'ora di arrivo già scritta, dati i secondi che mancano. */
         val arrival: (Double) -> String = { "" })
 
@@ -163,7 +165,7 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
             }
             val coloured = if (l == null) metres else l.offsetM + l.trip.shownTo(metres - l.offsetM, ROUTE_SHOWN_M)
             link.pose(DisplayPose(now, LL(lat, lon), heading, zoom, speed, number(t?.route), max(0.0, metres), max(0.0, coloured), valid = valid(n), estimated = t?.guessed == true,
-                simulated = n.simulated, paused = n.paused))
+                simulated = n.simulated, paused = n.paused, brightness = n.utcMs?.let { DisplayLight.percent(LL(lat, lon), it, n.light) }))
             names(now)
             draw(now, n)
         }

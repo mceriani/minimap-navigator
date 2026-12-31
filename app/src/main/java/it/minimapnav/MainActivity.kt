@@ -251,6 +251,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         }
         lookOnDisplay()
         display.changed = { menu.refresh() }
+        display.light = prefs.getInt("display_light", 0).coerceIn(-DisplayLight.STEPS, DisplayLight.STEPS)
         tolls = prefs.getBoolean("tolls", true)
         journey.traffic.on = prefs.getBoolean("traffic", false)
         // Un viaggio può essere già in corso, se l'app era stata chiusa solo sullo schermo.
@@ -310,7 +311,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         trafficTrouble = journey.traffic.trouble,
         phoneMap = PhoneMap.state(),
         display = DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(),
-            refused = display.asked && !DisplayDevice.allowed(this)),
+            refused = display.asked && !DisplayDevice.allowed(this), light = display.light),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -346,6 +347,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 .setPositiveButton("Scollega") { _, _ -> display.forget() }.setNegativeButton("Annulla", null).show()
         }
         override fun turnDisplay(turned: Boolean) { display.turn(turned) }
+        override fun lightDisplay(correction: Int) {
+            display.light = correction
+            prefs.edit().putInt("display_light", correction).apply()
+        }
     }
 
     /** Il display si vede come il telefono. */

@@ -52,6 +52,8 @@ class DisplayTripTest {
         var closed = 0
         var undone = 0
         var look = LOOK
+        var utc: Long? = null
+        var light = 0
         var queues = Queues.OFF
         var leftS: Double? = null
         var faster: FasterRoute? = null
@@ -170,7 +172,7 @@ class DisplayTripTest {
                 }
                 trip = nav.tick(now)
                 display.step(now, DisplayTrip.Now(look, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, lights = lights, drivenM = m, arrived = arrived, wanted = nav.wanted,
-                    online = online, leftS = leftS, queues = queues, faster = faster, arrival = { arrivals.add(it); "9:26" }))
+                    online = online, leftS = leftS, queues = queues, faster = faster, utcMs = utc, light = light, arrival = { arrivals.add(it); "9:26" }))
                 assertNull("un disegno è andato male", display.trouble)
             }
             if (now % 40 == 0L) {
@@ -398,6 +400,30 @@ class DisplayTripTest {
         d.untilGood("riacceso", 10_000)
         d.run(2500)
         assertEquals("riacceso è ancora girato", true, d.link.status?.turned)
+    }
+
+    /** Di giorno, senza segnale come in galleria, la luce non si muove. Di notte è bassa, e il cursore la corregge. */
+    @Test fun laLuceSegueIlSoleENonLaGalleria() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(straight)
+        fun light() = d.device.state().getValue("luce").toInt()
+        d.utc = java.time.Instant.parse("2026-07-01T11:00:00Z").toEpochMilli()
+        d.untilGood("inizio", 8000)
+        d.run(3000)
+        assertEquals("di giorno", 100, light())
+        d.gps = false
+        d.run(12_000) { if (it % 200 == 0L) assertEquals("senza segnale", 100, light()) }
+        d.gps = true
+        d.run(5000) { if (it % 200 == 0L) assertEquals("segnale tornato", 100, light()) }
+        d.utc = java.time.Instant.parse("2026-07-01T23:00:00Z").toEpochMilli()
+        d.run(500)
+        assertEquals("di notte", DisplayLight.NIGHT.toInt(), light())
+        d.light = -DisplayLight.STEPS
+        d.run(500)
+        assertEquals("tutta in meno", 6, light())
+        d.light = DisplayLight.STEPS
+        d.run(500)
+        assertEquals("tutta in più", 100, light())
     }
 
     private fun offer(by: String = "Strada Provinciale 123", toll: Int = 1) = FasterRoute(route(900, 0.0, 0.0), 500.0, p(1200.0, 960.0), 3000.0, 660.0, by, toll, Avoid(emptyList(), 0.0))

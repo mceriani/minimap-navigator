@@ -32,6 +32,8 @@ class Display private constructor(private val app: Context) : NavigationListener
     var look = DisplayTrip.Look(RadarStyle.ALL[0], MapStyle.Detail.MED, MapStyle.Option.DEFAULT)
     /** L'ultima posizione del GPS, da aggiornare a ogni dato: serve finché non c'è un percorso. */
     var fix: Fix? = null
+    /** Quanto correggere la luce, in passi di [DisplayLight]. */
+    var light = 0
     /** Chiamata a ogni cambio di [status]. */
     var changed: ((DisplayDevice.Status) -> Unit)? = null
     var status = DisplayDevice.Status.OFF
@@ -192,7 +194,7 @@ class Display private constructor(private val app: Context) : NavigationListener
         return DisplayTrip.Now(look, f, if (f == null) 0.0 else (Journey.now() - f.timeMs) / 1000.0, traveling = j != null, trip = j?.trip,
             tripAgo = if (j == null) 0.0 else (j.clock() - j.seenAt) / 1000.0, lights = j?.routeLights.orEmpty(), drivenM = j?.drivenM ?: 0.0, arrived = j?.arrived == true, wanted = j?.wanted,
             simulated = j?.simulated == true, paused = j?.paused == true, times = j?.times ?: 1, online = online(),
-            leftS = j?.leftS, queues = j?.traffic?.queues ?: Queues.OFF, faster = j?.traffic?.offer, arrival = ::arrival)
+            leftS = j?.leftS, queues = j?.traffic?.queues ?: Queues.OFF, faster = j?.traffic?.offer, utcMs = System.currentTimeMillis(), light = light, arrival = ::arrival)
     }
 
     private var onlineAt = 0L

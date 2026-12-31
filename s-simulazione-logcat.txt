@@ -1,0 +1,653 @@
+12-31 12:07:05.439 W/InputManager-JNI(  580): Input channel object '8f8413c it.minimapnav/it.minimapnav.MainActivity (client)' was disposed without first being removed with the input manager!
+12-31 12:07:05.489 D/ConnectivityService(  580): releasing NetworkRequest [ REQUEST id=143, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ] (release request)
+12-31 12:07:05.499 W/ActivityManager(  580): setHasOverlayUi called on unknown pid: 4702
+12-31 12:07:05.597 V/WindowManager(  580): Sent Transition (#28) createdAt=12-31 12:07:05.282 via request=TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=10 displayId=0 isRunning=false baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=0 lastActiveTime=481752 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{6362e66 Task{16e6430 #10 type=standard A=10209:it.minimapnav}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 28 }
+12-31 12:07:05.598 V/WindowManager(  580):         {WCT{RemoteToken{6362e66 Task{16e6430 #10 type=standard A=10209:it.minimapnav}}} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x48defbc sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0 taskParent=-1},
+12-31 12:07:05.661 V/SplashScreenExceptionList(  580): SplashScreen checking exception for package it.minimapnav (target sdk:35) -> false
+12-31 12:07:05.665 I/ActivityTaskManager(  580): Add Task{16e6430 #10 type=standard A=10209:it.minimapnav} to hidden list because adding Task{a911ab7 #11 type=standard A=10209:it.minimapnav}
+12-31 12:07:05.666 I/ActivityTaskManager(  580): START u0 {flg=0x10000000 cmp=it.minimapnav/.MainActivity (has extras)} with LAUNCH_MULTIPLE from uid 2000 (BAL_ALLOW_PERMISSION) result code=0
+12-31 12:07:05.701 W/ActivityManager(  580): pid 580 system sent binder code 7 with flags 1 to frozen apps and got error -32
+12-31 12:07:05.702 W/WindowManager(  580): Exception thrown during dispatchAppVisibility Window{8f8413c u0 it.minimapnav/it.minimapnav.MainActivity EXITING}
+12-31 12:07:05.702 I/ActivityManager(  580): Start proc 5903:it.minimapnav/u0a209 for next-top-activity {it.minimapnav/it.minimapnav.MainActivity}
+12-31 12:07:05.724 V/WindowManagerShell(  989): Transition requested (#29): android.os.BinderProxy@e6a3813 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=11 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} topActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=1 lastActiveTime=582224 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@201da50} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 136 - 0, 0) topActivityInfo=ActivityInfo{52e8449 it.minimapnav.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=1080 topActivityLetterboxHeight=2400 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 29 }
+12-31 12:07:05.728 I/it.minimapnav( 5903): Using CollectorTypeCMC GC.
+12-31 12:07:05.736 W/it.minimapnav( 5903): Unexpected CPU variant for x86: x86_64.
+12-31 12:07:05.736 W/it.minimapnav( 5903): Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-31 12:07:05.756 E/it.minimapnav( 5903): Not starting debugger since process cannot load the jdwp agent.
+12-31 12:07:05.825 D/CoreBackPreview(  580): Window{c54a0c1 u0 Splash Screen it.minimapnav}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3248c54, mPriority=0, mIsAnimationCallback=false}
+12-31 12:07:05.921 D/nativeloader( 5903): Configuring clns-7 for other apk /data/app/~~o7h37prm1Y7WUm6628hYog==/it.minimapnav-F-Hsys3q40rafG4-oFK7AA==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~o7h37prm1Y7WUm6628hYog==/it.minimapnav-F-Hsys3q40rafG4-oFK7AA==/lib/x86_64:/data/app/~~o7h37prm1Y7WUm6628hYog==/it.minimapnav-F-Hsys3q40rafG4-oFK7AA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/it.minimapnav
+12-31 12:07:05.922 I/TopTaskTracker( 2540): onTaskMovedToFront: (moved taskInfo to front) taskId=11, baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity }
+12-31 12:07:05.941 I/AppsFilter(  580): interaction: PackageSetting{279e682 com.android.microdroid.empty_payload/10190} -> PackageSetting{f6819c0 it.minimapnav/10209} BLOCKED
+12-31 12:07:05.975 I/AppWidgetServiceImpl(  580): Updating package stopped masked state for uid 10209 package it.minimapnav isStopped false
+12-31 12:07:06.068 V/WindowManager(  580): Sent Transition (#29) createdAt=12-31 12:07:05.650 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=11 displayId=0 isRunning=true baseIntent=Intent { flg=0x10000000 cmp=it.minimapnav/.MainActivity } baseActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} topActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} origActivity=null realActivity=ComponentInfo{it.minimapnav/it.minimapnav.MainActivity} numActivities=1 lastActiveTime=582224 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{5604f33 Task{a911ab7 #11 type=standard A=10209:it.minimapnav}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 136 - 0, 0) topActivityInfo=ActivityInfo{69572f0 it.minimapnav.MainActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isVisible=false isVisibleRequested=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= falseisLetterboxEducationEnabled= true isLetterboxDoubleTapEnabled= false topActivityEligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=1080 topActivityLetterboxHeight=2400 isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false cameraCompatTaskInfo=CameraCompatTaskInfo { cameraCompatControlState=hidden freeformCameraCompatMode=inactive}}}, pipTask = null, remoteTransition = null, displayChange = null, flags = 0, debugId = 29 }
+12-31 12:07:06.068 V/WindowManager(  580):         {WCT{RemoteToken{5604f33 Task{a911ab7 #11 type=standard A=10209:it.minimapnav}}} m=OPEN f=NONE leash=Surface(name=Task=11)/@0x6716a6d sb=Rect(0, 0 - 1080, 2400) eb=Rect(0, 0 - 1080, 2400) d=0 taskParent=-1},
+12-31 12:07:06.075 D/nativeloader( 5903): Load /data/app/~~o7h37prm1Y7WUm6628hYog==/it.minimapnav-F-Hsys3q40rafG4-oFK7AA==/base.apk!/lib/x86_64/libmaplibre.so using ns clns-7 from class loader (caller=/data/app/~~o7h37prm1Y7WUm6628hYog==/it.minimapnav-F-Hsys3q40rafG4-oFK7AA==/base.apk): ok
+12-31 12:07:06.158 D/ConnectivityService(  580): requestNetwork for uid/pid:10209/5903 activeRequest: null callbackRequest: 154 [NetworkRequest [ REQUEST id=155, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647 isUidTracked: false
+12-31 12:07:06.174 D/OemPaidWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=155, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:06.174 D/MultiInternetWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=155, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:06.174 D/WifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=155, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:06.175 D/UntrustedWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=155, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:06.303 I/MinimapNav( 5903): mappa sul telefono: nessuna
+12-31 12:07:06.319 I/MinimapNav( 5903): display: NONE
+12-31 12:07:06.382 D/CoreBackPreview(  580): Window{7718076 u0 it.minimapnav/it.minimapnav.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@c0d6313, mPriority=0, mIsAnimationCallback=false}
+12-31 12:07:06.476 I/Mbgl-EGLConfigChooser( 5903): In emulator: false
+12-31 12:07:07.350 V/Mbgl-ConnectivityReceiver( 5903): connected - true
+12-31 12:07:07.350 V/Mbgl-ConnectivityReceiver( 5903): connected - true
+12-31 12:07:07.351 I/Mbgl    ( 5903): {RenderThread 57}[General]: GPU Identifier: Android Emulator OpenGL ES Translator (Google SwiftShader)
+12-31 12:07:07.358 V/Mbgl-ConnectivityReceiver( 5903): connected - true
+12-31 12:07:07.397 W/InputManager-JNI(  580): Input channel object 'c54a0c1 Splash Screen it.minimapnav (client)' was disposed without first being removed with the input manager!
+12-31 12:07:07.399 I/ActivityTaskManager(  580): Displayed it.minimapnav/.MainActivity for user 0: +1s707ms
+12-31 12:07:07.431 W/InteractionJankMonitor( 5903): Initializing without READ_DEVICE_CONFIG permission. enabled=true, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=it.minimapnav
+12-31 12:07:07.541 I/MinimapNav( 5903): percorso in risalto: spento
+12-31 12:07:07.806 I/MinimapNav( 5903): conteggio: sensi-unici=0 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=0 spazi-servizio=0
+12-31 12:07:07.868 I/ImeTracker(  580): it.minimapnav:848adae8: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false
+12-31 12:07:07.868 I/ImeTracker(  580): it.minimapnav:848adae8: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-31 12:07:07.894 I/GoogleInputMethodService( 1412): GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=0, inputTypeString=NULL, enableLearning=false, autoCorrection=false, autoComplete=false, imeOptions=0, privateImeOptions=null, actionName=UNSPECIFIED, actionLabel=null, initialSelStart=-1, initialSelEnd=-1, initialCapsMode=0, label=null, fieldId=0, fieldName=null, extras=null, hintText=null, hintLocales=[]}}, false)
+12-31 12:07:07.894 W/PackageConfigPersister(  580): App-specific configuration not found for packageName: it.minimapnav and userId: 0
+12-31 12:07:08.053 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 33MB AllocSpace bytes, 82(12MB) LOS objects, 50% free, 22MB/45MB, paused 2.795ms,2.595ms total 316.811ms
+12-31 12:07:08.757 I/it.minimapnav( 5903): Compiler allocated 4388KB to compile it.minimapnav.Lanes it.minimapnav.Lanes$Companion.of(java.util.Set, it.minimapnav.Lanes, kotlin.jvm.functions.Function1)
+12-31 12:07:08.980 I/MinimapNav( 5903): frecce: 750 su 2160 strade (4 riquadri) in 1339 ms
+12-31 12:07:09.321 I/MinimapNav( 5903): semafori: 0 sul percorso, 379 altri vicini
+12-31 12:07:09.699 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 67MB AllocSpace bytes, 1(108KB) LOS objects, 49% free, 21MB/42MB, paused 30.521ms,22.829ms total 1.300s
+12-31 12:07:10.416 I/it.minimapnav( 5903): Compiler allocated 7092KB to compile kotlin.Pair it.minimapnav.RoadLines$Companion.divide(java.util.List, double, java.util.Collection, double, double, java.util.Collection, double)
+12-31 12:07:10.777 I/it.minimapnav( 5903): JIT allocated 57KB for compiled code of kotlin.Pair it.minimapnav.RoadLines$Companion.divide(java.util.List, double, java.util.Collection, double, double, java.util.Collection, double)
+12-31 12:07:10.777 I/it.minimapnav( 5903): Compiler allocated 8087KB to compile kotlin.Pair it.minimapnav.RoadLines$Companion.divide(java.util.List, double, java.util.Collection, double, double, java.util.Collection, double)
+12-31 12:07:11.494 I/it.minimapnav( 5903): Compiler allocated 6020KB to compile java.util.List it.minimapnav.RoadShapes.strips(java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, double, double, double, java.util.List, java.util.List)
+12-31 12:07:11.520 I/it.minimapnav( 5903): JIT allocated 63KB for compiled code of java.util.List it.minimapnav.RoadShapes.strips(java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, double, double, double, java.util.List, java.util.List)
+12-31 12:07:11.520 I/it.minimapnav( 5903): Compiler allocated 7154KB to compile java.util.List it.minimapnav.RoadShapes.strips(java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, double, double, double, java.util.List, java.util.List)
+12-31 12:07:11.683 D/ProfileInstaller( 5903): Installing profile for it.minimapnav
+12-31 12:07:11.720 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 25MB AllocSpace bytes, 21(2072KB) LOS objects, 39% free, 37MB/61MB, paused 917us,2.930ms total 173.401ms
+12-31 12:07:11.849 I/MinimapNav( 5903): strade visibili: 44
+12-31 12:07:12.363 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 45MB AllocSpace bytes, 27(7152KB) LOS objects, 34% free, 45MB/69MB, paused 553us,3.192ms total 497.757ms
+12-31 12:07:13.103 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:13.170 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 152MB AllocSpace bytes, 0(0B) LOS objects, 35% free, 44MB/68MB, paused 514us,1.320ms total 518.383ms
+12-31 12:07:13.170 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 67.009ms
+12-31 12:07:13.170 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:13.172 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=14 strada=0 isole=0 raccordi-via=0 spazi-servizio=0
+12-31 12:07:13.778 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:13.960 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 152MB AllocSpace bytes, 0(0B) LOS objects, 37% free, 39MB/63MB, paused 290us,2.948ms total 747.253ms
+12-31 12:07:13.960 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 182.070ms
+12-31 12:07:13.960 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:14.455 I/it.minimapnav( 5903): Compiler allocated 7389KB to compile kotlin.Pair it.minimapnav.RoadLines$Companion.divide(java.util.List, double, java.util.Collection, double, double, java.util.Collection, double)
+12-31 12:07:14.918 I/it.minimapnav( 5903): Compiler allocated 7457KB to compile kotlin.Pair it.minimapnav.RoadLines$Companion.divide(java.util.List, double, java.util.Collection, double, double, java.util.Collection, double)
+12-31 12:07:15.146 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 23MB AllocSpace bytes, 4(180KB) LOS objects, 32% free, 49MB/73MB, paused 438us,1.819ms total 820.845ms
+12-31 12:07:15.777 I/it.minimapnav( 5903): Compiler allocated 6311KB to compile java.util.List it.minimapnav.RoadShapes.strips(java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, java.util.List, double, double, double, java.util.List, java.util.List)
+12-31 12:07:16.105 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 37MB AllocSpace bytes, 32(1860KB) LOS objects, 34% free, 46MB/70MB, paused 202us,2.834ms total 449.246ms
+12-31 12:07:16.437 D/ActivityManager(  580): freezing 1606 com.google.android.googlequicksearchbox:search
+12-31 12:07:16.441 D/ActivityManager(  580): freezing 3005 com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0
+12-31 12:07:17.435 I/MinimapNav( 5903): tempi: 9.7 fotogrammi/s, 95 lenti, indicazioni 0.01 ms, disegno strade 2 volte da 3979 ms
+12-31 12:07:18.226 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:22.696 I/GoogleInputMethodService( 1412): GoogleInputMethodService.onStartInput():1986 onStartInput(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[mParcelledData.dataSize=168], hintText=non-empty, hintLocales=[]}}, false)
+12-31 12:07:22.696 I/ImeTracker( 5903): it.minimapnav:e8c81b88: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+12-31 12:07:22.697 W/PackageConfigPersister(  580): App-specific configuration not found for packageName: it.minimapnav and userId: 0
+12-31 12:07:22.701 D/ContentCapturePerUserService(  580): Notified activity assist data for activity: Token{6765224 ActivityRecord{b7c2db6 u0 it.minimapnav/.MainActivity t11}} without a session Id
+12-31 12:07:22.702 I/GoogleInputMethodService( 1412): GoogleInputMethodService.onStartInputView():2098 onStartInputView(EditorInfo{EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[{androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED=true}], hintText=non-empty, hintLocales=[]}}, false)
+12-31 12:07:22.706 I/AndroidIME( 1412): AbstractIme.onActivate():89 LatinIme.onActivate() : EditorInfo = EditorInfo{packageName=it.minimapnav, inputType=2071, inputTypeString=PostalAddress, enableLearning=false, autoCorrection=true, autoComplete=true, imeOptions=10000003, privateImeOptions=null, actionName=SEARCH, actionLabel=null, initialSelStart=0, initialSelEnd=0, initialCapsMode=2000, label=null, fieldId=-1, fieldName=null, extras=Bundle[{androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED=true}], hintText=non-empty, hintLocales=[]}, IncognitoMode = false, DeviceLocked = false
+12-31 12:07:22.734 D/ActivityManager(  580): sync unfroze 1501 com.google.android.gms for 6
+12-31 12:07:23.844 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:24.164 I/ImeTracker( 5903): it.minimapnav:e8c81b88: onShown
+12-31 12:07:27.461 I/MinimapNav( 5903): tempi: 11.4 fotogrammi/s, 106 lenti, indicazioni 0.00 ms, disegno strade 0 volte da 0 ms
+12-31 12:07:28.463 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:33.676 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:34.854 E/FrameTracker( 5903): force finish cuj, time out: J<IME_INSETS_SHOW_ANIMATION::0@0@it.minimapnav>
+12-31 12:07:37.048 D/AndroidRuntime( 6029): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-31 12:07:37.097 I/AndroidRuntime( 6029): Using default boot image
+12-31 12:07:37.097 I/AndroidRuntime( 6029): Leaving lock profiling enabled
+12-31 12:07:37.297 D/AndroidRuntime( 6029): Calling main entry com.android.commands.uiautomator.Launcher
+12-31 12:07:37.751 I/MinimapNav( 5903): tempi: 12.0 fotogrammi/s, 104 lenti, indicazioni 0.00 ms, disegno strade 0 volte da 0 ms
+12-31 12:07:38.923 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:38.984 I/AccessibilityNodeInfoDumper( 6029): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@227c5; boundsInParent: Rect(0, 0 - 954, 63); boundsInScreen: Rect(63, 1403 - 1017, 1395); boundsInWindow: Rect(63, 1403 - 1017, 1395); packageName: it.minimapnav; className: android.widget.TextView; text: Esselunga; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_NEXT_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_SET_SELECTION - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-31 12:07:38.984 I/AccessibilityNodeInfoDumper( 6029): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@22b86; boundsInParent: Rect(0, 0 - 954, 49); boundsInScreen: Rect(63, 1466 - 1017, 1395); boundsInWindow: Rect(63, 1466 - 1017, 1395); packageName: it.minimapnav; className: android.widget.TextView; text: Via Feltre 40, Milano  ·  3,0 km; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: false; focused: false; selected: false; clickable: false; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_NEXT_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY - null, AccessibilityAction: ACTION_SET_SELECTION - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-31 12:07:38.984 I/AccessibilityNodeInfoDumper( 6029): Skipping invisible child: android.view.accessibility.AccessibilityNodeInfo@22f47; boundsInParent: Rect(0, 0 - 996, 173); boundsInScreen: Rect(42, 1546 - 1038, 1395); boundsInWindow: Rect(42, 1546 - 1038, 1395); packageName: it.minimapnav; className: android.widget.LinearLayout; text: null; error: null; maxTextLength: -1; stateDescription: null; contentDescription: null; tooltipText: null; containerTitle: null; viewIdResName: null; uniqueId: null; checkable: false; checked: false; focusable: true; focused: false; selected: false; clickable: true; longClickable: false; contextClickable: false; enabled: true; password: false; scrollable: false; granularScrollingSupported: false; importantForAccessibility: true; visible: false; actions: [AccessibilityAction: ACTION_FOCUS - null, AccessibilityAction: ACTION_SELECT - null, AccessibilityAction: ACTION_CLEAR_SELECTION - null, AccessibilityAction: ACTION_CLICK - null, AccessibilityAction: ACTION_ACCESSIBILITY_FOCUS - null, AccessibilityAction: ACTION_SHOW_ON_SCREEN - null]; isTextSelectable: false
+12-31 12:07:39.010 D/AndroidRuntime( 6029): Shutting down VM
+12-31 12:07:40.282 I/ImeTracker( 5903): it.minimapnav:8ed85573: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT fromUser false
+12-31 12:07:40.289 D/ConnectivityService(  580): requestNetwork for uid/pid:10209/5903 activeRequest: null callbackRequest: 156 [NetworkRequest [ REQUEST id=157, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647 isUidTracked: false
+12-31 12:07:40.291 I/MinimapNav( 5903): viaggio simulato iniziato
+12-31 12:07:40.324 D/OemPaidWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=157, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:40.324 D/MultiInternetWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=157, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:40.324 D/WifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=157, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:40.324 D/UntrustedWifiNetworkFactory(  580): got request NetworkRequest [ REQUEST id=157, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED&NOT_BANDWIDTH_CONSTRAINED Uid: 10209 RequestorUid: 10209 RequestorPkg: it.minimapnav UnderlyingNetworks: Null] ]
+12-31 12:07:41.146 I/ImeTracker( 5903): it.minimapnav:9018fb7a: onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_ON_ANIMATION_STATE_CHANGED fromUser false
+12-31 12:07:41.146 I/ImeTracker(  580): it.minimapnav:9018fb7a: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-31 12:07:41.147 I/ImeTracker( 5903): it.minimapnav:8ed85573: onHidden
+12-31 12:07:43.108 I/MinimapNav( 5903): percorso pronto (START): 3162 m, 7 manovre
+12-31 12:07:44.307 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 67MB AllocSpace bytes, 9(292KB) LOS objects, 23% free, 78MB/102MB, paused 507us,3.032ms total 977.599ms
+12-31 12:07:44.321 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=2 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=12 spazi-servizio=0
+12-31 12:07:44.620 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 82MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 61MB/85MB, paused 344us,4.354ms total 191.949ms
+12-31 12:07:45.129 I/MinimapNav( 5903): linea nuova dopo 2012 ms
+12-31 12:07:45.130 I/MinimapNav( 5903): percorso in risalto: acceso
+12-31 12:07:45.130 I/MinimapNav( 5903): svolta: RIGHT a 51 m
+12-31 12:07:45.499 I/MinimapNav( 5903): semafori: 15 sul percorso, 366 altri vicini
+12-31 12:07:45.825 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 97MB AllocSpace bytes, 23(972KB) LOS objects, 21% free, 87MB/111MB, paused 7.665ms,6.521ms total 1.032s
+12-31 12:07:46.802 I/it.minimapnav( 5903): Waiting for a blocking GC ProfileSaver
+12-31 12:07:46.869 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 27(20MB) LOS objects, 29% free, 57MB/81MB, paused 1.256ms,2.988ms total 461.575ms
+12-31 12:07:46.869 I/it.minimapnav( 5903): WaitForGcToComplete blocked ProfileSaver on Background for 66.864ms
+12-31 12:07:47.499 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:47.521 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:47.684 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 137MB AllocSpace bytes, 0(0B) LOS objects, 30% free, 54MB/78MB, paused 503us,6.639ms total 667.534ms
+12-31 12:07:47.684 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 184.848ms
+12-31 12:07:47.684 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:47.684 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 162.911ms
+12-31 12:07:47.684 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:47.892 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 0(0B) LOS objects, 22% free, 83MB/107MB, paused 338us,3.884ms total 161.867ms
+12-31 12:07:47.945 I/MinimapNav( 5903): tempi: 11.4 fotogrammi/s, 107 lenti, indicazioni 0.02 ms, disegno strade 0 volte da 0 ms
+12-31 12:07:48.361 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:48.364 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:48.369 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:48.372 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:48.547 D/ActivityManager(  580): freezing 1501 com.google.android.gms
+12-31 12:07:48.578 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 135MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 3.496ms,6.626ms total 624.706ms
+12-31 12:07:48.578 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 217.396ms
+12-31 12:07:48.578 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:48.578 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 213.794ms
+12-31 12:07:48.578 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:48.578 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 208.872ms
+12-31 12:07:48.578 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:48.580 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 208.549ms
+12-31 12:07:48.581 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:48.638 I/MediaFocusControl(  580): requestAudioFocus() from uid/pid 10209/5903 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@c3791db callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-31 12:07:49.043 I/MinimapNav( 5903): conteggio: sensi-unici=2 via-ponte=0 scritte-vie=3 poi-fuel=0 poi-parking=0 palazzi=0 strada=0 isole=0 raccordi-via=10 spazi-servizio=0
+12-31 12:07:49.093 W/it.minimapnav( 5903): Suspending all threads took: 5.511ms
+12-31 12:07:49.421 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 36MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 63MB/87MB, paused 6.245ms,46ms total 574.138ms
+12-31 12:07:49.788 I/MinimapNav( 5903): manovra adesso: RIGHT
+12-31 12:07:50.015 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 35MB AllocSpace bytes, 38(21MB) LOS objects, 30% free, 53MB/77MB, paused 248us,6.927ms total 462.185ms
+12-31 12:07:50.367 W/it.minimapnav( 5903): Suspending all threads took: 6.457ms
+12-31 12:07:50.700 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 41MB AllocSpace bytes, 13(1132KB) LOS objects, 25% free, 70MB/94MB, paused 24.749ms,6.937ms total 490.317ms
+12-31 12:07:51.124 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 90MB AllocSpace bytes, 0(0B) LOS objects, 18% free, 108MB/132MB, paused 419us,7.443ms total 262.846ms
+12-31 12:07:51.297 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:51.297 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:51.370 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:51.441 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 135MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 631us,3.301ms total 273.289ms
+12-31 12:07:51.441 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 144.109ms
+12-31 12:07:51.442 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:51.445 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 147.182ms
+12-31 12:07:51.445 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:51.445 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 74.879ms
+12-31 12:07:51.445 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:51.658 I/MediaFocusControl(  580): abandonAudioFocus() from uid/pid 10209/5903 clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@c3791db
+12-31 12:07:51.759 E/FrameTracker( 5903): force finish cuj, time out: J<IME_INSETS_HIDE_ANIMATION::1@0@it.minimapnav>
+12-31 12:07:51.862 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:52.097 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 135MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 393us,11.205ms total 615.400ms
+12-31 12:07:52.097 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 234.832ms
+12-31 12:07:52.097 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:52.395 I/MinimapNav( 5903): svolta: RIGHT a 444 m
+12-31 12:07:53.167 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 66MB AllocSpace bytes, 5(260KB) LOS objects, 25% free, 71MB/95MB, paused 2.010ms,3.980ms total 938.306ms
+12-31 12:07:53.477 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 38MB AllocSpace bytes, 32(24MB) LOS objects, 29% free, 57MB/81MB, paused 184us,7.345ms total 253.660ms
+12-31 12:07:54.311 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 15(944KB) LOS objects, 28% free, 58MB/82MB, paused 274us,2.997ms total 218.869ms
+12-31 12:07:54.584 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 56MB AllocSpace bytes, 0(0B) LOS objects, 20% free, 90MB/114MB, paused 356us,2.691ms total 131.366ms
+12-31 12:07:54.734 W/it.minimapnav( 5903): Suspending all threads took: 12.757ms
+12-31 12:07:54.805 I/MinimapNav( 5903): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=5 isole=0 raccordi-via=10 spazi-servizio=0
+12-31 12:07:55.033 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:55.085 I/it.minimapnav( 5903): Clamp target GC heap from 215MB to 192MB
+12-31 12:07:55.085 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 116MB AllocSpace bytes, 0(0B) LOS objects, 0% free, 191MB/192MB, paused 14.097ms,8.484ms total 466.436ms
+12-31 12:07:55.085 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:55.085 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:55.085 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:55.273 I/it.minimapnav( 5903): Alloc concurrent mark compact GC freed 132MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 59MB/83MB, paused 593us,3.661ms total 187.184ms
+12-31 12:07:55.274 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 240.615ms
+12-31 12:07:55.274 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:55.274 I/it.minimapnav( 5903): WaitForGcToComplete blocked HeapTrim on Alloc for 181.577ms
+12-31 12:07:55.496 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 68MB AllocSpace bytes, 0(0B) LOS objects, 20% free, 92MB/116MB, paused 905us,6.172ms total 195.298ms
+12-31 12:07:56.306 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 84MB AllocSpace bytes, 0(0B) LOS objects, 29% free, 56MB/80MB, paused 415us,6.410ms total 535.323ms
+12-31 12:07:57.252 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 35MB AllocSpace bytes, 27(1260KB) LOS objects, 25% free, 71MB/95MB, paused 3.617ms,38.171ms total 783.149ms
+12-31 12:07:57.561 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 56MB AllocSpace bytes, 10(688KB) LOS objects, 25% free, 69MB/93MB, paused 1.089ms,7.202ms total 211.931ms
+12-31 12:07:58.006 I/MinimapNav( 5903): tempi: 10.0 fotogrammi/s, 94 lenti, indicazioni 0.48 ms, disegno strade 3 volte da 3412 ms
+12-31 12:07:58.188 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:58.365 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 132MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 59MB/83MB, paused 494us,4.228ms total 648.121ms
+12-31 12:07:58.366 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 177.539ms
+12-31 12:07:58.366 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:58.633 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 64MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 110MB/134MB, paused 1.064ms,4.704ms total 238.457ms
+12-31 12:07:58.989 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:59.034 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:07:59.227 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 132MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 59MB/83MB, paused 238us,4.006ms total 494.190ms
+12-31 12:07:59.227 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 238.494ms
+12-31 12:07:59.227 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:59.227 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 193.151ms
+12-31 12:07:59.227 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:07:59.496 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 57MB AllocSpace bytes, 0(0B) LOS objects, 24% free, 73MB/97MB, paused 412us,5.821ms total 216.610ms
+12-31 12:07:59.642 I/MinimapNav( 5903): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=6 isole=0 raccordi-via=13 spazi-servizio=0
+12-31 12:08:00.640 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 19(25MB) LOS objects, 26% free, 65MB/89MB, paused 325us,2.933ms total 662.647ms
+12-31 12:08:01.743 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 119MB AllocSpace bytes, 34(2472KB) LOS objects, 19% free, 101MB/125MB, paused 564us,8.719ms total 805.248ms
+12-31 12:08:02.031 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.054 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.069 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.116 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.140 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.141 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.356 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 61MB/85MB, paused 376us,2.858ms total 568.689ms
+12-31 12:08:02.356 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 325.028ms
+12-31 12:08:02.357 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.357 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 303.502ms
+12-31 12:08:02.357 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.358 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 288.154ms
+12-31 12:08:02.358 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.358 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 241.166ms
+12-31 12:08:02.358 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.361 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 220.932ms
+12-31 12:08:02.361 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.361 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 219.598ms
+12-31 12:08:02.361 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:02.618 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:02.675 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 128MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 63MB/87MB, paused 282us,3.944ms total 282.617ms
+12-31 12:08:02.678 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 60.762ms
+12-31 12:08:02.678 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:03.357 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:03.362 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:03.403 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:03.508 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 476us,7.130ms total 780.751ms
+12-31 12:08:03.508 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 151.120ms
+12-31 12:08:03.508 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:03.509 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 146.935ms
+12-31 12:08:03.509 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:03.509 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 105.667ms
+12-31 12:08:03.509 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:04.349 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 40MB AllocSpace bytes, 6(296KB) LOS objects, 22% free, 81MB/105MB, paused 2.643ms,20.526ms total 701.143ms
+12-31 12:08:04.882 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 38(29MB) LOS objects, 25% free, 69MB/93MB, paused 413us,4.006ms total 365.512ms
+12-31 12:08:05.283 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 48MB AllocSpace bytes, 22(2312KB) LOS objects, 24% free, 74MB/98MB, paused 227us,5.125ms total 167.173ms
+12-31 12:08:05.305 I/MinimapNav( 5903): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=5 isole=0 raccordi-via=17 spazi-servizio=0
+12-31 12:08:05.759 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:05.940 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 122MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 69MB/93MB, paused 320us,3.073ms total 495.329ms
+12-31 12:08:05.942 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 183.242ms
+12-31 12:08:05.942 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:06.404 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:06.417 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:06.559 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 122MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 69MB/93MB, paused 388us,9.316ms total 551.246ms
+12-31 12:08:06.561 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 156.963ms
+12-31 12:08:06.561 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:06.564 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 147.599ms
+12-31 12:08:06.568 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:06.868 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:06.927 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 119MB AllocSpace bytes, 0(0B) LOS objects, 24% free, 72MB/96MB, paused 773us,4.787ms total 323.259ms
+12-31 12:08:06.929 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 60.800ms
+12-31 12:08:06.929 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:07.385 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:07.403 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:07.551 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 121MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 70MB/94MB, paused 380us,4.170ms total 561.164ms
+12-31 12:08:07.554 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 168.881ms
+12-31 12:08:07.554 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:07.554 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 150.985ms
+12-31 12:08:07.554 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:07.588 I/MediaFocusControl(  580): requestAudioFocus() from uid/pid 10209/5903 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@e447e3b callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-31 12:08:08.125 I/MinimapNav( 5903): tempi: 9.5 fotogrammi/s, 85 lenti, indicazioni 0.05 ms, disegno strade 3 volte da 3927 ms
+12-31 12:08:08.132 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 49MB AllocSpace bytes, 0(0B) LOS objects, 21% free, 85MB/109MB, paused 233us,5.571ms total 465.739ms
+12-31 12:08:09.036 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 69MB AllocSpace bytes, 24(1348KB) LOS objects, 16% free, 121MB/145MB, paused 6.516ms,6.896ms total 751.110ms
+12-31 12:08:10.112 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 56MB AllocSpace bytes, 30(36MB) LOS objects, 21% free, 85MB/109MB, paused 207us,3.414ms total 255.312ms
+12-31 12:08:10.427 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 111MB AllocSpace bytes, 1(312KB) LOS objects, 18% free, 106MB/130MB, paused 360us,3.099ms total 199.793ms
+12-31 12:08:10.507 I/MinimapNav( 5903): conteggio: sensi-unici=10 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=1 palazzi=0 strada=4 isole=0 raccordi-via=15 spazi-servizio=0
+12-31 12:08:10.735 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:10.736 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:10.798 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:10.906 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 122MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 69MB/93MB, paused 2.596ms,28.120ms total 445.020ms
+12-31 12:08:10.907 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 171.810ms
+12-31 12:08:10.907 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:10.907 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 170.937ms
+12-31 12:08:10.907 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:10.909 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 110.281ms
+12-31 12:08:10.909 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:11.157 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 93MB AllocSpace bytes, 0(0B) LOS objects, 18% free, 102MB/126MB, paused 385us,3.908ms total 204.620ms
+12-31 12:08:11.591 I/MediaFocusControl(  580): abandonAudioFocus() from uid/pid 10209/5903 clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@e447e3b
+12-31 12:08:11.805 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 105MB AllocSpace bytes, 0(0B) LOS objects, 19% free, 100MB/124MB, paused 367us,38.059ms total 604.209ms
+12-31 12:08:12.294 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 64MB AllocSpace bytes, 4(220KB) LOS objects, 27% free, 63MB/87MB, paused 244us,2.870ms total 224.144ms
+12-31 12:08:12.991 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:13.032 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:13.034 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:13.141 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:13.183 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 90MB AllocSpace bytes, 30(38MB) LOS objects, 27% free, 63MB/87MB, paused 302us,2.250ms total 673.948ms
+12-31 12:08:13.183 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 192.140ms
+12-31 12:08:13.183 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:13.183 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 41.540ms
+12-31 12:08:13.183 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:13.183 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 148.918ms
+12-31 12:08:13.192 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:13.192 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 160.014ms
+12-31 12:08:13.192 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:13.213 I/MinimapNav( 5903): frecce: 706 su 2168 strade (6 riquadri) in 889 ms
+12-31 12:08:13.970 W/it.minimapnav( 5903): Suspending all threads took: 10.364ms
+12-31 12:08:14.092 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 28MB AllocSpace bytes, 13(1044KB) LOS objects, 27% free, 63MB/87MB, paused 11.145ms,3.893ms total 486.853ms
+12-31 12:08:15.278 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:15.283 I/it.minimapnav( 5903): Clamp target GC heap from 215MB to 192MB
+12-31 12:08:15.285 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 68MB AllocSpace bytes, 11(1156KB) LOS objects, 0% free, 191MB/192MB, paused 24.523ms,21.769ms total 802.789ms
+12-31 12:08:15.286 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 8.179ms
+12-31 12:08:15.287 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:15.287 I/it.minimapnav( 5903): Forcing collection of SoftReferences for 24B allocation
+12-31 12:08:15.287 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:15.357 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:15.476 I/it.minimapnav( 5903): Alloc concurrent mark compact GC freed 126MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 65MB/89MB, paused 186us,2.901ms total 189.045ms
+12-31 12:08:15.477 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 119.025ms
+12-31 12:08:15.477 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:15.719 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 108MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 110MB/134MB, paused 593us,3.487ms total 206.841ms
+12-31 12:08:15.901 I/MinimapNav( 5903): conteggio: sensi-unici=11 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:15.927 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 101MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 110MB/134MB, paused 314us,3.721ms total 171.195ms
+12-31 12:08:16.467 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 106MB AllocSpace bytes, 0(0B) LOS objects, 22% free, 81MB/105MB, paused 459us,3.743ms total 493.203ms
+12-31 12:08:16.521 I/ActivityManager(  580): Killing 3660:com.google.android.apps.safetyhub/u0a129 (adj 985): empty #17
+12-31 12:08:16.525 I/ActivityManager(  580): Killing 3693:com.google.android.marvin.talkback/u0a167 (adj 985): empty #18
+12-31 12:08:16.525 I/ActivityManager(  580): Killing 2096:com.google.android.tts/u0a165 (adj 995): empty #19
+12-31 12:08:16.531 I/ActivityManager(  580): Killing 3311:com.google.android.configupdater/u0a137 (adj 995): empty #20
+12-31 12:08:16.532 I/ActivityManager(  580): Killing 1808:android.process.media/u0a95 (adj 999): empty #21
+12-31 12:08:16.532 I/ActivityManager(  580): Killing 3661:com.google.android.healthconnect.controller/u0a193 (adj 999): empty #22
+12-31 12:08:16.532 I/ActivityManager(  580): Killing 3018:com.google.android.documentsui/u0a96 (adj 999): empty #23
+12-31 12:08:16.540 I/ActivityManager(  580): Killing 3376:com.google.android.webview:webview_apk/u0a151 (adj 999): empty #24
+12-31 12:08:16.540 I/ActivityManager(  580): Killing 2987:com.google.android.webview:webview_service/u0a151 (adj 999): empty #25
+12-31 12:08:16.547 I/ActivityManager(  580): Killing 2945:com.android.imsserviceentitlement/u0a138 (adj 999): empty #26
+12-31 12:08:16.547 I/ActivityManager(  580): Killing 2863:com.android.providers.calendar/u0a101 (adj 999): empty #27
+12-31 12:08:16.547 I/ActivityManager(  580): Killing 3423:com.google.android.ondevicepersonalization.services/u0a191 (adj 999): empty #28
+12-31 12:08:16.547 I/ActivityManager(  580): Killing 3329:com.google.android.federatedcompute/u0a192 (adj 999): empty #29
+12-31 12:08:16.547 I/ActivityManager(  580): Killing 2260:com.google.android.cellbroadcastreceiver/u0a202 (adj 999): empty #30
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 3289:com.android.shell/2000 (adj 999): empty #31
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 3252:com.android.dynsystem:dynsystem/1000 (adj 999): empty #32
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 2770:com.google.android.packageinstaller/u0a100 (adj 999): empty #33
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 3212:com.android.dynsystem/1000 (adj 999): empty #34
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 2346:com.android.cellbroadcastreceiver/u0a108 (adj 999): empty #35
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 3185:com.android.carrierdefaultapp/u0a112 (adj 999): empty #36
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 3163:com.android.camera2/u0a156 (adj 999): empty #37
+12-31 12:08:16.548 I/ActivityManager(  580): Killing 2682:com.android.managedprovisioning/u0a103 (adj 999): empty #38
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 3140:com.google.android.onetimeinitializer/u0a128 (adj 999): empty #39
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 3100:com.android.traceur/u0a127 (adj 999): empty #40
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 2748:com.android.externalstorage/u0a104 (adj 999): empty #41
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 2846:com.android.carrierconfig/u0a178 (adj 999): empty #42
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 2049:com.android.localtransport/1000 (adj 999): empty #43
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 1707:com.android.keychain/1000 (adj 999): empty #44
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 1572:com.android.printspooler/u0a126 (adj 999): empty #45
+12-31 12:08:16.557 I/ActivityManager(  580): Killing 1193:com.android.bluetooth/1002 (adj 999): empty #46
+12-31 12:08:16.573 D/ActivityManager(  580): sync unfroze 1606 com.google.android.googlequicksearchbox:search for 6
+12-31 12:08:16.573 D/ActivityManager(  580): sync unfroze 3005 com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0 for 6
+12-31 12:08:16.817 D/ActivityManager(  580): sync unfroze 2623 com.google.android.gms.unstable for 6
+12-31 12:08:16.857 D/ActivityManager(  580): sync unfroze 1501 com.google.android.gms for 4
+12-31 12:08:16.997 I/MinimapNav( 5903): simulazione in pausa
+12-31 12:08:17.126 W/libc    ( 2623): Access denied finding property "persist.adb.tls_server.enable"
+12-31 12:08:17.126 W/libc    ( 2623): Access denied finding property "service.adb.tls.port"
+12-31 12:08:17.555 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 75MB AllocSpace bytes, 34(2572KB) LOS objects, 26% free, 65MB/89MB, paused 557us,4.724ms total 465.975ms
+12-31 12:08:18.176 I/MinimapNav( 5903): tempi: 10.2 fotogrammi/s, 99 lenti, indicazioni 0.04 ms, disegno strade 2 volte da 3999 ms
+12-31 12:08:18.581 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 108MB AllocSpace bytes, 11(1420KB) LOS objects, 20% free, 91MB/115MB, paused 846us,5.628ms total 367.981ms
+12-31 12:08:19.016 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:19.035 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:19.207 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 6.162ms,28.701ms total 591.773ms
+12-31 12:08:19.207 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 190.972ms
+12-31 12:08:19.207 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:19.209 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 173.729ms
+12-31 12:08:19.209 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:19.528 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:19.619 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 428us,4.173ms total 375.385ms
+12-31 12:08:19.620 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 91.952ms
+12-31 12:08:19.620 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:20.083 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:20.102 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:20.248 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 303us,2.168ms total 526.747ms
+12-31 12:08:20.252 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 168.893ms
+12-31 12:08:20.252 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:20.252 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 150.012ms
+12-31 12:08:20.252 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:20.599 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 24MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 69MB/93MB, paused 198us,2.232ms total 275.218ms
+12-31 12:08:20.857 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:26.065 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:28.300 I/MinimapNav( 5903): tempi: 11.5 fotogrammi/s, 112 lenti, indicazioni 1.34 ms, disegno strade 1 volte da 4190 ms
+12-31 12:08:30.003 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 32MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 61MB/85MB, paused 335us,22.935ms total 519.644ms
+12-31 12:08:30.766 I/MinimapNav( 5903): stile cambiato: Neon
+12-31 12:08:30.858 I/MinimapNav( 5903): percorso in risalto: acceso
+12-31 12:08:30.861 I/it.minimapnav( 5903): Compiler allocated 8975KB to compile java.lang.String it.minimapnav.MapStyle.build(it.minimapnav.RadarStyle, it.minimapnav.MapStyle$Detail, java.util.Set)
+12-31 12:08:31.174 I/MinimapNav( 5903): frecce: 697 su 2189 strade (6 riquadri) in 309 ms
+12-31 12:08:31.243 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 59MB AllocSpace bytes, 9(456KB) LOS objects, 27% free, 62MB/86MB, paused 258us,13.874ms total 290.262ms
+12-31 12:08:31.663 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=17 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:31.670 I/MinimapNav( 5903): semafori: 14 sul percorso, 354 altri vicini
+12-31 12:08:32.223 D/ActivityManager(  580): freezing 2623 com.google.android.gms.unstable
+12-31 12:08:32.888 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 28MB AllocSpace bytes, 5(296KB) LOS objects, 23% free, 78MB/102MB, paused 410us,10.918ms total 995.123ms
+12-31 12:08:33.483 D/ActivityManager(  580): freezing 1501 com.google.android.gms
+12-31 12:08:33.893 W/it.minimapnav( 5903): Suspending all threads took: 7.089ms
+12-31 12:08:33.955 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 67MB AllocSpace bytes, 21(2056KB) LOS objects, 22% free, 81MB/105MB, paused 7.917ms,3.554ms total 266.071ms
+12-31 12:08:34.238 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 113MB AllocSpace bytes, 0(0B) LOS objects, 18% free, 109MB/133MB, paused 283us,6.061ms total 246.619ms
+12-31 12:08:34.509 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:34.517 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:34.728 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 291us,14.629ms total 421.021ms
+12-31 12:08:34.728 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 218.499ms
+12-31 12:08:34.728 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:34.728 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 210.877ms
+12-31 12:08:34.728 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:35.088 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:35.135 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:35.261 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 10.573ms,3.914ms total 483.608ms
+12-31 12:08:35.265 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 177.513ms
+12-31 12:08:35.266 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:35.271 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 136.842ms
+12-31 12:08:35.272 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:35.965 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 85MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 70MB/94MB, paused 581us,2.769ms total 645.336ms
+12-31 12:08:36.274 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:36.805 D/ActivityManager(  580): freezing 1606 com.google.android.googlequicksearchbox:search
+12-31 12:08:36.806 D/ActivityManager(  580): freezing 3005 com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0
+12-31 12:08:38.320 I/MinimapNav( 5903): tempi: 9.1 fotogrammi/s, 89 lenti, indicazioni 0.15 ms, disegno strade 1 volte da 4045 ms
+12-31 12:08:41.456 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:45.238 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 32MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 1.326ms,4.633ms total 482.879ms
+12-31 12:08:46.779 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:48.476 I/MinimapNav( 5903): tempi: 13.1 fotogrammi/s, 126 lenti, indicazioni 0.05 ms, disegno strade 0 volte da 0 ms
+12-31 12:08:49.547 I/MinimapNav( 5903): simulazione ripresa
+12-31 12:08:51.774 I/MinimapNav( 5903): conteggio: sensi-unici=9 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=28 spazi-servizio=1
+12-31 12:08:52.482 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 24MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 165us,1.647ms total 269.571ms
+12-31 12:08:53.645 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 53MB AllocSpace bytes, 24(1368KB) LOS objects, 23% free, 80MB/104MB, paused 2.522ms,4.891ms total 598.682ms
+12-31 12:08:54.549 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 56MB AllocSpace bytes, 22(2580KB) LOS objects, 24% free, 75MB/99MB, paused 735us,3.744ms total 497.435ms
+12-31 12:08:54.789 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 65MB AllocSpace bytes, 1(376KB) LOS objects, 21% free, 89MB/113MB, paused 330us,3.312ms total 120.677ms
+12-31 12:08:55.045 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:55.086 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:55.196 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 340us,3.421ms total 374.703ms
+12-31 12:08:55.197 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 151.833ms
+12-31 12:08:55.197 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:55.198 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 111.544ms
+12-31 12:08:55.198 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:55.582 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:55.679 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 345us,5.922ms total 448.217ms
+12-31 12:08:55.681 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 99.321ms
+12-31 12:08:55.681 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:56.025 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 73MB AllocSpace bytes, 0(0B) LOS objects, 13% free, 159MB/183MB, paused 261us,6.224ms total 309.787ms
+12-31 12:08:56.406 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:56.407 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:56.599 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 127MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 569us,2.985ms total 287.681ms
+12-31 12:08:56.599 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 193.204ms
+12-31 12:08:56.599 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:56.599 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 191.945ms
+12-31 12:08:56.599 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:56.983 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 37MB AllocSpace bytes, 24(1112KB) LOS objects, 25% free, 70MB/94MB, paused 332us,3.780ms total 141.864ms
+12-31 12:08:57.048 I/MinimapNav( 5903): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=30 spazi-servizio=1
+12-31 12:08:57.531 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 53MB AllocSpace bytes, 22(2452KB) LOS objects, 20% free, 94MB/118MB, paused 1.230ms,4.880ms total 185.687ms
+12-31 12:08:57.878 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:57.894 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:57.897 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:58.063 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 127MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 328us,6.846ms total 478.338ms
+12-31 12:08:58.064 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 185.517ms
+12-31 12:08:58.064 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:58.064 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 170.030ms
+12-31 12:08:58.064 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:58.066 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 168.518ms
+12-31 12:08:58.066 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:58.270 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 85MB AllocSpace bytes, 0(0B) LOS objects, 23% free, 80MB/104MB, paused 353us,3.699ms total 137.135ms
+12-31 12:08:58.481 I/MinimapNav( 5903): tempi: 11.2 fotogrammi/s, 106 lenti, indicazioni 0.11 ms, disegno strade 1 volte da 3295 ms
+12-31 12:08:58.802 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:58.839 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:58.918 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:08:59.011 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 127MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 838us,3.359ms total 651.891ms
+12-31 12:08:59.018 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 215.565ms
+12-31 12:08:59.018 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:59.018 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 179.364ms
+12-31 12:08:59.018 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:59.021 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 103.139ms
+12-31 12:08:59.021 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:08:59.291 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 27MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 67MB/91MB, paused 155us,8.197ms total 193.074ms
+12-31 12:09:00.457 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 37MB AllocSpace bytes, 8(440KB) LOS objects, 27% free, 62MB/86MB, paused 349us,2.941ms total 284.963ms
+12-31 12:09:00.630 I/MediaFocusControl(  580): requestAudioFocus() from uid/pid 10209/5903 AA=USAGE_ASSISTANCE_NAVIGATION_GUIDANCE/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@91c0739 callingPack=it.minimapnav req=3 flags=0x0 sdk=35
+12-31 12:09:01.287 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 48MB AllocSpace bytes, 25(1444KB) LOS objects, 25% free, 71MB/95MB, paused 3.758ms,27.621ms total 648.708ms
+12-31 12:09:01.929 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 102MB AllocSpace bytes, 21(2000KB) LOS objects, 20% free, 94MB/118MB, paused 455us,3.080ms total 219.748ms
+12-31 12:09:02.074 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 87MB AllocSpace bytes, 0(0B) LOS objects, 24% free, 74MB/98MB, paused 298us,7.351ms total 98.590ms
+12-31 12:09:02.139 I/MinimapNav( 5903): conteggio: sensi-unici=3 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=26 spazi-servizio=1
+12-31 12:09:02.381 W/it.minimapnav( 5903): Suspending all threads took: 5.813ms
+12-31 12:09:02.491 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 96MB AllocSpace bytes, 0(0B) LOS objects, 21% free, 86MB/110MB, paused 6.796ms,25.535ms total 387.657ms
+12-31 12:09:02.616 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 76MB AllocSpace bytes, 0(0B) LOS objects, 22% free, 84MB/108MB, paused 494us,5.582ms total 98.129ms
+12-31 12:09:03.375 I/MinimapNav( 5903): frecce: 686 su 2113 strade (9 riquadri) in 620 ms
+12-31 12:09:03.445 I/MediaFocusControl(  580): abandonAudioFocus() from uid/pid 10209/5903 clientId=android.media.AudioManager@28b3aeait.minimapnav.VoicePlayer$$ExternalSyntheticLambda0@91c0739
+12-31 12:09:03.516 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 60MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 59MB/83MB, paused 4.848ms,3.964ms total 524.659ms
+12-31 12:09:03.716 I/MinimapNav( 5903): manovra adesso: RIGHT
+12-31 12:09:04.517 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 24MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 65MB/89MB, paused 1.265ms,3.428ms total 235.683ms
+12-31 12:09:05.170 W/it.minimapnav( 5903): Suspending all threads took: 7.241ms
+12-31 12:09:05.615 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 45MB AllocSpace bytes, 22(1356KB) LOS objects, 24% free, 75MB/99MB, paused 12.035ms,38.481ms total 979.643ms
+12-31 12:09:05.859 I/MinimapNav( 5903): svolta: ROUNDABOUT 2 a 385 m
+12-31 12:09:06.339 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:06.347 I/it.minimapnav( 5903): Waiting for a blocking GC ProfileSaver
+12-31 12:09:06.531 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 96MB AllocSpace bytes, 21(2656KB) LOS objects, 20% free, 93MB/117MB, paused 12.472ms,34.288ms total 721.033ms
+12-31 12:09:06.534 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 195.271ms
+12-31 12:09:06.534 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:06.537 I/it.minimapnav( 5903): WaitForGcToComplete blocked ProfileSaver on Background for 190.095ms
+12-31 12:09:06.886 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 115MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 113MB/137MB, paused 3.930ms,11.335ms total 289.662ms
+12-31 12:09:07.120 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 108MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 113MB/137MB, paused 290us,4.947ms total 191.270ms
+12-31 12:09:07.278 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 73MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 65MB/89MB, paused 120us,1.808ms total 115.349ms
+12-31 12:09:07.278 I/MinimapNav( 5903): conteggio: sensi-unici=2 via-ponte=0 scritte-vie=1 poi-fuel=0 poi-parking=0 palazzi=0 strada=3 isole=0 raccordi-via=23 spazi-servizio=1
+12-31 12:09:07.693 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 47MB AllocSpace bytes, 20(848KB) LOS objects, 26% free, 67MB/91MB, paused 493us,3.207ms total 160.161ms
+12-31 12:09:08.330 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.357 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.429 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.432 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.495 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.540 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:08.577 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 128MB AllocSpace bytes, 18(1448KB) LOS objects, 27% free, 62MB/86MB, paused 383us,1.424ms total 559.429ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 247.073ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.577 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 219.931ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.577 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 148.077ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.577 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 145.083ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.577 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 82.149ms
+12-31 12:09:08.577 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.581 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 40.325ms
+12-31 12:09:08.581 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:08.774 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 77MB AllocSpace bytes, 0(0B) LOS objects, 19% free, 101MB/125MB, paused 350us,6.368ms total 156.821ms
+12-31 12:09:08.779 I/MinimapNav( 5903): tempi: 8.8 fotogrammi/s, 85 lenti, indicazioni 0.34 ms, disegno strade 3 volte da 2912 ms
+12-31 12:09:09.401 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:09.404 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:09.593 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 61MB/85MB, paused 382us,3.444ms total 561.185ms
+12-31 12:09:09.593 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 192.398ms
+12-31 12:09:09.593 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:09.597 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 193.036ms
+12-31 12:09:09.597 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:10.750 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 59MB AllocSpace bytes, 6(268KB) LOS objects, 25% free, 68MB/92MB, paused 331us,2.474ms total 522.629ms
+12-31 12:09:11.237 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 84MB AllocSpace bytes, 0(0B) LOS objects, 15% free, 135MB/159MB, paused 4.984ms,9.994ms total 239.707ms
+12-31 12:09:11.375 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:11.392 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:11.473 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:11.495 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:11.558 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 227us,10.217ms total 256.258ms
+12-31 12:09:11.558 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 183.254ms
+12-31 12:09:11.558 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:11.558 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 166.778ms
+12-31 12:09:11.558 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:11.558 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 85.671ms
+12-31 12:09:11.559 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:11.559 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 63.906ms
+12-31 12:09:11.559 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:11.886 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 64MB AllocSpace bytes, 0(0B) LOS objects, 22% free, 80MB/104MB, paused 217us,4.103ms total 256.170ms
+12-31 12:09:12.085 I/MinimapNav( 5903): conteggio: sensi-unici=6 via-ponte=0 scritte-vie=1 poi-fuel=0 poi-parking=0 palazzi=0 strada=8 isole=0 raccordi-via=50 spazi-servizio=5
+12-31 12:09:12.888 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 63MB AllocSpace bytes, 4(216KB) LOS objects, 27% free, 63MB/87MB, paused 2.311ms,22.347ms total 683.624ms
+12-31 12:09:13.113 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 36MB AllocSpace bytes, 24(1344KB) LOS objects, 24% free, 72MB/96MB, paused 276us,2.299ms total 121.193ms
+12-31 12:09:14.012 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 35MB AllocSpace bytes, 21(2356KB) LOS objects, 14% free, 138MB/162MB, paused 604us,13.370ms total 449.665ms
+12-31 12:09:14.089 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.141 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 1(324KB) LOS objects, 28% free, 60MB/84MB, paused 219us,3.138ms total 102.531ms
+12-31 12:09:14.142 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 53.560ms
+12-31 12:09:14.142 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:14.453 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 49MB AllocSpace bytes, 0(0B) LOS objects, 16% free, 123MB/147MB, paused 241us,6.063ms total 273.190ms
+12-31 12:09:14.798 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.835 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.874 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.915 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.915 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:14.949 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 130MB AllocSpace bytes, 0(0B) LOS objects, 28% free, 61MB/85MB, paused 255us,27.508ms total 365.843ms
+12-31 12:09:14.949 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 151.579ms
+12-31 12:09:14.949 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:14.949 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 114.007ms
+12-31 12:09:14.949 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:14.950 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 75.835ms
+12-31 12:09:14.950 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:14.950 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 35.068ms
+12-31 12:09:14.950 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:14.950 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 35.058ms
+12-31 12:09:14.950 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:15.726 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 55MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 67MB/91MB, paused 1.171ms,17.528ms total 419.447ms
+12-31 12:09:16.232 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 66MB AllocSpace bytes, 25(1456KB) LOS objects, 26% free, 66MB/90MB, paused 418us,3.611ms total 345.641ms
+12-31 12:09:16.922 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:17.171 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 107MB AllocSpace bytes, 19(2068KB) LOS objects, 22% free, 83MB/107MB, paused 5.193ms,21.571ms total 684.243ms
+12-31 12:09:17.173 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 251.000ms
+12-31 12:09:17.173 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:17.482 I/MinimapNav( 5903): conteggio: sensi-unici=4 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=0 strada=5 isole=1 raccordi-via=30 spazi-servizio=0
+12-31 12:09:17.523 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 111MB AllocSpace bytes, 0(0B) LOS objects, 17% free, 112MB/136MB, paused 356us,10.333ms total 197.183ms
+12-31 12:09:18.013 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:18.051 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:18.169 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 123MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 68MB/92MB, paused 1.910ms,8.559ms total 598.574ms
+12-31 12:09:18.169 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 156.613ms
+12-31 12:09:18.169 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:18.171 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 119.534ms
+12-31 12:09:18.171 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:18.892 I/MinimapNav( 5903): tempi: 8.3 fotogrammi/s, 83 lenti, indicazioni 0.06 ms, disegno strade 4 volte da 2429 ms
+12-31 12:09:19.079 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 44MB AllocSpace bytes, 12(584KB) LOS objects, 18% free, 104MB/128MB, paused 2.699ms,29.779ms total 707.913ms
+12-31 12:09:19.775 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:19.886 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:19.886 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:19.952 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:19.995 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 124MB AllocSpace bytes, 38(3028KB) LOS objects, 27% free, 64MB/88MB, paused 712us,2.232ms total 504.063ms
+12-31 12:09:19.995 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 220.012ms
+12-31 12:09:19.995 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:19.995 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 109.483ms
+12-31 12:09:19.995 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:19.995 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 109.306ms
+12-31 12:09:19.995 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:19.995 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 43.327ms
+12-31 12:09:19.995 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:20.356 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:20.491 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 127MB AllocSpace bytes, 0(0B) LOS objects, 27% free, 64MB/88MB, paused 371us,34.573ms total 454.438ms
+12-31 12:09:20.494 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on HeapTrim for 138.045ms
+12-31 12:09:20.494 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:21.005 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:21.005 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:21.137 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:21.207 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 360us,3.327ms total 672.472ms
+12-31 12:09:21.207 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 202.617ms
+12-31 12:09:21.207 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:21.207 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 202.136ms
+12-31 12:09:21.207 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:21.208 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Background for 70.912ms
+12-31 12:09:21.208 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:21.209 I/MinimapNav( 5903): manovra adesso: ROUNDABOUT
+12-31 12:09:21.389 I/MinimapNav( 5903): frecce: 695 su 1876 strade (6 riquadri) in 788 ms
+12-31 12:09:21.556 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 93MB AllocSpace bytes, 0(0B) LOS objects, 19% free, 96MB/120MB, paused 343us,5.483ms total 267.076ms
+12-31 12:09:21.701 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 80MB AllocSpace bytes, 0(0B) LOS objects, 25% free, 68MB/92MB, paused 385us,2.202ms total 109.380ms
+12-31 12:09:22.405 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 34MB AllocSpace bytes, 6(276KB) LOS objects, 25% free, 69MB/93MB, paused 1.349ms,15.159ms total 409.858ms
+12-31 12:09:22.613 I/MinimapNav( 5903): svolta: SLIGHT_RIGHT a 225 m
+12-31 12:09:22.685 W/it.minimapnav( 5903): Suspending all threads took: 22.398ms
+12-31 12:09:22.753 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 52MB AllocSpace bytes, 25(1460KB) LOS objects, 24% free, 74MB/98MB, paused 25.264ms,2.981ms total 274.351ms
+12-31 12:09:23.303 I/MinimapNav( 5903): conteggio: sensi-unici=1 via-ponte=0 scritte-vie=0 poi-fuel=0 poi-parking=0 palazzi=8 strada=3 isole=1 raccordi-via=33 spazi-servizio=0
+12-31 12:09:23.308 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.310 I/it.minimapnav( 5903): Clamp target GC heap from 215MB to 192MB
+12-31 12:09:23.310 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 70MB AllocSpace bytes, 17(1768KB) LOS objects, 0% free, 191MB/192MB, paused 20.984ms,11.070ms total 385.419ms
+12-31 12:09:23.311 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.313 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.313 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.315 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.317 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.317 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.321 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.325 I/it.minimapnav( 5903): Forcing collection of SoftReferences for 24B allocation
+12-31 12:09:23.325 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.352 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): Alloc concurrent mark compact GC freed 125MB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 153us,2.406ms total 170.451ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 169.155ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 166.834ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 166.853ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 163.401ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 159.516ms
+12-31 12:09:23.484 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.484 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:23.544 I/it.minimapnav( 5903): Alloc concurrent mark compact GC freed 196KB AllocSpace bytes, 0(0B) LOS objects, 26% free, 66MB/90MB, paused 180us,1.585ms total 59.679ms
+12-31 12:09:23.544 I/it.minimapnav( 5903): WaitForGcToComplete blocked Alloc on Alloc for 191.900ms
+12-31 12:09:23.544 I/it.minimapnav( 5903): Starting a blocking GC Alloc
+12-31 12:09:23.821 I/it.minimapnav( 5903): Background concurrent mark compact GC freed 72MB AllocSpace bytes, 0(0B) LOS objects, 20% free, 94MB/118MB, paused 426us,3.570ms total 249.304ms
+12-31 12:09:24.239 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:24.245 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc
+12-31 12:09:24.317 I/it.minimapnav( 5903): Waiting for a blocking GC Alloc

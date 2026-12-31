@@ -277,7 +277,7 @@ I pezzi fuori dall'elenco restano in memoria finché c'è posto e poi si tolgono
 
 ## 8. Interfaccia
 
-Tutto quello che sta sopra la mappa è diviso in **gruppi** (indicazione, numeri in basso, riga del viaggio, avvisi, tasti). `GRUPPO` sostituisce un gruppo intero:
+Tutto quello che sta sopra la mappa è diviso in **gruppi** (indicazione, numeri in basso, riga del viaggio, avvisi, tasti, strada più veloce). `GRUPPO` sostituisce un gruppo intero:
 
 `gruppo u8 | opzioni u8 | durata u16 (1/10 s, 0 = sempre) | vale fino a u32 (dm del percorso, 0 = sempre) | percorso u16 (0 = qualsiasi) | numero di elementi u8 | elementi`
 
@@ -292,7 +292,7 @@ Un elemento è `lunghezza varint | tipo u8 | campi`. Posizioni e misure sono i16
 | 2 | Simbolo | numero u16, x, y del centro, lato, angolo u16, colore |
 | 3 | Linea | spessore, opzioni u8 (bit 0 estremi tondi), colore, numero di punti u8, punti |
 | 4 | Arco | x, y del centro, raggio, inizio e ampiezza (i16, 1/64 di grado, 0 = destra e poi in basso), spessore, opzioni u8, colore |
-| 5 | Zona da toccare | x, y, larghezza, altezza, azione u8 (1 strada chiusa, 2 annulla), gettone u32 |
+| 5 | Zona da toccare | x, y, larghezza, altezza, azione u8 (1 strada chiusa, 2 annulla, 3 resto sulla mia strada, 4 cambio con quella più veloce), gettone u32 |
 | 6 | Zona libera | x, y, larghezza, altezza: lì sotto la mappa non mette nomi, icone e frecce |
 
 Un testo più lungo della larghezza massima si stringe fino all'80% e poi si accorcia con i puntini. Le scritte dell'interfaccia le compone l'app; il firmware ha di suo solo quelle che

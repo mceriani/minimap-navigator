@@ -61,6 +61,16 @@ class Display private constructor(private val app: Context) : NavigationListener
         override fun undoClosed() {
             main.post { Journey.running()?.undoClosed() }
         }
+        // Vale solo per la proposta che si vedeva: nel frattempo può essercene un'altra, o nessuna.
+        override fun takeFaster(f: FasterRoute) {
+            main.post {
+                val j = Journey.running()
+                if (j == null || j.traffic.offer !== f || !j.takeFaster()) handler.post { trip.fasterGone() }
+            }
+        }
+        override fun refuseFaster(f: FasterRoute) {
+            main.post { Journey.running()?.traffic?.let { if (it.offer === f) it.refuse() } }
+        }
     }
 
     // --- Solo sul thread del display
@@ -181,7 +191,8 @@ class Display private constructor(private val app: Context) : NavigationListener
         val f = fix
         return DisplayTrip.Now(look, f, if (f == null) 0.0 else (Journey.now() - f.timeMs) / 1000.0, traveling = j != null, trip = j?.trip,
             tripAgo = if (j == null) 0.0 else (j.clock() - j.seenAt) / 1000.0, lights = j?.routeLights.orEmpty(), drivenM = j?.drivenM ?: 0.0, arrived = j?.arrived == true, wanted = j?.wanted,
-            simulated = j?.simulated == true, paused = j?.paused == true, times = j?.times ?: 1, online = online(), arrival = ::arrival)
+            simulated = j?.simulated == true, paused = j?.paused == true, times = j?.times ?: 1, online = online(),
+            leftS = j?.leftS, queues = j?.traffic?.queues ?: Queues.OFF, faster = j?.traffic?.offer, arrival = ::arrival)
     }
 
     private var onlineAt = 0L

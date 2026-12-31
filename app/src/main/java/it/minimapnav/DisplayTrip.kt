@@ -22,6 +22,9 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         /** "Strada chiusa" toccata sul display. Chi la esegue poi chiama [closedNoted], o [nothingClosed]. */
         fun closeRoad()
         fun undoClosed()
+        /** "Cambia" toccato sul display. Se intanto non si può più, chi lo esegue chiama [fasterGone]. */
+        fun takeFaster(f: FasterRoute)
+        fun refuseFaster(f: FasterRoute)
     }
 
     data class Look(val style: RadarStyle, val detail: MapStyle.Detail, val options: Set<MapStyle.Option>, val solidLabels: Boolean = false, val sideBars: Boolean = false)
@@ -36,6 +39,10 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         val trip: Trip? = null, val tripAgo: Double = 0.0, val lights: List<Double> = emptyList(), val drivenM: Double = 0.0, val arrived: Boolean = false,
         val wanted: Ask? = null, val simulated: Boolean = false, val paused: Boolean = false, val times: Int = 1,
         val online: Boolean = true,
+        /** I secondi all'arrivo con le code: gli stessi del telefono, se no i due direbbero ore diverse. Null = quelli del viaggio. */
+        val leftS: Double? = null, val queues: Queues = Queues.OFF,
+        /** La strada più veloce da proporre adesso. */
+        val faster: FasterRoute? = null,
         /** L'ora di arrivo già scritta, dati i secondi che mancano. */
         val arrival: (Double) -> String = { "" })
 
@@ -103,6 +110,9 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
     private var side = 0
     private var undoSide = -1
     private var undoUntil = NEVER
+    /** La strada più veloce che si vede, e quella a cui si è già risposto: sparisce subito, senza aspettare che lo sappia il viaggio. */
+    private var faster: FasterRoute? = null
+    private var answered: FasterRoute? = null
 
     /** Da chiamare una decina di volte al secondo finché il display è collegato. [now] in millisecondi, di un orologio che va solo avanti. */
     fun step(now: Long, n: Now) {
@@ -368,6 +378,12 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
             if (side != 0) undoSide = side
         }
         val (status, detail) = status(n) ?: ("" to "")
+        // Uno alla volta: chi sta dicendo che una strada è chiusa non deve toccare un'altra cosa per sbaglio.
+        val propose = n.faster?.takeIf { it !== answered && t != null && !n.arrived && status.isEmpty() && side == 0 && now >= undoUntil }
+        if (propose !== faster) {
+            faster = propose
+            token++
+        }
         val note = when {
             now < bannerUntil -> banner
             detail.isNotEmpty() -> detail
@@ -376,7 +392,7 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
             else -> "Manca internet: percorso di prima"
         }
         val leftM = if (n.arrived) 0.0 else t?.leftM
-        val leftS = if (n.arrived) 0.0 else t?.leftS
+        val leftS = if (n.arrived) 0.0 else if (t == null) null else n.leftS ?: t.leftS
         val l = live?.takeIf { it.trip.route === t?.route }
         val turnM = if (t == null || turn == null) 0.0 else (t.done + turn.distanceM).let { l?.at(it) ?: it }
         val state = DisplayHud.State(n.look.style, n.look.solidLabels, n.look.sideBars, speed = if (started && valid(n)) speed else null,
@@ -384,7 +400,8 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
             maneuver = turn, into = turn?.let(Guidance::roadLabel) ?: "", then = then, street = street,
             lightsToTurn = if (turn == null || turn.turn in NO_LIGHTS || MapStyle.Option.LIGHTS !in n.look.options) 0 else turn.lights,
             turnM = turnM, route = number(t?.route), status = status, note = note,
-            closedSide = side, closedToken = token, undoSide = if (now < undoUntil) undoSide else 0, undoToken = token)
+            closedSide = side, closedToken = token, undoSide = if (now < undoUntil) undoSide else 0, undoToken = token,
+            queues = if (t == null || n.arrived) Queues.OFF else n.queues, faster = propose, fasterToken = token)
         val groups = hud.groups(state)
         link.symbols(hud.symbols)
         groups.forEach(link::group)
@@ -437,6 +454,8 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
 
     fun nothingClosed() = say("Qui non c'è una strada da evitare", 3000)
 
+    fun fasterGone() = say(FasterBox.PASSED, 4000)
+
     fun gpsLost(inTunnel: Boolean) { if (inTunnel) say("Galleria: vado avanti a stima", 4000) }
 
     // --- I tasti del display
@@ -454,6 +473,12 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
                 failed = null
                 say("Strada di nuovo aperta", 3000)
                 world.undoClosed()
+            }
+            (action == DisplayHud.TAKE_FASTER || action == DisplayHud.REFUSE_FASTER) && faster != null -> {
+                val f = faster!!
+                answered = f
+                faster = null
+                if (action == DisplayHud.TAKE_FASTER) world.takeFaster(f) else world.refuseFaster(f)
             }
             else -> return DisplayLink.EXPIRED
         }

@@ -24,7 +24,9 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         /** Un problema al posto dell'indicazione, per esempio "GPS perso", e un avviso piccolo sotto. */
         val status: String = "", val note: String = "",
         /** Da che parte sta "Strada chiusa" (-1 a sinistra, 1 a destra, 0 non c'è) e dove sta "Annulla", con i loro gettoni. */
-        val closedSide: Int = 0, val closedToken: Long = 0, val undoSide: Int = 0, val undoToken: Long = 0)
+        val closedSide: Int = 0, val closedToken: Long = 0, val undoSide: Int = 0, val undoToken: Long = 0,
+        /** Che cosa conta l'ora di arrivo delle code, e la strada più veloce da proporre, con il suo gettone. */
+        val queues: Queues = Queues.OFF, val faster: FasterRoute? = null, val fasterToken: Long = 0)
 
     private class Out(val s: State) {
         val list = ArrayList<DisplayElement>()
@@ -52,7 +54,8 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         DisplayGroup(LINE, Out(s).apply { line() }.list, guidance = true, route = s.route),
         // Gli avvisi restano anche quando la posizione non è buona: spesso dicono proprio quello.
         DisplayGroup(NOTES, Out(s).apply { notes() }.list),
-        DisplayGroup(BUTTONS, Out(s).apply { buttons() }.list, guidance = true))
+        DisplayGroup(BUTTONS, Out(s).apply { buttons() }.list, guidance = true),
+        DisplayGroup(FASTER, Out(s).apply { faster() }.list, guidance = true, route = s.route))
 
     private fun Out.speed() {
         val kmh = "${((s.speed ?: return) * 3.6).roundToInt()}"
@@ -68,13 +71,80 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         val (value, unit) = split(Guidance.distanceLabel(rm))
         // Oltre l'ora i minuti si capiscono da soli: "5 h 40".
         val minutes = Guidance.timeLabel(rs).let { if (" h " in it) it.removeSuffix(" min") else it }
+        val clock = if (s.queues.late) Queues.RED else WHITE
+        // Il rosso su una strada bianca non si legge: allora lo sfondo è quasi pieno.
+        val card = if (s.queues.red && !s.solidLabels) 0xE6090B0F.toInt() else back
         if (s.sideBars) {
             number(360 + Geo.BARS_NUMBER_X.toDouble(), Geo.BARS_NUMBER_Y.toDouble(), value, unit, BOLD, BLUE_TEXT, flag = true, small = 22.0, drop = 29.4)
-            number(360.0, Geo.BARS_ARRIVAL_Y.toDouble(), s.arrival, minutes, MEDIUM, SOFT, small = 27.0, drop = 29.4)
+            number(360.0, Geo.BARS_ARRIVAL_Y.toDouble(), s.arrival, minutes, MEDIUM, SOFT, small = 27.0, drop = 29.4, ink = clock, back = card)
+            queues(Geo.BARS_ARRIVAL_Y.toDouble(), card)
         } else {
-            number(360.0, Geo.DIAL_NUMBER_Y.toDouble(), s.arrival, minutes, MEDIUM, SOFT_WHITE)
+            number(360.0, Geo.DIAL_NUMBER_Y.toDouble(), s.arrival, minutes, MEDIUM, SOFT_WHITE, ink = clock, back = card)
+            queues(Geo.DIAL_NUMBER_Y.toDouble(), card)
             number(360 + Geo.DIAL_NUMBER_X.toDouble(), Geo.DIAL_NUMBER_Y.toDouble(), value, unit)
         }
+    }
+
+    /**
+     * Sopra l'ora di arrivo alta [y]: la scritta di Google e che cosa l'ora non conta, attaccate al suo riquadro. Come [HudView.dialArrival]. La scritta deve
+     * essere tra 12 e 16 sp, mai in grassetto: su 720 punti in 4 pollici sono da 13,5 a 18.
+     */
+    private fun Out.queues(y: Double, card: Int) {
+        val q = s.queues
+        if (q == Queues.OFF) return
+        if (s.sideBars && q.label.isNotEmpty() && q.note.isNotEmpty()) {
+            // Tra i due numeri di lato una riga sola non ci sta: due, e più piccole.
+            queueRow(q.label, "", "", y, card)
+            return queueRow("", "", q.note, y - 32, card, GOOGLE_SIZE, 8.0)
+        }
+        queueRow(q.label, q.between, q.note, y, card)
+    }
+
+    private fun Out.queueRow(label: String, between: String, note: String, y: Double, card: Int, size: Double = 22.0, side: Double = 11.0) {
+        val a = DisplayFont.width(label, GOOGLE_SIZE, REGULAR)
+        val b = DisplayFont.width(between, size, REGULAR)
+        val w = a + b + DisplayFont.width(note, size, MEDIUM)
+        val x = 360 - w / 2
+        box(x - side, y - 73, w + 2 * side, 30.0, 12.0, card)
+        val base = y - 52
+        if (label.isNotEmpty()) text(label, x, base, GOOGLE_SIZE, REGULAR, align = 0)
+        if (between.isNotEmpty()) text(between, x + a, base, size, REGULAR, align = 0)
+        if (note.isNotEmpty()) text(note, x + a + b, base, size, MEDIUM, if (s.queues.alert) Queues.RED else WHITE, 0)
+    }
+
+    /** La proposta di una strada più veloce, tra l'indicazione e l'auto. Parole e colori sono quelli di [FasterBox]. */
+    private fun Out.faster() {
+        val f = s.faster ?: return
+        // Sotto l'indicazione e l'avviso; più in alto di 200 il cerchio è troppo stretto.
+        val top = max(200.0, Out(s).turn() + (if (s.note.isEmpty()) 8 else 58))
+        val left = 60.0
+        val w = 600.0
+        val room = w - 48
+        val about = StreetNames.shorter(f.by).let { names ->
+            fun fits(by: String) = DisplayFont.width(FasterBox.about(f, by), 26.0, MEDIUM) <= room
+            names.firstOrNull(::fits) ?: names.last().let { n -> (n.length downTo 1).map { n.take(it).trimEnd() + "…" }.firstOrNull(::fits) ?: "" }
+        }.let { FasterBox.about(f, it) }
+        val up = if (about.isEmpty()) 32.0 else 0.0
+        box(left, top, w, 198 - up, 26.0, FasterBox.BACK)
+        val title = FasterBox.title(f)
+        var size = 32.0
+        while (size > 26 && DisplayFont.width(title, size, BOLD) > room) size -= 1
+        text(title, 360.0, top + 40, size, BOLD, max = room)
+        if (about.isNotEmpty()) text(about, 360.0, top + 72, 26.0, MEDIUM)
+        text(Queues.GOOGLE, 360.0, top + 97 - up, GOOGLE_SIZE, REGULAR)
+        fun key(x: Double, label: String, color: Int, action: Int, mark: List<List<Pair<Double, Double>>>) {
+            val y = top + 110 - up
+            val kw = 280.0
+            val kh = 76.0
+            list.add(DisplayElement.Box(x, y, kw, kh, 20.0, KEY))
+            val lw = DisplayFont.width(label, 32.0, BOLD)
+            val start = x + (kw - lw - 42) / 2
+            for (m in mark) list.add(DisplayElement.Line(m.map { (mx, my) -> start + 12 + mx to y + kh / 2 + my }, 4.0, color))
+            list.add(DisplayElement.Text(start + 42, y + kh / 2 + 11, label, 32.0, BOLD, color, 0))
+            tap(action, s.fasterToken, x, y, x + kw, y + kh)
+        }
+        key(left + 12, FasterBox.NO, WHITE, REFUSE_FASTER, listOf(listOf(-10.0 to -10.0, 10.0 to 10.0), listOf(10.0 to -10.0, -10.0 to 10.0)))
+        key(left + w - 292, FasterBox.YES, FasterBox.GREEN, TAKE_FASTER, listOf(listOf(-12.0 to 1.0, -4.0 to 9.0, 12.0 to -8.0)))
     }
 
     /** La strada già fatta: la riga verde in fondo, o la barra blu sul bordo. */
@@ -107,15 +177,16 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         }
     }
 
-    private fun Out.number(x: Double, y: Double, value: String, below: String, face: DisplayFont.Face = BOLD, color: Int = SOFT_GREY, flag: Boolean = false, small: Double = 24.0, drop: Double = 28.0) {
+    private fun Out.number(x: Double, y: Double, value: String, below: String, face: DisplayFont.Face = BOLD, color: Int = SOFT_GREY, flag: Boolean = false, small: Double = 24.0, drop: Double = 28.0,
+                           ink: Int = WHITE, back: Int = this.back) {
         val size = 42.0
         val side = 11.0
         val digits = if (value.length > 4 && ':' !in value) size * 0.84 else size
         val flagW = if (flag) small else 0.0
         val belowW = DisplayFont.width(below, small, face)
         val w = max(DisplayFont.width(value, digits, BOLD), belowW + flagW)
-        box(x - w / 2 - side, y - size * 0.711 - side - 2, w + 2 * side, size * 0.711 + drop + 2 * side + 4, 14.0)
-        text(value, x, y - (size - digits) * 0.355, digits, BOLD)
+        box(x - w / 2 - side, y - size * 0.711 - side - 2, w + 2 * side, size * 0.711 + drop + 2 * side + 4, 14.0, back)
+        text(value, x, y - (size - digits) * 0.355, digits, BOLD, ink)
         text(below, x + flagW / 2, y + drop, small, face, color)
         if (flag) list.add(DisplayElement.Icon(DisplayIcons.CHECKERS, x + flagW / 2 - belowW / 2 - flagW, y + drop, small * 0.8))
     }
@@ -253,10 +324,14 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         const val LINE = 4
         const val NOTES = 5
         const val BUTTONS = 6
+        const val FASTER = 7
         private const val MOST_SYMBOLS = 80
         // Le azioni dei tasti.
         const val CLOSE_ROAD = 1
         const val UNDO = 2
+        const val REFUSE_FASTER = 3
+        const val TAKE_FASTER = 4
+        private const val GOOGLE_SIZE = 18.0
 
         /** Una svolta appena fatta: l'app di solito cambia indicazione prima. */
         private const val PAST_M = 15.0
@@ -265,11 +340,13 @@ class DisplayHud(private val icons: DisplayIcons = DisplayIcons()) {
         private const val SIDE_Y = 434.0
         private const val SIDE_R = 66.0
         private const val CLOSED_ASK = "Strada chiusa?"
+        private val REGULAR = DisplayFont.Face.REGULAR
         private val MEDIUM = DisplayFont.Face.MEDIUM
         private val BOLD = DisplayFont.Face.BOLD
         private const val WHITE = -1
         private const val INK = 0xE0090B0F.toInt()
         private const val CARD = 0xFF0C0E12.toInt()
+        private const val KEY = 0xFF262930.toInt()
         private const val CLOSED_RED = 0xFFD62828.toInt()
         private const val SOFT = 0xFFDFE3E8.toInt()
         private const val SOFT_WHITE = 0xFFEEF0F3.toInt()

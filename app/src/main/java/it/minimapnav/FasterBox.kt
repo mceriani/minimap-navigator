@@ -11,7 +11,7 @@ import android.widget.LinearLayout
 
 /**
  * Il riquadro che propone una strada più veloce, con "Cambia" e "No". Compare e sparisce da solo: chi non risponde resta sulla sua strada. Parole e
- * aspetto della proposta stanno solo qui.
+ * colori della proposta stanno solo qui, anche per il display rotondo ([DisplayHud]).
  */
 @SuppressLint("ViewConstructor")
 class FasterBox(context: Context, private val take: () -> Unit, private val refuse: () -> Unit) : FrameLayout(context) {
@@ -32,8 +32,8 @@ class FasterBox(context: Context, private val take: () -> Unit, private val refu
         fun key(v: View, start: Int, end: Int) = keys.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginStart = ui.px(start); marginEnd = ui.px(end); topMargin = ui.px(10); bottomMargin = ui.px(8)
         })
-        key(ui.wide(MenuIcon.CLOSE, "No", Color.WHITE) { refuse() }, 0, 5)
-        key(ui.wide(MenuIcon.CHECK, "Cambia", GREEN) { take() }, 5, 0)
+        key(ui.wide(MenuIcon.CLOSE, NO, Color.WHITE) { refuse() }, 0, 5)
+        key(ui.wide(MenuIcon.CHECK, YES, GREEN) { take() }, 5, 0)
         card.addView(keys)
         addView(card, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(ui.px(12), 0, ui.px(12), 0) })
     }
@@ -53,13 +53,17 @@ class FasterBox(context: Context, private val take: () -> Unit, private val refu
     }
 
     companion object {
-        private val BACK = 0xf0101317.toInt()
-        private val GREEN = 0xff8cdc78.toInt()
+        const val BACK = 0xf0101317.toInt()
+        const val GREEN = 0xff8cdc78.toInt()
+        const val NO = "No"
+        const val YES = "Cambia"
+        const val PASSED = "Bivio già passato: non si cambia"
 
         fun title(f: FasterRoute): String = "Strada più veloce: ${(f.gainS / 60).toInt()} minuti in meno"
 
-        fun about(f: FasterRoute): String = listOf(
-            if (f.by.isEmpty()) "" else "Passa da ${f.by}",
+        /** [by] = il nome della strada, più corto se non ci sta: il pedaggio si deve leggere sempre. */
+        fun about(f: FasterRoute, by: String = f.by): String = listOf(
+            if (by.isEmpty()) "" else "Passa da $by",
             when (f.toll) { 1 -> "con pedaggio"; -1 -> "senza pedaggio"; else -> "" },
         ).filter { it.isNotEmpty() }.joinToString(", ").replaceFirstChar { it.uppercase() }
     }

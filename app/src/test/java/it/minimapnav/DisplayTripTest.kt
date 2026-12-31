@@ -51,6 +51,15 @@ class DisplayTripTest {
         var arrived = false
         var closed = 0
         var undone = 0
+        var look = LOOK
+        var queues = Queues.OFF
+        var leftS: Double? = null
+        var faster: FasterRoute? = null
+        var taken = 0
+        var refused = 0
+        /** Quando si tocca "Cambia" il bivio è già passato. */
+        var gone = false
+        var arrivals = ArrayList<Double>()
         private val later = ArrayList<Pair<Long, () -> Unit>>()
         private fun after(ms: Long, f: () -> Unit) { later.add(now + ms to f) }
 
@@ -87,6 +96,8 @@ class DisplayTripTest {
             override fun raw(tile: TileId) = ByteArray(0)
             override fun lights(near: LL, meters: Double) = emptyList<LL>()
             override fun closeRoad() { closed++; after(1) { if (nav.closeRoad(now) == null) display.nothingClosed() } }
+            override fun takeFaster(f: FasterRoute) { taken++; if (gone) display.fasterGone() }
+            override fun refuseFaster(f: FasterRoute) { refused++ }
             override fun undoClosed() { undone++; after(1) { nav.undoClosed(now) } }
         }, { it() }, { after(300, it) })
 
@@ -158,8 +169,8 @@ class DisplayTripTest {
                     seenAt = now
                 }
                 trip = nav.tick(now)
-                display.step(now, DisplayTrip.Now(LOOK, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, lights = lights, drivenM = m, arrived = arrived, wanted = nav.wanted,
-                    online = online, arrival = { "9:26" }))
+                display.step(now, DisplayTrip.Now(look, fix, (now - fix.timeMs) / 1000.0, traveling = true, trip = trip, tripAgo = (now - seenAt) / 1000.0, lights = lights, drivenM = m, arrived = arrived, wanted = nav.wanted,
+                    online = online, leftS = leftS, queues = queues, faster = faster, arrival = { arrivals.add(it); "9:26" }))
                 assertNull("un disegno è andato male", display.trouble)
             }
             if (now % 40 == 0L) {
@@ -388,6 +399,85 @@ class DisplayTripTest {
         d.run(2500)
         assertEquals("riacceso è ancora girato", true, d.link.status?.turned)
     }
+
+    private fun offer(by: String = "Strada Provinciale 123", toll: Int = 1) = FasterRoute(route(900, 0.0, 0.0), 500.0, p(1200.0, 960.0), 3000.0, 660.0, by, toll, Avoid(emptyList(), 0.0))
+
+    /** L'ora è quella con le code che ha il telefono, e la scritta di Google c'è quando i minuti sono suoi. */
+    @Test fun leCodeSiVedonoComeSulTelefono() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(straight)
+        d.untilGood("inizio", 8000)
+        d.run(3000)
+        fun red() = d.points { r, g, b -> r > 240 && g in 80..100 && b in 65..90 }
+        assertTrue("senza traffico è l'ora del viaggio", abs(d.arrivals.last() - d.trip!!.leftS) < 1)
+        assertEquals(0, red())
+        for (q in Queues.entries) {
+            d.queues = q
+            d.leftS = 4321.0
+            d.run(1200)
+            assertEquals("$q", 4321.0, d.arrivals.last(), 0.0)
+            assertEquals("$q", "", d.device.state()["avviso"])
+            assertEquals("$q: rosso", q.red, red() > 100)
+            save(d, "code-$q")
+        }
+        d.look = LOOK.copy(sideBars = true)
+        d.queues = Queues.LATE_PART
+        d.run(2500)
+        assertTrue("con le barre ai lati", red() > 100)
+        save(d, "code-barre")
+    }
+
+    @Test fun laStradaPiuVeloceSiTocca() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(straight)
+        d.untilGood("inizio", 8000)
+        d.run(3000)
+        fun groups() = d.device.state().getValue("gruppi").split(",").filter { it.isNotEmpty() }
+        val before = groups()
+        d.tap(500, 350)
+        assertEquals("non c'è niente da toccare", 0, d.taken + d.refused)
+
+        d.queues = Queues.LATE
+        d.leftS = 3120.0
+        d.faster = offer()
+        d.run(2500)
+        save(d, "veloce")
+        assertEquals(before + "7", groups())
+        d.tap(500, 350)
+        assertEquals("Cambia", 1, d.taken)
+        // Il viaggio non l'ha ancora saputo, ma la proposta è già sparita e un altro tocco non fa niente.
+        assertEquals(before, groups())
+        d.tap(500, 350)
+        d.tap(200, 350)
+        assertEquals(1, d.taken)
+        assertEquals(0, d.refused)
+
+        d.faster = offer("Strada Statale 35 dei Giovi e della Riviera di Levante Nuova", -1)
+        d.run(2500)
+        save(d, "veloce-nome-lungo")
+        d.tap(200, 350)
+        assertEquals("No", 1, d.refused)
+        assertEquals(1, d.taken)
+        assertEquals(before, groups())
+
+        d.gone = true
+        d.faster = offer("", 0)
+        d.run(2500)
+        save(d, "veloce-senza-nome")
+        d.tap(500, 320)
+        assertEquals(2, d.taken)
+        save(d, "veloce-passato")
+
+        // Scaduta: sparisce da sola.
+        d.faster = offer()
+        d.run(2500)
+        d.faster = null
+        d.run(600)
+        assertEquals(before, groups().filter { it == "7" || it in before })
+    }
+
+    /** SALVA=cartella: tiene le immagini, per guardarle. */
+    private fun save(d: Drive, name: String) { System.getenv("SALVA")?.let { d.device.ask("I $it/$name.ppm") } }
 
     @Test fun ilCollegamentoCheCadeInViaggio() {
         assumeTrue(DisplayScreen.program != null)

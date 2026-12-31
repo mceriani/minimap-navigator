@@ -119,7 +119,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private val faster by lazy { FasterBox(this, ::takeFaster) { journey.traffic.refuse(); offerClosed() } }
 
     private fun takeFaster() {
-        if (!journey.takeFaster()) hud.showBanner("Il bivio è passato: resto su questa strada", 4000)
+        if (!journey.takeFaster()) hud.showBanner(FasterBox.PASSED, 4000)
         offerClosed()
     }
     private var map: MapLibreMap? = null

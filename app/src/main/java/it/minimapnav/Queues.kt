@@ -1,8 +1,8 @@
 package it.minimapnav
 
 /**
- * Che cosa sa l'ora di arrivo delle code, e come lo si scrive. Parole e colori del traffico stanno solo qui; dove si mettono lo decide [HudView]
- * (dialArrival nel cerchio, queueRow a tutto schermo).
+ * Che cosa sa l'ora di arrivo delle code, e come lo si scrive. Parole e colori del traffico stanno solo qui; dove si mettono lo decidono [HudView]
+ * (dialArrival nel cerchio, queueRow a tutto schermo) e [DisplayHud] per il display rotondo.
  *
  * Colore dell'ora e avviso sono indipendenti. L'ora è rossa se conta almeno 5 minuti di coda ([late]): può essere rossa anche quando si è
  * anticipata. L'avviso ([note]) dice che cosa l'ora non conta, in rosso se lì una coda si vede ([alert]). Mai scrivere "senza traffico": si

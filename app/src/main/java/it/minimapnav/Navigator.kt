@@ -69,6 +69,8 @@ class Navigator(
     /** Il percorso che si aspetta, o che si sta per richiedere. Null se non serve niente. */
     val wanted: Ask? get() = asking ?: retry
     private var lights = emptyList<Double>()
+    /** La strada lasciata scegliendone una più veloce, e dove finisce: finché non ci si arriva i ricalcoli non devono riportarci lì. */
+    private var leaving: Pair<Avoid, LL>? = null
 
     private var fix: Fix? = null
     /** Ultima direzione conosciuta: da fermi il GPS non la dà. */
@@ -120,6 +122,7 @@ class Navigator(
         follower = null
         destination = null
         presses.clear()
+        leaving = null
         lights = emptyList()
         left.clear()
         watch = null
@@ -190,6 +193,7 @@ class Navigator(
         if (follow == null || arrived) return
         val wasOff = follow.off
         follow.update(f)
+        if (leaving?.let { Geo.distance(it.second, f.at) < REJOINED_M } == true) leaving = null
         val r = follow.route
         if (!follow.off) {
             if (wasOff) {
@@ -321,7 +325,34 @@ class Navigator(
         retry = null
         askedAt = timeMs
         number++
-        ask(number, RouteRequest(from.at, heading, to, tolls, closed.flatMap { it.avoid() }, forbid))
+        ask(number, requestFrom(from, to, forbid))
+    }
+
+    private fun requestFrom(from: Fix, to: LL, forbid: List<LL>) =
+        RouteRequest(from.at, heading, to, tolls, closed.flatMap { it.avoid() } + listOfNotNull(leaving?.first), forbid)
+
+    /** La domanda che farebbe un ricalcolo adesso. Null senza una destinazione. */
+    fun request(): RouteRequest? = fix?.let { f -> destination?.let { requestFrom(f, it, emptyList()) } }
+
+    /**
+     * Passa a una strada già pronta, scelta da chi guida. [leaves] è il pezzo che si lascia, fino a [rejoin]. False se intanto l'auto non è più sul
+     * percorso, se ne sta arrivando un altro o se questa strada non parte da qui: allora non cambia niente.
+     */
+    fun switchTo(r: Route, leaves: Avoid, rejoin: LL): Boolean {
+        val f = follower ?: return false
+        val from = fix ?: return false
+        if (arrived || f.off || wanted != null || closed.any { it.check(r) != ClosedRoad.Check.GOOD }) return false
+        val next = RouteFollower(r, otherRoad).also { it.update(from) }
+        if (next.off || Geo.distance(r.at(next.done).first, f.route.at(f.done).first) > SAME_PLACE_M) return false
+        follower = next
+        leaving = leaves to rejoin
+        left.clear()
+        watch = null
+        missed = 0
+        guessedFromM = -1.0
+        lights = lightsOn(r.points)
+        listener.routeReady(r, Ask.CHANGED, false)
+        return true
     }
 
     /** La rete è tornata: si riprova subito, senza aspettare. */
@@ -406,5 +437,7 @@ class Navigator(
         private const val TUNNEL_ACCURACY_M = 35.0
         private const val MAX_TRIES = 4
         private const val FORBID_MAX = 40
+        private const val REJOINED_M = 60.0
+        private const val SAME_PLACE_M = 30.0
     }
 }

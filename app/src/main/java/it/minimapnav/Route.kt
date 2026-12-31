@@ -278,9 +278,9 @@ class Route(val number: Int, val points: List<LL>, val crossings: List<Crossing>
     }
 }
 
-/** Linee scritte come testo, sei decimali: è il formato di Valhalla. */
+/** Linee scritte come testo, sei decimali: è il formato di Valhalla. Google ne usa cinque. */
 object Polyline {
-    fun decode(s: String): List<LL> {
+    fun decode(s: String, digits: Double = 1e6): List<LL> {
         val out = ArrayList<LL>()
         var i = 0
         var lat = 0L
@@ -298,7 +298,7 @@ object Polyline {
         while (i < s.length) {
             lat += next()
             lon += next()
-            out.add(LL(lat / 1e6, lon / 1e6))
+            out.add(LL(lat / digits, lon / digits))
         }
         return out
     }

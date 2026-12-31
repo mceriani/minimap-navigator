@@ -103,6 +103,10 @@ class HudView(context: Context) : View(context) {
     /** Metri e secondi che mancano all'arrivo, null senza percorso. */
     var remainingM: Double? = null
     var remainingS: Double? = null
+    /** Che cosa conta l'ora di arrivo delle code. */
+    var queues = Queues.OFF
+    /** Punti della scritta "Google Maps" nel cerchio: sul telefono mai sotto i 12 sp che chiede lui. */
+    private val googleSize get() = max(18f, 12 * dp * 360f / circle(width.toFloat(), height.toFloat()).third)
     /** Spazio libero per la mappa tra il riquadro in alto e la barra in basso (dall'ultimo disegno). */
     private val freeArea = RectF()
 
@@ -306,7 +310,7 @@ class HudView(context: Context) : View(context) {
         val rm = remainingM
         val rs = remainingS
         if (rm != null && rs != null) {
-            dialNumber(canvas, 360f, Geo.DIAL_NUMBER_Y, clockAfter(rs), minutesLeft(rs), medium, SOFT_WHITE)
+            dialArrival(canvas, clockAfter(rs), minutesLeft(rs))
             val (value, unit) = splitUnit(Guidance.distanceLabel(rm))
             dialNumber(canvas, 360 + Geo.DIAL_NUMBER_X, Geo.DIAL_NUMBER_Y, value, unit)
         }
@@ -358,6 +362,40 @@ class HudView(context: Context) : View(context) {
     /** Oltre l'ora i minuti si capiscono da soli: "5 h 40". */
     private fun minutesLeft(seconds: Double): String =
         Guidance.timeLabel(seconds).let { if (" h " in it) it.removeSuffix(" min") else it }
+
+    /**
+     * Ora di arrivo e minuti dove sono sempre. Con il traffico acceso il loro riquadro continua in alto con una riga sola: la scritta di
+     * Google e che cosa l'ora non conta. Il rosso su una strada bianca non si legge: allora lo sfondo è quasi pieno.
+     */
+    private fun dialArrival(canvas: Canvas, clock: String, minutes: String) {
+        val q = queues
+        if (q == Queues.OFF) return dialNumber(canvas, 360f, Geo.DIAL_NUMBER_Y, clock, minutes, medium, SOFT_WHITE)
+        val y = Geo.DIAL_NUMBER_Y
+        val regular = Typeface.DEFAULT
+        val half = max(widthOf(clock, 42f, bold), widthOf(minutes, 24f, medium)) / 2 + 11
+        val a = widthOf(q.label, googleSize, regular)
+        val b = widthOf(q.between, 22f, regular)
+        val c = widthOf(q.note, 22f, medium)
+        val row = (a + b + c) / 2 + 11
+        val top = y - 73
+        val low = y - 45
+        val bottom = y + 43
+        rect.set(360 - half, top, 360 + half, bottom)
+        arrow.reset()
+        arrow.addRoundRect(rect.left, top, rect.right, bottom, 14f, 14f, Path.Direction.CW)
+        if (row > half) arrow.addRoundRect(360 - row, top, 360 + row, low, 12f, 12f, Path.Direction.CW)
+        fill.color = if (q.red && !solidLabels) Color.argb(230, 9, 11, 15) else labelBack()
+        canvas.drawPath(arrow, fill)
+        dialArea(rect.left, top, rect.right, bottom)
+        if (row > half) dialArea(360 - row, top, 360 + row, low)
+        val base = y - 52
+        val left = 360 - (a + b + c) / 2
+        if (a > 0) dialText(canvas, q.label, left + a / 2, base, googleSize, regular)
+        if (b > 0) dialText(canvas, q.between, left + a + b / 2, base, 22f, regular)
+        if (c > 0) dialText(canvas, q.note, left + a + b + c / 2, base, 22f, medium, if (q.alert) Queues.RED else Color.WHITE)
+        dialText(canvas, clock, 360f, y, 42f, bold, if (q.late) Queues.RED else Color.WHITE)
+        dialText(canvas, minutes, 360f, y + 28, 24f, medium, SOFT_WHITE)
+    }
 
     /** Riga del viaggio: verde la strada già fatta, in fondo la bandierina. */
     private fun dialTrip(canvas: Canvas, f: Float) {
@@ -584,7 +622,7 @@ class HudView(context: Context) : View(context) {
 
         // In basso: la barra del viaggio, e sopra il nome della via in cui sono.
         val barBottom = bottom - 30 * dp
-        val barTop = barBottom - 72 * dp
+        val barTop = barBottom - (if (queues == Queues.OFF) 72 else 92) * dp
         drawTripBar(canvas, w, barTop, barBottom)
         labelAreas.add(RectF(0f, barTop, w, h))
         if (streetName.isNotEmpty()) {
@@ -783,11 +821,12 @@ class HudView(context: Context) : View(context) {
         canvas.drawText("km/h", sx, cy + 26 * dp, text)
         text.color = Color.WHITE
 
-        // Divisori sottili.
+        // Divisori sottili. Con la riga delle code finiscono prima: la riga può passarci sotto.
+        val low = (if (queues == Queues.OFF) 14 else 27) * dp
         stroke.color = Color.argb(45, 255, 255, 255)
         stroke.strokeWidth = 1 * dp
-        canvas.drawLine(r.left + 100 * dp, r.top + 14 * dp, r.left + 100 * dp, r.bottom - 14 * dp, stroke)
-        canvas.drawLine(r.right - 76 * dp, r.top + 14 * dp, r.right - 76 * dp, r.bottom - 14 * dp, stroke)
+        canvas.drawLine(r.left + 100 * dp, r.top + 14 * dp, r.left + 100 * dp, r.bottom - low, stroke)
+        canvas.drawLine(r.right - 76 * dp, r.top + 14 * dp, r.right - 76 * dp, r.bottom - low, stroke)
 
         // Centro: ora di arrivo grande, sotto minuti e km che mancano. Senza percorso: dove andare.
         val mx = (r.left + 100 * dp + r.right - 76 * dp) / 2f
@@ -796,11 +835,21 @@ class HudView(context: Context) : View(context) {
         if (rm != null && rs != null) {
             val clock = clockAfter(rs)
             text.textSize = 24 * dp
-            canvas.drawText("Arrivo $clock", mx, cy + 2 * dp, text)
+            val q = queues
+            val up = if (q == Queues.OFF) 0f else 10 * dp
+            val before = "Arrivo "
+            val start = mx - text.measureText(before + clock) / 2
+            text.textAlign = Paint.Align.LEFT
+            canvas.drawText(before, start, cy + 2 * dp - up, text)
+            text.color = if (q.late) Queues.RED else Color.WHITE
+            canvas.drawText(clock, start + text.measureText(before), cy + 2 * dp - up, text)
+            text.color = Color.WHITE
+            text.textAlign = Paint.Align.CENTER
             text.textSize = 18 * dp
             text.typeface = Typeface.DEFAULT
             text.color = Color.argb(200, 255, 255, 255)
-            canvas.drawText("${Guidance.timeLabel(rs)}  ·  ${Guidance.distanceLabel(rm)}", mx, cy + 26 * dp, text)
+            canvas.drawText("${Guidance.timeLabel(rs)}  ·  ${Guidance.distanceLabel(rm)}", mx, cy + 26 * dp - up, text)
+            if (q != Queues.OFF) queueRow(canvas, q, mx, cy + 37 * dp)
             text.color = Color.WHITE
             text.typeface = bold
             // Avanzamento del viaggio: linea verde che arriva alla bandierina, sugli stessi km scritti sotto.
@@ -818,6 +867,26 @@ class HudView(context: Context) : View(context) {
         }
 
         menuButton(canvas, RectF(r.right - 64 * dp, cy - 26 * dp, r.right - 12 * dp, cy + 26 * dp))
+    }
+
+    /** Sotto i minuti: la scritta di Google, grande da 12 a 16 sp e mai in grassetto come chiede lui, e che cosa l'ora non conta. */
+    private fun queueRow(canvas: Canvas, q: Queues, mx: Float, y: Float) {
+        val google = (if (q.note.isEmpty()) 14 else 12) * dp
+        val ours = 15 * dp
+        val a = widthOf(q.label, google, Typeface.DEFAULT)
+        val b = widthOf(q.between, ours, Typeface.DEFAULT)
+        val x = mx - (a + b + widthOf(q.note, ours, medium)) / 2
+        text.textAlign = Paint.Align.LEFT
+        text.color = Color.WHITE
+        text.typeface = Typeface.DEFAULT
+        text.textSize = google
+        canvas.drawText(q.label, x, y, text)
+        text.textSize = ours
+        canvas.drawText(q.between, x + a, y, text)
+        text.typeface = medium
+        text.color = if (q.alert) Queues.RED else Color.WHITE
+        canvas.drawText(q.note, x + a + b, y, text)
+        text.textAlign = Paint.Align.CENTER
     }
 
     /** Una lente alta circa [s], centrata in (cx, cy). */

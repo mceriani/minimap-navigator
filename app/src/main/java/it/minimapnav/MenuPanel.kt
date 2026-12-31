@@ -31,6 +31,9 @@ data class MenuState(
     /** La voce, a parole: "Accesa, Voce 1". */
     val voice: String = "",
     val look: MapLook = MapLook(),
+    /** Il traffico, null se manca la chiave di Google. [trafficTrouble] = perché adesso non arriva. */
+    val traffic: Boolean? = null,
+    val trafficTrouble: String = "",
     val phoneMap: PhoneMapState = PhoneMapState(),
 )
 
@@ -43,6 +46,7 @@ interface MenuCommands {
     fun simulate()
     fun stopSimulation()
     fun setTolls(on: Boolean)
+    fun setTraffic(on: Boolean)
     fun openVoice()
     fun showLicenses()
     /** Scarica la mappa sul telefono, o guarda se ce n'è una più nuova. */
@@ -180,6 +184,13 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
     /** Qui andranno anche autostrade, traghetti e "a piedi", quando il percorso saprà tenerne conto. */
     private fun trip(s: MenuState) {
         rows.addView(ui.switch("Strade a pedaggio", s.tolls, if (s.tolls) "Si possono usare" else "Da evitare") { run.setTolls(!s.tolls); refresh() })
+        val on = s.traffic == true
+        rows.addView(ui.switch("Traffico", on, when {
+            s.traffic == null -> "Serve la tua chiave di Google: si mette in Voce"
+            on && s.trafficTrouble.isNotEmpty() -> s.trafficTrouble
+            on -> "L'ora di arrivo conta le code"
+            else -> "L'ora di arrivo non conta le code"
+        }) { if (s.traffic == null) run.openVoice() else run.setTraffic(!on); refresh() })
         rows.addView(ui.row(null, "Mappa sul telefono", s.phoneMap.short) { show(Page.PHONE) })
     }
 

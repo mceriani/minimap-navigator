@@ -131,7 +131,12 @@ object PhoneMap {
             File(app.noBackupFilesDir, "calcolo-in-corso"), BuildConfig.GIT_SHA, ::NativeValhalla)
     }
 
-    val engine by lazy { TripEngine({ phone.route(it) }, OnlineEngine(BuildConfig.ROUTES), ::data) }
+    private val online by lazy { OnlineEngine(BuildConfig.ROUTES) }
+
+    val engine by lazy { TripEngine({ phone.route(it) }, online, ::data) }
+
+    /** Per le strade più veloci: una ricerca in più non deve cambiare quello che [engine] dice dell'ultimo percorso. */
+    val search by lazy { TripEngine({ phone.route(it) }, online, ::data) }
 
     val tiles by lazy {
         MapTiles(::data, { NearTiles.download(it, 4_000, 15_000) }, { range -> try { app.assets.open("caratteri/$range.pbf").use { it.readBytes() } } catch (e: IOException) { null } },

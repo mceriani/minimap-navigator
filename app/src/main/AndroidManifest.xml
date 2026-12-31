@@ -8,7 +8,14 @@
     <!-- Il viaggio va avanti a schermo spento. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Il display rotondo. Il permesso si chiede solo a chi preme "Collega il display"; prima di Android 12 basta l'installazione. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- Solo per l'avviso "Viaggio in corso": senza, il viaggio va lo stesso. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- La mappa sul telefono si aggiorna da sola, anche dopo aver riacceso il telefono. -->
@@ -35,7 +42,7 @@
         <service
             android:name=".JourneyService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|connectedDevice" />
         <service
             android:name=".MapJob"
             android:exported="false"

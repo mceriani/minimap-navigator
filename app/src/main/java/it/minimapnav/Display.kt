@@ -26,14 +26,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     private val drawing = Executors.newSingleThreadExecutor { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "display-disegni") }
 
     /** Le strade attorno all'auto. Le chiede solo quando il display è collegato. */
-    @Volatile var tiles: Tiles? = null
-
-    /** Da dove vengono i riquadri: vedi [NearTiles]. Le funzioni sono chiamate da thread diversi. */
-    interface Tiles {
-        fun want(tiles: Collection<TileId>)
-        fun get(tiles: Collection<TileId>): Map<TileId, RoadTile>
-        fun raw(tile: TileId): ByteArray?
-    }
+    private val tiles get() = PhoneMap.around
 
     /** L'aspetto da mostrare: lo stesso scelto sul telefono. */
     var look = DisplayTrip.Look(RadarStyle.ALL[0], MapStyle.Detail.MED, MapStyle.Option.DEFAULT)
@@ -46,14 +39,21 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Versioni e capacità del display collegato. */
     var hello: FromDisplay.Hello? = null
         private set
+    /** L'immagine è girata di mezzo giro; null finché il display non lo dice. */
+    var turned: Boolean? = null
+        private set
+    /** Il permesso è stato chiesto e Android ha risposto, da quando l'app è aperta. */
+    var asked = false
     private var running = false
+    /** L'app è davanti. */
+    private var front = false
 
     private val lights by lazy { TrafficLights(app.assets.open("semafori.bin").use { it.readBytes() }) }
 
     private val world = object : DisplayTrip.World {
-        override fun want(tiles: Collection<TileId>) { this@Display.tiles?.want(tiles) }
-        override fun get(tiles: Collection<TileId>) = this@Display.tiles?.get(tiles).orEmpty()
-        override fun raw(tile: TileId) = this@Display.tiles?.raw(tile)
+        override fun want(tiles: Collection<TileId>) { this@Display.tiles.want(tiles, NearTiles.DISPLAY) }
+        override fun get(tiles: Collection<TileId>) = this@Display.tiles.get(tiles)
+        override fun raw(tile: TileId) = this@Display.tiles.raw(tile)
         override fun lights(near: LL, meters: Double) = lights.near(near, meters)
         override fun closeRoad() {
             main.post { if (Journey.running()?.closeRoad() == null) handler.post { trip.nothingClosed() } }
@@ -70,6 +70,13 @@ class Display private constructor(private val app: Context) : NavigationListener
             Log.i(TAG, "display collegato: firmware ${display.p4}, radio ${display.c6}, chip ${display.chipRevision}, protocollo ${display.major}.${display.minor}")
             main.post { hello = display }
         }
+        override fun told(s: FromDisplay.Status) {
+            main.post {
+                if (turned == s.turned) return@post
+                turned = s.turned
+                changed?.invoke(status)
+            }
+        }
         override fun updated(u: FromDisplay.Update) { main.post { onUpdate?.invoke(u) } }
     }
     private val link = DisplayLink("${BuildConfig.VERSION_NAME} ${BuildConfig.GIT_SHA}", listener)
@@ -81,11 +88,30 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Notizie di un aggiornamento del firmware. */
     var onUpdate: ((FromDisplay.Update) -> Unit)? = null
 
-    /**
-     * Tiene aperto il collegamento, se un display è stato abbinato. Da chiamare quando l'app torna davanti e quando parte un viaggio, anche se era già partito:
-     * chi sta per guidare non deve aspettare la prossima prova.
-     */
-    fun start() {
+    /** L'app è tornata davanti, o non lo è più. */
+    fun front(on: Boolean) {
+        front = on
+        needed()
+    }
+
+    /** È partito o finito un viaggio. */
+    fun journeyChanged() = needed()
+
+    /** Senza l'app davanti il display serve solo in un viaggio vero: una simulazione si ferma quando si esce. */
+    private fun needed() {
+        main.removeCallbacks(later)
+        when {
+            front || Journey.running()?.simulated == false -> start()
+            // Il codice si scrive in una finestra di Android, che può coprire l'app: scollegarsi adesso lo renderebbe inutile.
+            status == DisplayDevice.Status.PAIRING -> main.postDelayed(later, PAIRING_MS)
+            else -> stop()
+        }
+    }
+
+    private val later = Runnable { needed() }
+
+    /** Tiene aperto il collegamento, se un display è stato abbinato. Se era già partito riprova subito: chi sta per guidare non deve aspettare la prossima prova. */
+    private fun start() {
         if (running) {
             handler.post { device.hurry() }
             return
@@ -95,8 +121,8 @@ class Display private constructor(private val app: Context) : NavigationListener
         main.post(beat)
     }
 
-    /** L'app non è più davanti e non c'è un viaggio: il display non ha niente da mostrare. */
-    fun stop() {
+    private fun stop() {
+        if (!running) return
         running = false
         main.removeCallbacks(beat)
         handler.post { device.stop() }
@@ -108,13 +134,22 @@ class Display private constructor(private val app: Context) : NavigationListener
         handler.post { device.pair() }
     }
 
+    /** Per chi monta lo schermo con le prese dall'altra parte. Il display se lo ricorda. */
+    fun turn(turned: Boolean) = handler.post { link.turn(turned) }
+
     fun forget() = handler.post { device.forget() }
 
     fun update(f: DisplayLink.Firmware) = handler.post { link.update(f) }
 
     private fun told(s: DisplayDevice.Status) {
+        val before = status
         status = s
-        if (s != DisplayDevice.Status.READY) hello = null
+        if (s != DisplayDevice.Status.READY) {
+            hello = null
+            turned = null
+            // Nessuno le guarda: la memoria serve al resto. Dal thread del display, dopo l'ultimo disegno chiesto.
+            if (before == DisplayDevice.Status.READY) handler.post { tiles.want(emptyList(), NearTiles.DISPLAY) }
+        }
         changed?.invoke(s)
     }
 
@@ -179,6 +214,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     companion object {
         private const val TAG = "MinimapNav"
         private const val BEAT_MS = 100L
+        private const val PAIRING_MS = 60_000L
 
         @SuppressLint("StaticFieldLeak")
         private var one: Display? = null

@@ -103,6 +103,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
 
     /** Lo schermo, quando c'è. */
     var screen: NavigationListener? = null
+    /** Il display rotondo: a differenza dello schermo resta sempre, anche quando l'app sul telefono è chiusa. */
+    private val display by lazy { Display.get(app) }
     /** Il viaggio è finito, o qualcuno l'ha fermato: anche dall'avviso di Android, a schermo spento. */
     var ended: (() -> Unit)? = null
 
@@ -146,6 +148,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         nav.start(to.at, tolls, from)
+        display.fix = from
+        display.journeyChanged()
         main.post(beat)
         Log.i(TAG, if (simulated) "viaggio simulato iniziato" else "viaggio iniziato")
     }
@@ -157,6 +161,8 @@ class Journey private constructor(private val app: Context) : NavigationListener
         MapJob.resume(app)
         trip = null
         arrived = false
+        // Il posto dell'auto finta non è quello dove si è: il display aspetta il prossimo dato del GPS.
+        if (simulated) display.fix = null
         car = null
         pace = null
         paused = false
@@ -181,6 +187,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
         ended = null
         roadsNear = null
         tellEnded?.invoke()
+        display.journeyChanged()
         Log.i(TAG, "viaggio finito")
     }
 
@@ -223,6 +230,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     private fun seen(f: Fix) {
         val last = lastFix
         lastFix = f
+        display.fix = f
         // Da fermi il GPS balla: contano solo i metri fatti davvero.
         if (f.speed > 1) {
             movedAt = f.timeMs
@@ -284,6 +292,7 @@ class Journey private constructor(private val app: Context) : NavigationListener
     private fun tell(what: (NavigationListener) -> Unit) {
         what(voice.trip)
         screen?.let(what)
+        what(display)
     }
 
     override fun routeReady(route: Route, why: Ask, closedAnyway: Boolean) {

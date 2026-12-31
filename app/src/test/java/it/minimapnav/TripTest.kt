@@ -1,8 +1,10 @@
 package it.minimapnav
 
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -554,6 +556,42 @@ class TripTest {
         Thread.sleep(100)
         assertTrue("richieste ${refused.get()}", refused.get() <= 3)
         busy.close()
+        dir.deleteRecursively()
+    }
+
+    /** Il telefono e il display usano gli stessi riquadri: chi lascia i suoi non toglie quelli dell'altro, e il contenuto si rilegge da disco. */
+    @Test
+    fun nearTilesForTwo() {
+        val dir = java.nio.file.Files.createTempDirectory("riquadri").toFile()
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>())
+        val near = NearTiles(dir, "mappa") { url -> asked += url; 200 to if (url == "mappa") """{"tiles":["dati-1/{z}/{x}/{y}"]}""".toByteArray() else handmadeTile(1000) }
+        fun waitFor(what: () -> Boolean) { for (i in 0 until 200) if (what()) return else Thread.sleep(10); fail("tempo scaduto") }
+        val here = (0 until 30).map { it to 1 }
+        val there = (0 until 30).map { it to 2 }
+        near.want(here)
+        near.want(there + here.take(5), NearTiles.DISPLAY)
+        waitFor { near.ready(here) && near.ready(there) }
+        // Più di quanti se ne tengono: resta comunque tutto quello che serve a uno dei due.
+        near.want(here)
+        near.want(there + here.take(5), NearTiles.DISPLAY)
+        assertEquals(30, near.get(here).size)
+        assertEquals(30, near.get(there).size)
+        assertEquals("scaricati una volta sola", asked.size, asked.toSet().size)
+        assertArrayEquals(handmadeTile(1000), near.raw(here[0]))
+        assertNull(near.raw(99 to 99))
+        // Lo schermo del telefono si chiude: al display resta il suo.
+        near.want(emptyList())
+        near.want(there + here.take(5), NearTiles.DISPLAY)
+        assertEquals(30, near.get(there).size)
+        assertEquals(5, near.get(here).size)
+        // Non serve più a nessuno: la memoria si libera, e chi torna li ritrova su disco.
+        near.want(emptyList(), NearTiles.DISPLAY)
+        assertTrue(near.get(here + there).isEmpty())
+        val before = asked.count { it != "mappa" }
+        near.want(here)
+        waitFor { near.ready(here) }
+        assertEquals(before, asked.count { it != "mappa" })
+        near.close()
         dir.deleteRecursively()
     }
 

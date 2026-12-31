@@ -36,8 +36,12 @@ class JourneyService : Service() {
         Journey.running()?.stop() ?: stopSelf()
     }
 
-    /** L'avviso "Viaggio in corso". Va rifatto se il permesso delle notifiche arriva dopo la partenza. */
-    fun showNote() = startForeground(1, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+    /**
+     * L'avviso "Viaggio in corso". Va rifatto se il permesso delle notifiche, o quello del Bluetooth, arriva dopo la partenza: con il display collegato Android lo vuole
+     * sapere, ma dirlo senza quel permesso farebbe chiudere l'app.
+     */
+    fun showNote() = startForeground(1, note(),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or if (DisplayDevice.allowed(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0)
 
     private fun note(): Notification {
         getSystemService(NotificationManager::class.java)

@@ -31,7 +31,8 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     /** I riquadri su disco si leggono a parte: con la rete bloccata non devono aspettare quelli da scaricare. */
     private val disk = workers(1)
     private val network = workers(3)
-    @Volatile private var wanted: Set<TileId> = emptySet()
+    /** Che cosa serve a ciascuno di quelli che li usano: il telefono e il display guardano lo stesso posto, ma non per forza gli stessi riquadri. */
+    private val wants: MutableMap<String, Set<TileId>> = ConcurrentHashMap()
     private val known = File(dir, "indirizzo.txt")
     @Volatile private var address: String? = null
     private var noAddressUntil = Long.MIN_VALUE
@@ -39,7 +40,9 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     private var refusals = 0
     @Volatile private var pausedUntil = Long.MIN_VALUE
 
-    init {
+    init { begin() }
+
+    private fun begin() {
         disk.execute {
             // Vale subito l'indirizzo dell'ultima volta. Se intanto i dati sono cambiati, quello nuovo serve dal prossimo avvio: così
             // riquadri vicini sono sempre della stessa data e le strade si agganciano.
@@ -48,12 +51,26 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         }
     }
 
-    /** Chiede i riquadri [tiles], i più urgenti per primi, e lascia andare quelli lontani da tutti questi. */
-    fun want(tiles: Collection<TileId>) {
-        wanted = tiles.toSet()
+    private fun wanted(t: TileId) = wants.values.any { t in it }
+
+    /**
+     * Chiede per [who] i riquadri [tiles], i più urgenti per primi, e lascia andare quelli che non servono più a nessuno. Chi non ne ha più bisogno manda un elenco
+     * vuoto. Si può chiamare da ogni thread.
+     */
+    @Synchronized
+    fun want(tiles: Collection<TileId>, who: String = PHONE) {
+        if (tiles.isEmpty()) {
+            if (wants.remove(who) == null || wants.isNotEmpty()) return
+            // Non li usa più nessuno: come alla chiusura dell'app. Chi tornerà troverà i dati nuovi, se nel frattempo sono cambiati.
+            loaded.clear()
+            halves.clear()
+            retryAt.clear()
+            return begin()
+        }
+        wants[who] = tiles.toSet()
         if (loaded.size > KEEP) {
-            loaded.keys.retainAll { it in wanted }
-            halves.retainAll { it in wanted }
+            loaded.keys.retainAll(::wanted)
+            halves.retainAll(::wanted)
         }
         val now = now()
         for (t in tiles) {
@@ -62,14 +79,19 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
                 val tile = address?.let { fromDisk(t, file(t, it)) }
                 if (tile != null) arrived(t, tile) else network.execute {
                     // Nel frattempo l'auto può essere andata altrove.
-                    if (t !in wanted) asked.remove(t)
+                    if (!wanted(t)) asked.remove(t)
                     else arrived(t, try { fromNetwork(t) } catch (e: Exception) { if (t in loaded) null else fromOldData(t) })
                 }
             }
         }
     }
 
+    @Synchronized
     private fun arrived(t: TileId, tile: RoadTile?) {
+        if (wants.isEmpty()) {
+            asked.remove(t)
+            return
+        }
         if (tile != null) loaded[t] = tile
         if (tile == null || t in halves) retryAt[t] = now() + RETRY_MS else retryAt.remove(t)
         asked.remove(t)
@@ -77,6 +99,11 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
 
     /** I riquadri già arrivati tra [tiles]. */
     fun get(tiles: Collection<TileId>): Map<TileId, RoadTile> = tiles.mapNotNull { t -> loaded[t]?.let { t to it } }.toMap()
+
+    /** Il contenuto di un riquadro già arrivato, com'è su disco: acqua e verde [RoadTile] non li tiene. Legge il disco: mai dal thread che disegna. */
+    fun raw(t: TileId): ByteArray? = (address?.let { listOf(folder(it)) }.orEmpty() + others(address)).firstNotNullOfOrNull { f ->
+        try { File(f, name(t)).takeIf { it.exists() }?.readBytes() } catch (e: IOException) { null }
+    }
 
     /** true se di [tiles] ne è arrivato almeno uno e gli altri sono arrivati o non si riesce ad averli. */
     fun ready(tiles: Collection<TileId>): Boolean = tiles.any { it in loaded } && tiles.all { it in loaded || it in retryAt }
@@ -129,7 +156,7 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
         address?.let { others(it) }.orEmpty().firstNotNullOfOrNull { fromDisk(t, File(it, name(t))) }
 
     /** Le cartelle dei riquadri di altre date. */
-    private fun others(address: String): List<File> = dir.listFiles { f -> f.isDirectory && f != folder(address) }.orEmpty().toList()
+    private fun others(address: String?): List<File> = dir.listFiles { f -> f.isDirectory && (address == null || f != folder(address)) }.orEmpty().toList()
 
     private fun read(body: ByteArray, t: TileId) = if (body.isEmpty()) RoadTile.EMPTY else RoadTile.read(body, t.first, t.second)
 
@@ -175,6 +202,9 @@ class NearTiles(private val dir: File, private val sourceUrl: String, private va
     companion object {
         /** "Contenuto parziale". */
         const val HALF = 206
+        /** Chi usa i riquadri. */
+        const val PHONE = "telefono"
+        const val DISPLAY = "display"
         private const val RETRY_MS = 5_000L
         private const val MAX_PAUSE_MS = 60_000L
         /** Quanti riquadri tenere in memoria prima di lasciare andare quelli lontani, e quanti file (circa 200 KB l'uno in città). */

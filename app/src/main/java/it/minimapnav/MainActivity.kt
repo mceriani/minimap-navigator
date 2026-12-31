@@ -71,6 +71,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         /** Quanto una destinazione aspetta il GPS prima che si rinunci. */
         private const val PENDING_MS = 5 * 60_000L
         private const val ASK_NOTES = 2
+        private const val ASK_DISPLAY = 3
         /** Per quanto resta il tasto "Annulla" dopo aver segnalato una strada chiusa. */
         private const val UNDO_MS = 12_000L
         /** Per quanto "Annulla", appena comparso, non sente i tocchi. */
@@ -114,9 +115,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     private lateinit var menu: MenuPanel
     private var map: MapLibreMap? = null
     private val main = Handler(Looper.getMainLooper())
-    /** Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. */
-    private val nearTilesMade = lazy { NearTiles(File(cacheDir, "riquadri"), MapStyle.SOURCE_URL, PhoneMap.tiles::fetch) }
-    private val nearTiles by nearTilesMade
+    /** Strade, nomi e parcheggi attorno all'auto. */
+    private val nearTiles get() = PhoneMap.around
+    /** Il display rotondo. */
+    private val display by lazy { Display.get(this) }
     private val routeSearch = Executors.newSingleThreadExecutor()
     /** Solo per [routeSearch]. */
     private val ringsAround = RingsAround()
@@ -237,6 +239,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
             hud.insetBottom = bars.bottom.toFloat()
             v.onApplyWindowInsets(insets)
         }
+        lookOnDisplay()
+        display.changed = { menu.refresh() }
         tolls = prefs.getBoolean("tolls", true)
         // Un viaggio può essere già in corso, se l'app era stata chiusa solo sullo schermo.
         if (Journey.running() != null) showJourney()
@@ -292,6 +296,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         voice = if (journey.voice.on) "Accesa, ${journey.voice.speaker.label}" else "Spenta",
         look = look(),
         phoneMap = PhoneMap.state(),
+        display = DisplayState(display.status, display.turned, display.hello?.p4.orEmpty(),
+            refused = display.asked && !DisplayDevice.allowed(this)),
     )
 
     private fun look() = MapLook(styleIndex, detail, options, hud.round, hud.solidLabels, hud.sideBars, hasLine)
@@ -312,6 +318,25 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
                 .setPositiveButton("Togli") { _, _ -> PhoneMap.remove() }.setNegativeButton("Annulla", null).show()
         }
         override fun setLook(look: MapLook) = this@MainActivity.setLook(look)
+        override fun connectDisplay() {
+            // Android la domanda la fa solo le prime volte: poi risponde subito di no, e il menu dice dove si cambia.
+            if (DisplayDevice.allowed(this@MainActivity)) display.pair() else requestPermissions(DisplayDevice.PERMISSIONS, ASK_DISPLAY)
+        }
+        override fun forgetDisplay() {
+            // Fermare una ricerca non toglie niente: non c'è da chiedere conferma.
+            if (display.status == DisplayDevice.Status.LOOKING) {
+                display.forget()
+                return
+            }
+            AlertDialog.Builder(this@MainActivity).setMessage("Scollego il display? Per usarlo di nuovo andrà collegato da capo.")
+                .setPositiveButton("Scollega") { _, _ -> display.forget() }.setNegativeButton("Annulla", null).show()
+        }
+        override fun turnDisplay(turned: Boolean) { display.turn(turned) }
+    }
+
+    /** Il display si vede come il telefono. */
+    private fun lookOnDisplay() {
+        display.look = DisplayTrip.Look(hud.style, detail, options, hud.solidLabels, hud.sideBars)
     }
 
     private var licenses: AlertDialog? = null
@@ -351,6 +376,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         if (new.style != old.style) Log.i(TAG, "stile cambiato: ${hud.style.name}")
         if (new.options != old.options) changeOptions(new.options)
         if (new.style != old.style || new.detail != old.detail || new.options != old.options) applyStyle()
+        lookOnDisplay()
         menu.refresh()
     }
 
@@ -878,6 +904,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     override fun onStart() {
         super.onStart()
         mapView.onStart()
+        display.front(true)
         val away = if (paused && !resumeLater) AWAY_PAUSED_MS else AWAY_MS
         if (simulating && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > away) stopSimulation()
         if (resumeLater) journey.pause(false)
@@ -940,6 +967,7 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         // L'altra simulazione si ferma da sé, perché va avanti con i fotogrammi.
         resumeLater = journey.simulated && !journey.paused
         journey.pause(true)
+        display.front(false)
     }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
 
@@ -958,7 +986,8 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         routeSearch.shutdown()
         arrowSearch.shutdown()
         pictureWork.shutdown()
-        if (nearTilesMade.isInitialized()) nearTiles.close()
+        nearTiles.want(emptyList())
+        display.changed = null
         super.onDestroy()
         mapView.onDestroy()
     }
@@ -974,6 +1003,15 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode == ASK_NOTES) {
             if (Journey.running() != null) JourneyService.up?.showNote()
+            return
+        }
+        if (requestCode == ASK_DISPLAY) {
+            display.asked = true
+            if (DisplayDevice.allowed(this)) {
+                if (Journey.running() != null) JourneyService.up?.showNote()
+                display.pair()
+            }
+            menu.refresh()
             return
         }
         if (granted(Manifest.permission.ACCESS_FINE_LOCATION)) startGps() else permissionMissing()
@@ -994,7 +1032,10 @@ class MainActivity : Activity(), LocationListener, Choreographer.FrameCallback {
     }
 
     override fun onLocationChanged(loc: Location) {
-        lastReal = Journey.fix(loc).also { PhoneMap.near = it.at }
+        lastReal = Journey.fix(loc).also {
+            PhoneMap.near = it.at
+            if (!journey.simulated) display.fix = it
+        }
         // Durante la simulazione, e finché c'è scritto "Arrivato!", la mappa non segue il GPS vero.
         if (demo != null || journey.simulated || SystemClock.elapsedRealtime() < holdUntil) return
         dropOldPending()

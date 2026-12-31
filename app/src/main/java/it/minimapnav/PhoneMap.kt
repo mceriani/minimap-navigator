@@ -39,6 +39,12 @@ object PhoneMap {
     /** Dove si è, se si sa: la prima mappa si scarica cominciando da qui. */
     @Volatile var near: LL? = null
 
+    /**
+     * Strade, nomi e parcheggi attorno all'auto, letti per conto nostro. Uno solo per lo schermo del telefono e per il display, che va avanti anche quando quello non c'è
+     * più: due si scaricherebbero le stesse cose nella stessa cartella.
+     */
+    val around by lazy { NearTiles(File(app.cacheDir, "riquadri"), MapStyle.SOURCE_URL, tiles::fetch) }
+
     fun prepare(context: Context) { app = context.applicationContext }
 
     /** Da qui in poi chi disegna riceve i riquadri del telefono. Va chiamata una volta, dopo che MapLibre è pronto. Il disco lo legge un altro thread. */

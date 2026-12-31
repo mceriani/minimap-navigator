@@ -32,6 +32,7 @@ data class MenuState(
     val voice: String = "",
     val look: MapLook = MapLook(),
     val phoneMap: PhoneMapState = PhoneMapState(),
+    val display: DisplayState = DisplayState(),
 )
 
 /** Quello che si può fare dal menu. */
@@ -51,6 +52,11 @@ interface MenuCommands {
     fun removeMap()
     /** L'aspetto scelto in "Aspetto della mappa". */
     fun setLook(look: MapLook)
+    /** Cerca il display e lo abbina, chiedendo prima il permesso se manca. */
+    fun connectDisplay()
+    fun forgetDisplay()
+    /** Gira di mezzo giro quello che si vede sul display. */
+    fun turnDisplay(turned: Boolean)
 }
 
 /**
@@ -65,6 +71,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         LOOK("Aspetto della mappa", MAIN),
         MAP("Cosa si vede sulla mappa", LOOK),
         PHONE("Mappa sul telefono", TRIP),
+        DISPLAY("Display", MAIN),
     }
 
     private val ui = MenuParts(context)
@@ -156,6 +163,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
             Page.LOOK -> LookPages.look(ui, rows, s.look, run::setLook) { show(Page.MAP) }
             Page.MAP -> LookPages.map(ui, rows, s.look, run::setLook)
             Page.PHONE -> phoneMap(s.phoneMap)
+            Page.DISPLAY -> display(s.display)
         }
     }
 
@@ -173,6 +181,8 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         rows.addView(ui.line())
         // La voce si apre sopra: tornando indietro si ritrova il menu.
         rows.addView(ui.row(MenuIcon.VOICE, "Voce", s.voice) { run.openVoice() })
+        rows.addView(ui.line())
+        rows.addView(ui.row(MenuIcon.DISPLAY, "Display", s.display.short) { show(Page.DISPLAY) })
         rows.addView(ui.line())
         rows.addView(ui.row(MenuIcon.INFO, "Versione e licenze", "Crediti della mappa e dei programmi") { run.showLicenses() })
     }
@@ -194,6 +204,13 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
         if (m.present && !m.working && !m.waiting) rows.addView(ui.wide(MenuIcon.CLOSE, "Togli la mappa dal telefono", RED) { run.removeMap() })
     }
 
+    private fun display(d: DisplayState) {
+        for (t in d.long) rows.addView(ui.text(t, 16f, Color.WHITE).apply { setPadding(ui.px(8), ui.px(4), ui.px(8), ui.px(10)) })
+        if (d.canConnect) rows.addView(ui.wide(MenuIcon.DISPLAY, d.connect, Color.WHITE) { run.connectDisplay(); refresh() })
+        d.turned?.let { t -> rows.addView(ui.switch("Gira l'immagine", t, "Se la vedi sottosopra") { run.turnDisplay(!t) }) }
+        if (d.paired) rows.addView(ui.wide(MenuIcon.CLOSE, d.leave, RED) { run.forgetDisplay() })
+    }
+
     private fun pair(a: View, b: View) {
         val r = LinearLayout(context)
         r.addView(a, LinearLayout.LayoutParams(0, MATCH, 1f).apply { marginEnd = ui.px(5) })
@@ -210,7 +227,7 @@ class MenuPanel(context: Context, private val state: () -> MenuState, private va
     }
 }
 
-enum class MenuIcon { SEARCH, STOP, PLAY, CLOSE, BACK, NEXT, CHECK, ROUTE, MAP, VOICE, INFO }
+enum class MenuIcon { SEARCH, STOP, PLAY, CLOSE, BACK, NEXT, CHECK, ROUTE, MAP, VOICE, INFO, DISPLAY }
 
 /** I pezzi con cui è fatto il menu: righe, interruttori, tasti. */
 class MenuParts(private val context: Context) {
@@ -361,6 +378,11 @@ class MenuParts(private val context: Context) {
                     canvas.drawPath(shape(3f, 9f, 7f, 9f, 12f, 5f, 12f, 19f, 7f, 15f, 3f, 15f), pen)
                     canvas.drawArc(11.5f, 8.5f, 18.5f, 15.5f, -50f, 100f, false, pen)
                     canvas.drawArc(8f, 5f, 22f, 19f, -50f, 100f, false, pen)
+                }
+                // Uno schermo tondo con la freccia in mezzo.
+                MenuIcon.DISPLAY -> {
+                    canvas.drawCircle(12f, 12f, 9f, pen)
+                    canvas.drawPath(shape(12f, 7f, 15.5f, 15.5f, 12f, 13.5f, 8.5f, 15.5f), full)
                 }
                 MenuIcon.INFO -> {
                     canvas.drawCircle(12f, 12f, 9f, pen)

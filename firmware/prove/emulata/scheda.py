@@ -15,7 +15,7 @@ def symbols(elf):
     found = {}
     for line in out.splitlines():
         m = re.match(r"([0-9a-f]{8}) \S (.+)", line)
-        if m: found.setdefault(m[2].split("(")[0].split(" [")[0], int(m[1], 16))
+        if m: found.setdefault(m[2].replace("(anonymous namespace)::", "").split("(")[0].split(" [")[0], int(m[1], 16))
     return found
 
 

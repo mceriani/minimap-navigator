@@ -167,7 +167,7 @@ def fallen(name, how, after=0, times=1000, most=5):
         works = "bluetooth=si" in last()
         check(works == (times < 1000 or after > 60), "  con la radio" if works else "  senza radio")
         if works:
-            tries, boots = (b.symbols["(anonymous namespace)::" + s] for s in ("radioTries", "boots"))
+            tries, boots = (b.symbols[s] for s in ("radioTries", "boots"))
             check(b.word(tries) == 0 and b.word(boots + 4) == 0, "  e i conti sono di nuovo a zero")
         else: check("è caduto il collegamento" in causes(m)[-1] or how == "abort" and "abort()" in causes(m)[-1], f"  e dice perché: {causes(m)[-1]}")
         b.close()

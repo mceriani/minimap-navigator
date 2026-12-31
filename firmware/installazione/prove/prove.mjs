@@ -105,7 +105,7 @@ group("giro completo", async (check) => {
     check(s.efuse === 0, "nessuna scrittura negli eFuse");
     await p.tab.click("#copiaMessaggi");
     const text = await p.tab.evaluate(() => navigator.clipboard.readText());
-    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 3") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
+    check(text.includes("PROVA tocco=si") && text.includes("controllo ota_0: uguale") && text.includes("edizione 4") && !text.includes("\u001b"), "il tasto copia tutti i messaggi, senza codici di colore");
     // Dopo l'installazione una copia sarebbe del nostro programma.
     const reads = await p.tab.evaluate(() => scheda.state.reads);
     await p.tab.click("#copia");
@@ -236,6 +236,48 @@ group("chip e scritture", async (check) => {
     await install(check, { speaks: ["I (1) display: PROVA tocco=no radio=si versione=2.13.1 bluetooth=no pannello=no causa=collegamento: bloccato"] }, async (p) => check(await p.until("il pannello non si accende (collegamento: bloccato), il tocco non risponde e il Bluetooth non parte"), "tre guasti insieme: li dice tutti"));
     await install(check, { speaks: ["I (1) display: PROVA tocco=si radio=si versione=1.4.0 bluetooth=si"] }, async (p) => check(await p.until("Lo schermo è partito e il Bluetooth"), "un programma che del pannello non dice niente: va bene lo stesso"));
     await install(check, { speaks: ["I (1) display: PROVA tocco=no radio=no versione= bluetooth=no"] }, async (p) => check(await p.until("il tocco non risponde e la radio non risponde"), "tocco e radio fermi: lo dice"));
+});
+
+group("sempre da capo", async (check) => {
+    const table = programs.sets[0].files[1];
+    // Come è adesso: il nostro programma vecchio che si ferma a ogni partenza, e la copia di fabbrica già salvata.
+    const p = await connected(check, { revision: 302, loops: true }, (f) => scheda.state.flash.set(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)), f.address), table);
+    check((await p.text()).includes("salta il punto 2 e premi Installa") && !(await p.tab.isDisabled("#installa")), "scheda che riparte da sola con il nostro programma: si collega, e manda dritto a Installa");
+    await p.shot("7-riparte-trovato");
+    await p.tab.click("#ascolta");
+    check(await p.until("si ferma e ci riprova"), "ascoltandola se ne accorge");
+    check((await p.text()).includes("abort() was called at PC 0x4008bc71"), "  e dice con quale messaggio si ferma");
+    await p.shot("8-riparte-da-capo");
+    await p.tab.waitForFunction(() => document.querySelector("#registro").textContent.includes("giro 12"));
+    await p.tab.click("#copiaMessaggi");
+    const text = await p.tab.evaluate(() => navigator.clipboard.readText()), count = text.match(/ESP-ROM:/g).length;
+    check(count <= 5 && text.includes("giro 0") && text.includes("partenze uguali)"), `  i messaggi copiati hanno ${count} partenze: la prima, le ultime e quante ne mancano`);
+    await p.tab.click("#installa");
+    check(await p.until("Lo schermo è partito e il Bluetooth") && await same(p, programs.sets[0]), "  e si installa bene");
+    await p.close();
+    const least = "PROVA tocco=no radio=si versione=2.13.1 bluetooth=si pannello=si avvio=minimo causa=strisce: il programma si è fermato, abort() was called at PC 0x4008bc71";
+    await install(check, { speaks: ["ESP-ROM:a", "ESP-ROM:a", "ESP-ROM:a", `I (1) minimap: ${least}`] }, async (q) => {
+        check(await q.until("non è riuscito a partire del tutto"), "modo minimo: lo dice");
+        check((await q.text()).includes("strisce: il programma si è fermato") && (await q.text()).includes("con un avviso sullo schermo"), "  con la causa");
+    });
+    await install(check, { speaks: ["I (1) minimap: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si avvio=completo causa="] }, async (q) => check(await q.until("Lo schermo è partito e il Bluetooth"), "avvio completo: va bene"));
+    // La radio che non risponde: lo schermo riparte da solo qualche volta, ed è previsto.
+    const again = ["ESP-ROM:a", "E (1) radio: il C6 non risponde", "W (2) minimap: la radio non va: riavvio, tentativo 1"];
+    await install(check, { speaks: [...again, ...again, "ESP-ROM:a"] }, async (q) => {
+        check(await q.until("La radio non risponde ancora, lo schermo ci riprova."), "la radio che non risponde: dice che sta riprovando");
+        const text = await q.text();
+        check(!text.includes("si ferma e ci riprova") && text.includes("Se fra due minuti"), "  senza spaventare, e dice che cosa fare dopo");
+        await q.shot("9-radio-riprova");
+    });
+    const fine = "I (1) minimap: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si avvio=completo causa=";
+    const fell = ["ESP-ROM:a", fine, "W (9) eh_host_xport: TRANSPORT_FAILURE: forcing host reset", "abort() was called at PC 0x40011e99 on core 0"];
+    await install(check, { speaks: [...fell, ...fell, "ESP-ROM:a"] }, async (q) => {
+        check(await q.until("La radio non risponde ancora, lo schermo ci riprova."), "la radio che cade dopo che andava tutto: non resta scritto che va bene");
+    });
+    await install(check, { speaks: [...fell, "ESP-ROM:a", fine] }, async (q) => check(await q.until("Lo schermo è partito e il Bluetooth"), "  e se poi va lo dice di nuovo"));
+    await install(check, { speaks: [...fell, "ESP-ROM:a", "I (1) minimap: PROVA tocco=si radio=no versione= bluetooth=no pannello=si avvio=completo causa=in funzione: il programma si è fermato, è caduto il collegamento con la radio"] }, async (q) => {
+        check(await q.until("Lo schermo è partito, ma la radio non risponde.") && (await q.text()).includes("è caduto il collegamento con la radio"), "  finite le prove dice che manca la radio, e perché");
+    });
 });
 
 group("velocità", async (check) => {

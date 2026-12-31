@@ -6,6 +6,8 @@ CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_OFFSET=0xF000
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
+# Se la memoria esterna non risponde si parte lo stesso, per dirlo: se no il display riavvierebbe per sempre prima ancora di arrivare al programma.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=128
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
@@ -30,6 +32,8 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # La radio è nel C6: qui sta solo la parte che parla con il telefono.
 CONFIG_ESP_HOSTED=y
 CONFIG_ESP_HOSTED_HOST_FEAT_BT=y
+# La accende radio::start, dopo lo schermo. Da sola partirebbe prima di app_main, dove nessuno conta le prove, e anche quando si è deciso di farne a meno.
+CONFIG_ESP_HOSTED_AUTO_CALL_INIT_BEFORE_APP_MAIN=n
 CONFIG_BT_ENABLED=y
 CONFIG_BT_CONTROLLER_DISABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
@@ -44,7 +48,10 @@ CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=y
 CONFIG_BT_NIMBLE_EXT_ADV=n
 CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=48
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=48
-CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL=y
+# Le sue code stanno nella memoria esterna: quella del chip serve a ESP-Hosted, che con il programma di fabbrica del C6 ne chiede 60 KB in due pezzi appena si collega.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_DEFAULT=y
+# Qui dentro si cifra e si scrive l'abbinamento negli appunti: con 4 KB si starebbe stretti.
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
 
 # Un telefono solo, abbinato con il codice, e nient'altro che collegamenti cifrati.
 CONFIG_BT_NIMBLE_SM_LEGACY=n

@@ -15,7 +15,7 @@ constexpr int kBuildRows = 32;
 
 // I tempi della tabella "Dati vecchi" del protocollo.
 constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
-constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
+constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000, kLiftMs = 150;
 /** Un salto: più pixel di quanti l'auto ne faccia in un fotogramma. E quanto si aspetta la mappa del posto nuovo. */
 constexpr float kJumpPixels = 60;
 constexpr uint32_t kJumpMs = 4000;
@@ -177,6 +177,7 @@ void Screen::plan(uint32_t now) {
         }
     }
     situation(now);
+    watchHold(now);
     // Il telefono sa che una scena è sullo schermo quando lo è davvero.
     if (scene_ != nullptr) session_.shown(*scene_->parts);
     if (hasMoment_ || !session_.poses().empty()) order(hasMoment_ ? aim_ : Moment{session_.poses().back().pose.at, 0, 0, 0, 0, 0, session_.poses().back().pose});
@@ -660,8 +661,6 @@ void Screen::notice(uint32_t now) {
     if (hold != nullptr) {
         // Tenendo premuto si riempie piano: si capisce che bisogna aspettare.
         shown_.push_back({&hold_, holdSince_ != 0 ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, kHoldMs) * 150 / kHoldMs) : 255});
-    } else {
-        holdSince_ = 0;
     }
 }
 
@@ -670,6 +669,21 @@ const char* Screen::holdText() const {
     if (view_.notice == View::Check) return "Tieni premuto: gira l'immagine";
     if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return "Tieni premuto: riscrivi";
     return nullptr;
+}
+
+bool Screen::onHold(float x, float y) const {
+    const bool small = view_.notice == View::Check;
+    return hit(x, y, small ? 160 : 190, holdY(), small ? 400 : 340, small ? 58 : 76);
+}
+
+/** Un tasto appena comparso non eredita il dito dell'altro: uno di questi riscrive la radio, e da lì non si torna indietro. */
+void Screen::watchHold(uint32_t now) {
+    const char* const hold = holdText();
+    if (hold == holdShown_) return;
+    holdShown_ = hold;
+    holdShownAt_ = now;
+    holdSince_ = 0;
+    holdLifted_ = false;
 }
 
 // ---------------------------------------------------------------- dito
@@ -694,8 +708,17 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
         fingerAt_ = {x, y};
     }
 
-    if (pressed && holdText() != nullptr && hit(x, y, view_.notice == View::Check ? 160 : 190, holdY(), view_.notice == View::Check ? 400 : 340, view_.notice == View::Check ? 58 : 76)) holdSince_ = now == 0 ? 1 : now;
-    if (!down) holdSince_ = 0;
+    // Conta solo un dito che si è alzato davvero dopo che il tasto è comparso, e che ci resta sopra. Il chip del tocco ogni tanto perde un dito fermo per un attimo.
+    watchHold(now);
+    if (down) {
+        if (pressed && holdLifted_ && now - holdShownAt_ >= kNewTokenMs && holdShown_ != nullptr && onHold(x, y)) holdSince_ = now == 0 ? 1 : now;
+        if (holdSince_ != 0 && !onHold(x, y)) holdSince_ = 0;
+        downAt_ = now;
+        holdLifted_ = false;
+    } else {
+        holdSince_ = 0;
+        if (now - downAt_ >= kLiftMs) holdLifted_ = true;
+    }
     if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
         holdSince_ = 0;
         if (view_.notice == View::Check) {

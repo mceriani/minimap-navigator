@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "boot.h"
 #include "esp_app_format.h"
 #include "esp_hosted.h"
 #include "esp_hosted_bt_host_stack.h"
@@ -218,7 +219,7 @@ void ready() {
     advertise();
 }
 
-void registerService() {
+bool registerService() {
     static ble_gatt_chr_def characteristics[3] = {};
     characteristics[0].uuid = &kToDisplay.u;
     characteristics[0].access_cb = received;
@@ -233,27 +234,30 @@ void registerService() {
     services[0].characteristics = characteristics;
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    ESP_ERROR_CHECK(ble_gatts_count_cfg(services));
-    ESP_ERROR_CHECK(ble_gatts_add_svcs(services));
-    ESP_ERROR_CHECK(ble_svc_gap_device_name_set(kName));
+    return ble_gatts_count_cfg(services) == 0 && ble_gatts_add_svcs(services) == 0 && ble_svc_gap_device_name_set(kName) == 0;
 }
 }  // namespace
 
 Found start(Events e) {
     events = std::move(e);
     visible = xSemaphoreCreateBinary();
+    if (visible == nullptr) boot::fail("manca la memoria per la radio");
     if (esp_hosted_init() != 0 || esp_hosted_connect_to_slave() != 0) {
         ESP_LOGE(TAG, "il C6 non risponde");
         return Found::Nothing;
     }
+    boot::memory("radio, il C6 risponde");
     esp_hosted_coprocessor_fwver_t v = {};
     if (esp_hosted_get_coprocessor_fwversion(&v) == 0) installedNumber = v.major1 << 16 | v.minor1 << 8 | v.patch1;
     if (installedNumber != 0) installed = std::to_string(v.major1) + "." + std::to_string(v.minor1) + "." + std::to_string(v.patch1);
     esp_hosted_bt_host_stack_cfg_t config = ESP_HOSTED_BT_HOST_STACK_CONFIG_DEFAULT();
     ESP_LOGI(TAG, "programma del C6: %s", installed.empty() ? "versione sconosciuta" : installed.c_str());
+    // Prima della 2.6 il C6 accende il Bluetooth da solo e non conosce questa richiesta: rifiutarla non vuol dire che non va.
+    if (installedNumber != 0) config.bring_up_controller = installedNumber >= 0x020600;
+    // ESP-Hosted conta 100 ms a prova, ma un C6 che non risponde ne porta via 5000: con i suoi 5 secondi di serie si aspetterebbero più di quattro minuti.
+    config.controller_ready_timeout_ms = 300;
     esp_err_t rc = esp_hosted_bt_host_stack_setup(&config);
-    if (rc != ESP_OK) {
-        // Prima della 2.6 il C6 accende il Bluetooth da solo e non conosce questa richiesta: rifiutarla non vuol dire che non va.
+    if (rc != ESP_OK && config.bring_up_controller) {
         ESP_LOGW(TAG, "il C6 non accende il Bluetooth a richiesta (0x%x): provo se è già acceso", rc);
         config.bring_up_controller = false;
         rc = esp_hosted_bt_host_stack_setup(&config);
@@ -273,7 +277,10 @@ Found start(Events e) {
     ble_hs_cfg.sm_sc_only = 1;
     ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
-    registerService();
+    if (!registerService()) {
+        ESP_LOGE(TAG, "il servizio per il telefono non si registra");
+        return Found::NoBluetooth;
+    }
     ble_store_config_init();
     ble_att_set_preferred_mtu(kMtu);
     ble_npl_callout_init(&timeout, nimble_port_get_dflt_eventq(), [](ble_npl_event*) { hangUp(); }, nullptr);
@@ -281,6 +288,7 @@ Found start(Events e) {
         nimble_port_run();
         nimble_port_freertos_deinit();
     });
+    boot::memory("radio, Bluetooth avviato");
     // Solo quando la radio ha risposto davvero ai comandi del Bluetooth il telefono può vederci.
     if (xSemaphoreTake(visible, pdMS_TO_TICKS(kStartMs)) == pdTRUE) return Found::Everything;
     ESP_LOGE(TAG, "il C6 risponde ma il suo Bluetooth no");
@@ -347,6 +355,7 @@ bool repair(const std::function<void(int)>& progress) {
 
 bool send(const minimap::Bytes& packet) {
     if (!open) return false;
+    const boot::InRadio inside;
     os_mbuf* m = ble_hs_mbuf_from_flat(packet.data(), static_cast<uint16_t>(packet.size()));
     if (m == nullptr) return false;
     return ble_gatts_notify_custom(phone, toPhone, m) == 0;
@@ -364,6 +373,7 @@ void recall() {
 bool paired() { return known || (recalled && !counted); }
 
 void forget() {
+    const boot::InRadio inside;
     ble_addr_t old;
     int count = 0;
     // Chiude anche il collegamento, e toglie il telefono da quelli che la radio riconosce.

@@ -3,6 +3,7 @@
  *   node crea.mjs CARTELLA_V3 CARTELLA_V1 CARTELLA_C6 [uscita.html]
  *   node crea.mjs --da PAGINA.html [uscita.html]
  * Il secondo modo rifà solo la pagina: i programmi sono quelli, byte per byte, di una pagina già fatta.
+ * Con DISEGNO=foto.jpg la foto di dove si attacca il cavo finisce nel punto 1. Non sta nel repository: è di chi ha lo schermo.
  * Le cartelle sono quelle di "idf.py build" per il chip 3.x, per quello prima della 3.0, e della radio.
  */
 import { build } from "esbuild";
@@ -63,7 +64,9 @@ if (sets[0].min <= sets[1].max) throw new Error("i due programmi vanno sullo ste
 const script = await build({ entryPoints: [join(here, "pagina.js")], bundle: true, format: "esm", minify: true, write: false, target: "chrome110", legalComments: "inline", logLevel: "error" });
 const safe = (s) => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
 const data = old ?? JSON.stringify({ version, sets: sets.map((s) => ({ ...s, files: s.files.map((f) => ({ ...f, data: f.data.toString("base64") })) })) });
+const picture = process.env.DISEGNO;
 const page = readFileSync(join(here, "pagina.html"), "utf8")
+    .replace("<!-- DISEGNO -->\n", () => (picture ? `<img alt="Il retro dello schermo: il cavo va nella presa a destra, USB TO UART. Non in quella di fianco e non in quella grande." src="data:image/${picture.endsWith(".png") ? "png" : "jpeg"};base64,${readFileSync(picture).toString("base64")}">\n` : ""))
     .replace("<!-- PROGRAMMI -->", () => `<script id="programmi" type="application/json">${data}</script>`)
     .replace("/* PAGINA */", () => safe(script.outputFiles[0].text));
 mkdirSync(dirname(out), { recursive: true });

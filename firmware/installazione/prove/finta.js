@@ -15,7 +15,8 @@ const join = (...parts) => {
     return all;
 };
 
-/** [o]: {revision, chipId, flashCode, vid, dead, tornWrite, dropReads, unplugAt, speaks, noisyAbove, deafAbove}: sopra [noisyAbove] baud si perdono dati, sopra [deafAbove] non risponde */
+/** [o]: {revision, chipId, flashCode, vid, dead, tornWrite, dropReads, unplugAt, speaks, noisyAbove, deafAbove}: sopra [noisyAbove] baud si perdono dati, sopra [deafAbove] non risponde;
+ * [loops]: il programma sulla scheda si ferma e riparte da capo per sempre, anche mentre ci si collega. */
 export function board(o = {}) {
     const flash = new Uint8Array(32 * MEGA);
     // La memoria di fabbrica: un programma di avvio per la revisione di questo chip, il resto numeri qualunque.
@@ -48,6 +49,13 @@ export function board(o = {}) {
     async function speak(run) {
         const words = new TextEncoder();
         const lines = o.speaks ?? ["ESP-ROM:esp32p4", "\u001b[0;32mI (300) display: avvio\u001b[0m", "I (4100) display: PROVA tocco=si radio=si versione=2.13.1 bluetooth=si pannello=si causa="];
+        for (let k = 0; o.loops && !state.writes.length; k++) {
+            for (const l of ["ESP-ROM:esp32p4-eco5-20250430", "rst:0xc (SW_CPU_RESET),boot:0x30f (SPI_FAST_FLASH_BOOT)", "I (499) minimap: versione 0.1.0, chip 302", "", "abort() was called at PC 0x4008bc71 on core 0", `giro ${k}`, "Rebooting..."]) {
+                await sleep(5);
+                if (run !== talk || mode !== "app") return;
+                send(words.encode(l + "\r\n"));
+            }
+        }
         for (const l of lines) {
             await sleep(60);
             if (run !== talk || mode !== "app") return;
@@ -154,6 +162,8 @@ export function board(o = {}) {
             const fresh = () => (port.readable = new ReadableStream({ start: (c) => { out = c; }, cancel: () => { if (open) fresh(); } }));
             fresh();
             let packetNow = null, esc = false;
+            // Una scheda che riparte da sola parla già prima che qualcuno prema RESET.
+            if (o.loops && mode === "off") (mode = "app"), speak(++talk);
             port.writable = new WritableStream({
                 async write(b) {
                     for (const x of b) {

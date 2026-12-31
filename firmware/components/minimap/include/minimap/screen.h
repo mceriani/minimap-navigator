@@ -207,6 +207,12 @@ private:
     float holdY() const { return view_.notice == View::Check ? 592 : 520; }
     void turnTo(bool t);
     uint32_t holdSince_ = 0;
+    /** Il tasto da tenere premuto che si vede, da quando, e l'ultima volta che il dito è stato giù. */
+    const char* holdShown_ = nullptr;
+    uint32_t holdShownAt_ = 0, downAt_ = 0;
+    bool holdLifted_ = false;
+    bool onHold(float x, float y) const;
+    void watchHold(uint32_t now);
 };
 
 }  // namespace minimap

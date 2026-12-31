@@ -21,6 +21,7 @@ button.altro { color: var(--testo); background: #39424d; }
 button:disabled { opacity: .4; cursor: default; }
 button:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 progress { width: 100%; height: 14px; margin-top: 10px; accent-color: var(--verde); }
+img { display: block; max-width: 100%; border-radius: 10px; margin: 10px 0; }
 #esito { border-left: 6px solid var(--giallo); }
 #esito.bene { border-left-color: var(--verde); }
 #esito.male { border-left-color: var(--rosso); }
@@ -49,6 +50,8 @@ summary { cursor: pointer; font-weight: 600; }
 <section id="passo1">
 <h2>1. Collega lo schermo</h2>
 <p>Attacca il cavo USB alla presa dello schermo con scritto <b class="tasto">USB TO UART</b>, non a quella di fianco con scritto USB. Lo schermo si accende.</p>
+<!-- DISEGNO -->
+<p class="piano">Se lo schermo resta nero o continua a ripartire da capo va bene lo stesso: si installa ugualmente.</p>
 <p>Premi il tasto qui sotto. Si apre una finestrella: scegli la riga che contiene <b>COM</b> e un numero (di solito «USB Single Serial (COM3)», il numero può cambiare) e premi «Connetti».</p>
 <button id="collega">Collega lo schermo</button>
 <details>
@@ -64,7 +67,8 @@ summary { cursor: pointer; font-weight: 600; }
 
 <section id="passo2" class="spenta">
 <h2>2. Salva una copia del programma di fabbrica</h2>
-<p>Si fa una volta sola, prima di installare. Finisce nella cartella Download, è un file da 32 MB e ci vogliono circa <span id="minuti"></span> minuti. Con questo file si può sempre tornare a com'era. Non staccare il cavo e non far addormentare il PC.</p>
+<p><b>Se l'hai già salvata, salta questo punto</b> e premi «Ho già la copia». Il file che hai nella cartella Download resta buono così com'è, e questa pagina non lo tocca. Una copia fatta adesso sarebbe inutile: dopo la prima installazione sullo schermo c'è il nostro programma, non più quello di fabbrica.</p>
+<p>Si fa una volta sola, prima della prima installazione. Finisce nella cartella Download, è un file da 32 MB e ci vogliono circa <span id="minuti"></span> minuti. Con questo file si può sempre tornare a com'era. Non staccare il cavo e non far addormentare il PC.</p>
 <button id="copia" disabled>Salva la copia</button>
 <button id="salta" class="altro" disabled>Ho già la copia</button>
 </section>

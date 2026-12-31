@@ -189,6 +189,12 @@ export class Board {
         }
     }
 
+    /** Quel file è già sullo schermo, uguale? In un attimo: l'impronta la calcola il chip. */
+    has(f) {
+        return this.insist(`controllo ${f.name}`, async () => (await this.md5(f.address, f.data.length)) === hex(md5(f.data)),
+            () => new Trouble("Non riesco a leggere che cosa c'è sullo schermo.", `Non ho scritto niente. ${DRIVER}`));
+    }
+
     async md5(at, size) {
         return (await this.here(this.loader.flashMd5sum(at, size))).toLowerCase();
     }

@@ -1,11 +1,12 @@
 /** La pagina: che cosa si può premere, che cosa si legge. Il lavoro sulla scheda sta in scheda.js. */
+import { reason, shorten, starts } from "./messaggi.js";
 import { backupFiles, backupMinutes, Board, FLASH, inspectBackup, RESUME, Trouble } from "./scheda.js";
 
 const $ = (id) => document.getElementById(id);
 /** I programmi stanno dentro la pagina: {version, sets: [{name, min, max, files: [{name, address, data}]}]}. */
 const programs = JSON.parse($("programmi").textContent);
 /** Cambia quando cambia la pagina, anche se i programmi restano gli stessi: si legge nei messaggi. */
-const EDITION = 3;
+const EDITION = 4;
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /**
@@ -25,12 +26,18 @@ function setReturning(on) {
 }
 
 let board = null, copied = false, busy = false, awake = null, heard = null;
-const log = [];
+let log = [];
+/** Quante righe si tengono. */
+const MOST = 5000;
 
 function say(line) {
     const at = new Date().toTimeString().slice(0, 8);
     log.push(`${at} ${line}`);
-    if (log.length > 5000) log.splice(0, 1000);
+    if (log.length > MOST) {
+        log = shorten(log);
+        // L'inizio serve sempre: se no di uno schermo che riparte da ore resterebbero solo gli ultimi minuti.
+        if (log.length > MOST / 2) log.splice(500, log.length - MOST / 2, "(qui ho tolto delle righe)");
+    }
     const box = $("registro");
     const low = box.scrollTop + box.clientHeight > box.scrollHeight - 30;
     box.textContent = log.slice(-600).join("\n");
@@ -111,7 +118,10 @@ async function connect(filters) {
         await board.connect();
         programsFor(board.revision);
         board.known = true;
-        tell("bene", "Schermo trovato.", returning ? "Il ritorno al programma di fabbrica non è finito: scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo." : copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica.");
+        // La tabella è nostra e in fabbrica è diversa: se c'è, la copia di fabbrica non si può più fare, e non serve.
+        const mine = !returning && (await board.has(ours().find((f) => f.name === "tabella")));
+        if (mine) copied = true;
+        tell("bene", "Schermo trovato.", mine ? "C'è già il nostro programma: la copia di quello di fabbrica si fa solo la prima volta, quindi salta il punto 2 e premi Installa." : returning ? "Il ritorno al programma di fabbrica non è finito: scegli di nuovo il file in «Rimettere il programma di fabbrica», in fondo." : copied ? "Premi Installa." : "Adesso salva la copia del programma di fabbrica. Se l'hai già salvata, premi Ho già la copia.");
     });
 }
 
@@ -197,15 +207,28 @@ async function listen(ours) {
             if (heard === null) tell("male", "Lo schermo non dice com'è andata.", "Guarda che cosa si vede, copia i messaggi e mandali a chi ti aiuta.");
         }, 150000);
     }
+    let run = [], runs = 0;
     await board.listen((line) => {
         say(line);
-        const m = line.match(/PROVA tocco=(\S+) radio=(\S+) versione=(\S*) bluetooth=(\S+)(?: pannello=(\S+) causa=(.*))?/);
+        if (starts(line)) {
+            // La prima partenza l'abbiamo chiesta noi.
+            if (++runs === 3 && heard === null) {
+                const why = reason(run);
+                tell("male", "Lo schermo si spegne e riparte sempre da capo.", `${why ? `Si ferma ogni volta con questo messaggio: ${why}. ` : ""}Non è rovinato. Aspetta un minuto senza toccare niente: dopo qualche prova deve fermarsi e dire perché. Se continua, copia i messaggi e mandali a chi ti aiuta.`);
+            }
+            run = [];
+        }
+        if (run.length < 500) run.push(line);
+        const m = line.match(/PROVA tocco=(\S+) radio=(\S+) versione=(\S*) bluetooth=(\S+)(?: pannello=(\S+)(?: avvio=(\S+))? causa=(.*))?/);
         if (m === null || m[0] === heard) return;
         heard = m[0];
+        if (m[6] === "minimo") {
+            return tell("male", "Lo schermo non è riuscito a partire del tutto.", `Ha provato tre volte e si è fermato ogni volta (${m[7].trim() || "causa non detta"}). Adesso aspetta, ${m[5] === "si" ? "con un avviso sullo schermo" : "con lo schermo nero"}: non è rovinato. Copia i messaggi e mandali a chi ti aiuta.`);
+        }
         const bad = [];
         // I programmi prima della 0.1.2 del pannello non dicono niente.
         const dark = m[5] === "no";
-        if (dark) bad.push(`il pannello non si accende (${m[6].trim() || "causa non detta"})`);
+        if (dark) bad.push(`il pannello non si accende (${m[7].trim() || "causa non detta"})`);
         if (m[1] !== "si") bad.push("il tocco non risponde");
         if (m[2] !== "si") bad.push("la radio non risponde");
         else if (m[4] !== "si") bad.push("il Bluetooth non parte");
@@ -247,7 +270,7 @@ $("file").onchange = (e) => {
     if (file) work(() => restore(file));
 };
 $("copiaMessaggi").onclick = async () => {
-    const text = `Pagina ${programs.version}, edizione ${EDITION}, ${navigator.userAgent}\n${log.join("\n")}`;
+    const text = `Pagina ${programs.version}, edizione ${EDITION}, ${navigator.userAgent}\n${shorten(log).join("\n")}`;
     try {
         await navigator.clipboard.writeText(text);
     } catch {

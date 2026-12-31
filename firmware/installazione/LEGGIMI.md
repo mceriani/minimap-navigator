@@ -7,7 +7,7 @@ La pagina `creata/installa-schermo.html` è un file solo, con dentro tutto: si a
 1. Salva `installa-schermo.html` sul PC e aprilo con Chrome: tasto destro sul file, «Apri con», Google Chrome. Va bene anche Edge.
 2. Attacca il cavo USB alla presa dello schermo con scritto **USB TO UART**. Quella di fianco, con scritto USB, non va bene.
 3. Premi «Collega lo schermo», scegli la riga con COM e un numero, premi «Connetti».
-4. Premi «Salva la copia» e aspetta circa 7 minuti.
+4. Premi «Salva la copia» e aspetta circa 7 minuti. Solo la prima volta: se il nostro programma c'è già la pagina lo riconosce e manda direttamente al punto 5. La copia salvata allora resta buona.
 5. Premi «Installa» e aspetta un paio di minuti. Sullo schermo compare «Prova dello schermo»: la scritta PRESE USB QUI deve stare dalla parte delle prese. Se è sottosopra, tenendo premuto il tasto in basso si gira.
 
 Se qualcosa non va, la pagina dice che cosa fare. Il tasto «Copia i messaggi» copia tutto quello che serve a chi aiuta.
@@ -17,6 +17,8 @@ Se l'installazione si interrompe: riattacca il cavo, ricarica la pagina, premi �
 Se si interrompe mentre si rimette il programma di fabbrica, invece, si sceglie di nuovo il file: la pagina se lo ricorda e lo dice.
 
 Se lo schermo resta nero ma la pagina dice «il pannello non si accende», il display ha provato tre volte e poi è rimasto acceso ad aspettare; tra parentesi c'è a che punto si è fermato. Riprova da capo solo staccando la corrente.
+
+Se lo schermo riparte sempre da capo si installa lo stesso: la pagina lo ferma prima di scrivere. Se lo vede ripartire tre volte lo dice, e «Copia i messaggi» tiene la prima partenza, le ultime e quelle finite in modo diverso.
 
 Per tornare al programma di fabbrica va bene il file salvato al punto 4, oppure l'immagine ufficiale di Waveshare per questo schermo, da 16 MB, che sta nel loro repository `ESP32-P4-WIFI6-Touch-LCD-XC`, cartella `firmware`. Quella del 6/11/2026 è solo per i chip 3.x: su un altro chip la pagina la rifiuta.
 
@@ -38,6 +40,8 @@ Il primo comando dice la revisione: per quelle 1.x si usa `riserva-chip-da-100-a
     (cd radio && idf.py -B ../build/c6 -D SDKCONFIG=../build/c6/sdkconfig build)
     cd installazione && npm ci
     node crea.mjs ../build/v3 ../build/v1 ../build/c6
+    # con la foto di dove si attacca il cavo, che non sta nel repository
+    DISEGNO=/altrove/foto.jpg node crea.mjs ../build/v3 ../build/v1 ../build/c6 /altrove/pagina.html
     # solo la pagina, con dentro i programmi di una già fatta
     node crea.mjs --da VECCHIA.html
     CHROME=/percorso/chrome node prove/prove.mjs

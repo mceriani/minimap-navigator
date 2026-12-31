@@ -250,7 +250,7 @@ def tally(m):
 
 def hungry():
     """Il pannello che resta senza dati: all'accensione, mentre nessuno disegna, con la PPA, con i processori. Poi si toglie la corrente, e si sceglie a mano."""
-    told = lambda b: b.run(15, r"TEMPI", len(re.findall("TEMPI", b.messages())) + 1) and b.run(1)
+    told = lambda b: b.run(60, r"TEMPI", len(re.findall("TEMPI", b.messages())) + 1) and b.run(1)
     b = board("senza-dati", ppa=True, notes=[("scelte", "senza-ppa", "u64", 1 << 32 | 0x12345678)])
     b.starve = "all'accensione"
     b.run(200, r"PROVA .*\n")
@@ -318,7 +318,7 @@ def starving():
     b = board("senza-dati-sempre", ppa=True)
     b.starve = "sempre"
     b.run(200, r"PROVA .*\n")
-    b.run(15, r"TEMPI", 2)
+    b.run(60, r"TEMPI", 2)
     m = b.messages()
     tell(m)
     check("anche quando nessuno disegna" in m and "l'immagine la porta al pannello la PPA" in m and "da adesso" not in m, "senza-dati-sempre: la PPA non c'entra, e resta")

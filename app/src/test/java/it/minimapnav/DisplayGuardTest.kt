@@ -15,6 +15,7 @@ class DisplayGuardTest {
     private var writeFails = false
     private var closeFails = false
     private var stepFails = false
+    private var traveling = false
     private var opened = 0
     private var steps = 0
 
@@ -36,7 +37,7 @@ class DisplayGuardTest {
 
     private val link = DisplayLink("prova", object : DisplayLink.Listener { override fun touched(action: Int, token: Long) = DisplayLink.DONE })
     private val connection: DisplayConnection = DisplayConnection(Radio(), link, { 1L })
-    private val guard: DisplayGuard = DisplayGuard({ s, _ -> log.add(s) }, { now }, { ms, f -> plan(ms, f) }, { connection.stop() }, { connection.start(false, now) })
+    private val guard: DisplayGuard = DisplayGuard({ s, _ -> log.add(s) }, { now }, { ms, f -> plan(ms, f) }, { traveling }, { connection.stop() }, { connection.start(false, now) })
 
     private fun plan(ms: Long, f: () -> Unit) { planned.add(now + ms to f) }
 
@@ -72,19 +73,43 @@ class DisplayGuardTest {
         assertTrue(steps > before)
     }
 
-    @Test fun nonSiRiprovaAllInfinito() {
+    @Test fun senzaUnViaggioNonSiRiprovaAllInfinito() {
         stepFails = true
         guard.run { connection.start(false, now) }
         live(3_600_000)
         assertEquals("la prima e una per ogni attesa", 1 + DisplayGuard.WAITS_MS.size, opened)
-        assertTrue(guard.gaveUp)
+        assertTrue(guard.tooMany)
         assertEquals(State.OFF, connection.state)
         // Chi usa l'app può riprovare, e si ricomincia a contare.
         stepFails = false
         guard.again()
         live(1_000)
         assertEquals(State.READY, connection.state)
-        assertFalse(guard.gaveUp)
+        assertFalse(guard.tooMany)
+    }
+
+    /** Chi guida non può rientrare nell'app: si riprova ogni cinque minuti finché il viaggio c'è, e appena il guasto passa il display torna. */
+    @Test fun inViaggioSiInsisteOgniCinqueMinuti() {
+        traveling = true
+        stepFails = true
+        guard.run { connection.start(false, now) }
+        live(3_600_000)
+        assertTrue(guard.tooMany)
+        // Le prime quattro attese durano poco più di sei minuti, poi ce ne stanno altre dieci.
+        assertTrue("$opened", opened in 14..16)
+        stepFails = false
+        live(301_000)
+        assertEquals(State.READY, connection.state)
+        assertFalse(guard.tooMany)
+        // Finito il viaggio ci si ferma.
+        stepFails = true
+        live(3_600_000)
+        traveling = false
+        live(301_000)
+        val before = opened
+        live(3_600_000)
+        assertEquals(before, opened)
+        assertEquals(State.OFF, connection.state)
     }
 
     @Test fun lErrorePuoEssereAncheNelBluetooth() {

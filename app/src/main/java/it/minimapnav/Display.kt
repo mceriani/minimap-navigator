@@ -30,7 +30,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     private val handler = object : Handler(thread.looper) {
         override fun dispatchMessage(msg: Message) = guard.run { super.dispatchMessage(msg) }
     }
-    private val guard: DisplayGuard = DisplayGuard({ what, e -> Log.e(TAG, what, e) }, { Journey.now() }, { ms, f -> handler.postDelayed(f, ms) }, { device.hold(guard.gaveUp) }, { device.release() })
+    private val guard: DisplayGuard = DisplayGuard({ what, e -> Log.e(TAG, what, e) }, { Journey.now() }, { ms, f -> handler.postDelayed(f, ms) }, { traveling }, { device.hold(guard.tooMany) }, { device.release() })
     private val drawing = Executors.newSingleThreadExecutor { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "display-disegni") }
 
     /** Le strade attorno all'auto. Le chiede solo quando il display è collegato. */
@@ -55,6 +55,8 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Il permesso è stato chiesto e Android ha risposto, da quando l'app è aperta. */
     var asked = false
     private var running = false
+    /** C'è un viaggio, anche simulato. Lo legge anche il thread del display. */
+    @Volatile private var traveling = false
     /** L'app è davanti. */
     private var front = false
 
@@ -120,6 +122,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Senza l'app davanti il display serve solo in un viaggio vero: una simulazione si ferma quando si esce. */
     private fun needed() {
         main.removeCallbacks(later)
+        traveling = Journey.running() != null
         when {
             front || Journey.running()?.simulated == false -> start()
             // Il codice si scrive in una finestra di Android, che può coprire l'app: scollegarsi adesso lo renderebbe inutile.
@@ -134,7 +137,7 @@ class Display private constructor(private val app: Context) : NavigationListener
     private fun start() {
         if (running) {
             handler.post {
-                if (guard.gaveUp) guard.again()
+                if (guard.tooMany) guard.again()
                 device.hurry()
             }
             return

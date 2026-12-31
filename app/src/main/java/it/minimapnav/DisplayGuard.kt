@@ -2,17 +2,18 @@ package it.minimapnav
 
 /**
  * Un errore nel lavoro per il display non deve chiudere l'app: chi guida resterebbe senza indicazioni per colpa di uno schermo in più. Lo si scrive nel registro, si
- * scollega il display e si riprova dopo un po', ogni volta aspettando di più. Dopo l'ultima prova di [WAITS_MS] ci si ferma, e riparte solo chi usa l'app.
+ * scollega il display e si riprova dopo un po', ogni volta aspettando di più. Finite le attese di [WAITS_MS], in viaggio si riprova ancora ogni [INSIST_MS], perché chi guida non può
+ * pensarci; senza un viaggio ci si ferma, e si riparte quando ne comincia uno o quando si rientra nell'app.
  *
  * Non sa niente di Android, e si usa da un thread solo: quello del display.
  */
-class DisplayGuard(private val log: (String, Throwable) -> Unit, private val clock: () -> Long, private val later: (Long, () -> Unit) -> Unit,
+class DisplayGuard(private val log: (String, Throwable) -> Unit, private val clock: () -> Long, private val later: (Long, () -> Unit) -> Unit, private val traveling: () -> Boolean,
                    private val disconnect: () -> Unit, private val connect: () -> Unit) {
     /** Dopo un errore, finché non è ora di riprovare. */
     var held = false
         private set
-    /** Troppi errori: non si riprova più da soli. */
-    var gaveUp = false
+    /** Finite le attese di [WAITS_MS]: il guasto non passa da solo in fretta. */
+    var tooMany = false
         private set
     private var errors = 0
     private var failedAt = 0L
@@ -34,8 +35,8 @@ class DisplayGuard(private val log: (String, Throwable) -> Unit, private val clo
         errors++
         failedAt = now
         held = true
-        val wait = WAITS_MS.getOrNull(errors - 1)
-        gaveUp = wait == null
+        tooMany = errors > WAITS_MS.size
+        val wait = WAITS_MS.getOrNull(errors - 1) ?: if (traveling()) INSIST_MS else null
         log(if (wait == null) "errore del display, non si riprova più" else "errore del display, si riprova tra ${wait / 1000} secondi", e)
         // Anche scollegare può andare male, se il guasto è lì.
         try { disconnect() } catch (d: Throwable) { log("il display non si è scollegato bene", d) }
@@ -53,12 +54,13 @@ class DisplayGuard(private val log: (String, Throwable) -> Unit, private val clo
     private fun go() {
         turn++
         held = false
-        gaveUp = false
+        tooMany = false
         run(connect)
     }
 
     companion object {
         val WAITS_MS = listOf(5_000L, 20_000L, 60_000L, 300_000L)
+        const val INSIST_MS = 300_000L
         /** Dopo tutto questo tempo senza errori quelli di prima non contano più. */
         const val GOOD_MS = 900_000L
     }

@@ -50,7 +50,7 @@ data class DisplayState(
             "2. Sul display tieni premuto \"Collega un altro telefono\".",
             "3. Torna qui e premi \"Collega il display\".")
         Status.BROKEN -> listOf("L'app ha avuto troppi errori con il display e l'ha scollegato. La navigazione sul telefono continua.",
-            "Per riprovare esci dall'app e rientra.")
+            "Durante un viaggio riprova da sola ogni 5 minuti. Per riprovare subito esci dall'app e rientra.")
     }
 
     val canConnect get() = status in listOf(Status.NONE, Status.NO_PERMISSION, Status.NOT_FOUND, Status.NOT_PAIRED, Status.FORGOTTEN)

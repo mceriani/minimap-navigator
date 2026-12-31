@@ -41,7 +41,7 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
         /** Abbinato, ma adesso non serve. */
         OFF,
         SEARCHING, OPENING, PAIRING, READY, NOT_PAIRED, FORGOTTEN,
-        /** Troppi errori nell'app: non ci si ricollega più da soli. */
+        /** Troppi errori nell'app: ci si riprova di rado, e solo in viaggio. */
         BROKEN,
     }
 
@@ -133,7 +133,7 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
         tell()
     }
 
-    /** C'è stato un errore nell'app: si scollega e non si ricollega fino a [release]. [broken]: non si riproverà da soli. */
+    /** C'è stato un errore nell'app: si scollega e non si ricollega fino a [release]. [broken]: succede da un po', e va detto. */
     fun hold(broken: Boolean) {
         held = true
         this.broken = broken

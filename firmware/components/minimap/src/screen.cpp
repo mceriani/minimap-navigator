@@ -16,6 +16,9 @@ constexpr int kBuildRows = 32;
 // I tempi della tabella "Dati vecchi" del protocollo.
 constexpr uint32_t kLostMs = 2500, kForgetMs = 30000, kInvalidMs = 2500, kWrongGroupsMs = 1000;
 constexpr uint32_t kNewTokenMs = 1000, kNoAnswerMs = 4000, kHoldMs = 3000;
+/** Un salto: più pixel di quanti l'auto ne faccia in un fotogramma. E quanto si aspetta la mappa del posto nuovo. */
+constexpr float kJumpPixels = 60;
+constexpr uint32_t kJumpMs = 4000;
 /** Icone e nomi compaiono e spariscono in questo tempo. */
 /** La differenza più grande tra lo zoom della posizione e quello della scena. */
 constexpr float kMostZoom = 3;
@@ -49,7 +52,12 @@ void pill(Drawing& d, const std::string& text, float y, float size) {
 
 }  // namespace
 
-Screen::Screen(SessionConfig config, uint32_t* sheets[2]) : session_(std::move(config)), builder_(kSheet, kBuildRows) {
+Screen::Screen(SessionConfig config, uint32_t* sheets[2])
+    : session_([&] {
+          config.turn = [this](bool t) { turnTo(t); };
+          return std::move(config);
+      }()),
+      builder_(kSheet, kBuildRows) {
     for (int i = 0; i < 2; i++) sheets_[i] = std::make_unique<Sheet>(kSheet, sheets[i]);
 }
 
@@ -59,6 +67,21 @@ bool Screen::guidanceWorks(uint32_t now) const {
     if (!live_ || view_.dim) return false;
     if (invalidSince_ != 0 && now - invalidSince_ >= kInvalidMs) return false;
     return session_.groupsWrongSince() == 0 || now - session_.groupsWrongSince() < kWrongGroupsMs;
+}
+
+float Screen::pixelsBetween(World a, World b, float zoom) const {
+    const float perUnit = 512 * static_cast<float>(scene_->parts->style->pixelsPerDp) / 256 * std::exp2(zoom - 32);
+    return std::hypot(static_cast<float>(static_cast<int32_t>(a.x - b.x)), static_cast<float>(static_cast<int32_t>(a.y - b.y))) * perUnit;
+}
+
+float Screen::bare(const MapScene& scene, const Moment& m) const {
+    const SceneMessage& s = scene.parts->scene;
+    const Style& style = *scene.parts->style;
+    const float dx = static_cast<float>(static_cast<int32_t>(m.at.x - s.centre.x)), dy = static_cast<float>(static_cast<int32_t>(m.at.y - s.centre.y));
+    const float radius = static_cast<float>(s.radiusDm) / 10 * unitsPerMeter(m.at);
+    const float perUnit = 512 * static_cast<float>(style.pixelsPerDp) / 256 * std::exp2(m.zoom - 32);
+    const float ahead = (quarters(style.carY) - kMiddle) / perUnit, cs = std::cos(m.heading), sn = std::sin(m.heading);
+    return std::max(0.0f, (std::hypot(dx + ahead * sn, dy - ahead * cs) - radius) * perUnit / kMiddle + 1);
 }
 
 void Screen::situation(uint32_t now) {
@@ -92,22 +115,26 @@ void Screen::situation(uint32_t now) {
     }
     view_.dim = everLive_ && !(live_ && recent);
 
-    // Un punto non valido non sposta l'auto: resta sull'ultimo buono.
+    // Senza segnale è l'app a tenere ferma l'auto, e la mappa la prepara per quel punto: si mostra sempre quello che dice lei. Se si tenesse il proprio ultimo
+    // punto, dopo un collegamento caduto o un'app riaperta la mappa potrebbe essere di un altro posto.
     Moment m{};
+    bool held = false;
     if (live_ && !view_.dim && playback_.at(poses, session_.phone().delayMs, now, m)) {
-        const bool valid = (m.pose.flags & Pose::Valid) != 0;
-        if (valid) {
-            moment_ = m;
-            hasMoment_ = true;
-            invalidSince_ = 0;
-        } else {
-            moment_.pose = m.pose;
-            if (invalidSince_ == 0) invalidSince_ = now == 0 ? 1 : now;
-        }
+        aim_ = m;
+        // Il segnale torna dopo qualche chilometro, e lì la mappa non c'è ancora: si resta dov'era, con l'auto grigia, e si salta quando c'è. Se non arriva si va lo
+        // stesso: sapere dov'è l'auto conta più del disegno.
+        const bool jump = hasMoment_ && scene_ != nullptr && bare(*scene_, m) > 0 && bare(*scene_, moment_) <= 0 && pixelsBetween(m.at, moment_.at, moment_.zoom) > kJumpPixels;
+        if (!jump) heldAt_ = 0;
+        else if (heldAt_ == 0) heldAt_ = now == 0 ? 1 : now;
+        held = jump && now - heldAt_ < kJumpMs;
+        if (!held) moment_ = m;
+        hasMoment_ = true;
+        if ((m.pose.flags & Pose::Valid) != 0) invalidSince_ = held ? invalidSince_ : 0;
+        else if (invalidSince_ == 0) invalidSince_ = now == 0 ? 1 : now;
     }
     if (!session_.greeted()) playback_.reset();
     view_.bare = 0;
-    view_.greyCar = invalidSince_ != 0;
+    view_.greyCar = invalidSince_ != 0 || held;
     view_.map = everLive_ && hasMoment_ && scene_ != nullptr;
     view_.guidance = guidanceWorks(now);
     if (hasMoment_) {
@@ -132,10 +159,7 @@ void Screen::situation(uint32_t now) {
         const float dx = static_cast<float>(static_cast<int32_t>(moment_.at.x - s.centre.x)), dy = static_cast<float>(static_cast<int32_t>(moment_.at.y - s.centre.y));
         const float radius = static_cast<float>(s.radiusDm) / 10 * unitsPerMeter(moment_.at);
         const bool out = std::hypot(dx, dy) > radius;
-        const Style& style = *scene_->parts->style;
-        const float perUnit = 512 * static_cast<float>(style.pixelsPerDp) / 256 * std::exp2(moment_.zoom - 32);
-        const float ahead = (quarters(style.carY) - kMiddle) / perUnit, cs = std::cos(moment_.heading), sn = std::sin(moment_.heading);
-        view_.bare = std::max(0.0f, (std::hypot(dx + ahead * sn, dy - ahead * cs) - radius) * perUnit / kMiddle + 1);
+        view_.bare = bare(*scene_, moment_);
         view_.notice = out ? View::Coming : View::None;
     } else {
         view_.notice = hasMoment_ && moment_.pose.scene != 0 ? View::Coming : View::None;
@@ -155,7 +179,7 @@ void Screen::plan(uint32_t now) {
     situation(now);
     // Il telefono sa che una scena è sullo schermo quando lo è davvero.
     if (scene_ != nullptr) session_.shown(*scene_->parts);
-    if (hasMoment_ || !session_.poses().empty()) order(hasMoment_ ? moment_ : Moment{session_.poses().back().pose.at, 0, 0, 0, 0, 0, session_.poses().back().pose});
+    if (hasMoment_ || !session_.poses().empty()) order(hasMoment_ ? aim_ : Moment{session_.poses().back().pose.at, 0, 0, 0, 0, 0, session_.poses().back().pose});
 
     shown_.clear();
     placed_.clear();
@@ -179,7 +203,7 @@ void Screen::plan(uint32_t now) {
 /** Chiede una mappa nuova quando ne è arrivata una, o quando l'auto è andata troppo in là su quella che c'è. */
 void Screen::order(const Moment& m) {
     const uint32_t now = planned_;
-    const bool good = view_.map && !view_.dim && view_.bare <= 0 && scene_->parts->scene.route == session_.wantedScene().route && session_.follows(*scene_->parts);
+    const bool good = view_.map && !view_.dim && heldAt_ == 0 && view_.bare <= 0 && scene_->parts->scene.route == session_.wantedScene().route && session_.follows(*scene_->parts);
     if (auto s = session_.takeScene(now, scene_ != nullptr ? scene_->parts.get() : nullptr, good)) {
         // Quella che si sta preparando è già vecchia solo se ha un altro numero: se arrivano altri pezzi si finisce, che è meglio di niente.
         if (building_ && wanted_ != nullptr && wanted_->scene.number != s->scene.number && scene_ != nullptr) stop_ = true;
@@ -625,9 +649,10 @@ void Screen::notice(uint32_t now) {
         notice_ = Overlay(d, kSide, kSide);
         d.clear();
         if (hold != nullptr) {
-            addRoundRect(d.rings(), 190, 520, 340, 76, 38);
+            const bool small = view_.notice == View::Check;
+            addRoundRect(d.rings(), small ? 160 : 190, holdY(), small ? 400 : 340, small ? 58 : 76, small ? 29 : 38);
             d.paint(0x262930, 255);
-            addLabel(d, hold, Face::Medium, 26, {kMiddle, 567}, 1, 300, kSoft, 0, kInk);
+            addLabel(d, hold, Face::Medium, 26, {kMiddle, holdY() + (small ? 38 : 47)}, 1, small ? 370 : 300, kSoft, 0, kInk);
         }
         hold_ = Overlay(d, kSide, kSide);
     }
@@ -642,13 +667,24 @@ void Screen::notice(uint32_t now) {
 
 const char* Screen::holdText() const {
     if (view_.notice == View::Waiting && paired && !session_.connected()) return "Collega un altro telefono";
+    if (view_.notice == View::Check) return "Tieni premuto: gira l'immagine";
     if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return "Tieni premuto: riscrivi";
     return nullptr;
 }
 
 // ---------------------------------------------------------------- dito
 
+void Screen::turnTo(bool t) {
+    if (t == turned_) return;
+    turned_ = t;
+    if (onTurn) onTurn(t);
+}
+
 void Screen::finger(bool down, float x, float y, uint32_t now) {
+    if (turned_) {
+        x = kSide - 1 - x;
+        y = kSide - 1 - y;
+    }
     if (!down) for (auto& [action, a] : arms_) a.lifted = true;
     const bool pressed = down && !down_, released = !down && down_;
     down_ = down;
@@ -658,12 +694,16 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
         fingerAt_ = {x, y};
     }
 
-    if (pressed && holdText() != nullptr && hit(x, y, 190, 520, 340, 76)) holdSince_ = now == 0 ? 1 : now;
+    if (pressed && holdText() != nullptr && hit(x, y, view_.notice == View::Check ? 160 : 190, holdY(), view_.notice == View::Check ? 400 : 340, view_.notice == View::Check ? 58 : 76)) holdSince_ = now == 0 ? 1 : now;
     if (!down) holdSince_ = 0;
     if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
         holdSince_ = 0;
-        const auto& act = view_.notice == View::Repair ? onRepairRadio : onForgetPhone;
-        if (act) act();
+        if (view_.notice == View::Check) {
+            turnTo(!turned_);
+        } else {
+            const auto& act = view_.notice == View::Repair ? onRepairRadio : onForgetPhone;
+            if (act) act();
+        }
     }
 
     if (pressed) {

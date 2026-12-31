@@ -70,6 +70,10 @@ void Checkup::update(const Checks& c, bool touched) {
             addLabel(d, p.name, Face::Bold, 25, {x + 62.5f, 250}, 1, 115, p.ink, 0, kInk);
             x += 133;
         }
+        // Il cavo esce da questa parte: è quella che decide se l'immagine va girata.
+        addRoundRect(d.rings(), 252, 660, 216, 46, 23);
+        d.paint(0x0c0e12, 232);
+        word(d, "PRESE USB QUI", Face::Bold, 25, 692, kWait);
         picture_ = Overlay(d, Screen::kSide, Screen::kSide);
     }
     if (ready_ && drawn_ == c && touched_ == touched) return;

@@ -21,7 +21,9 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "minimap/pixels.h"
 #include "minimap/screen.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "radio.h"
 #include "updater.h"
@@ -96,6 +98,7 @@ public:
     }
     void paint(uint8_t* image) {
         image_ = image;
+        turned_ = screen_.turned();
         next_ = 0;
         caller_ = xTaskGetCurrentTaskHandle();
         xTaskNotifyGive(helper_);
@@ -120,22 +123,16 @@ private:
             const int rows = std::min(kRows, board::kSide - y);
             w.raster->strip(y, rows);
             screen_.draw(*w.raster, w.pixels);
-            pack(w.pixels, reinterpret_cast<uint32_t*>(image_ + y * board::kSide * board::kPixelBytes), rows * board::kSide);
+            for (int k = 0; k < rows; k++) {
+                const int row = turned_ ? board::kSide - 1 - (y + k) : y + k;
+                packRow(w.pixels + k * board::kSide, reinterpret_cast<uint32_t*>(image_ + row * board::kSide * board::kPixelBytes), board::kSide, turned_);
+            }
         }
     }
-    /** Da 4 byte per pixel a 3: quattro pixel stanno in tre parole. */
-    static void pack(const uint32_t* from, uint32_t* to, int count) {
-        for (int i = 0; i < count; i += 4, from += 4, to += 3) {
-            const uint32_t a = from[0], b = from[1], c = from[2], d = from[3];
-            to[0] = (a & 0xffffff) | b << 24;
-            to[1] = (b >> 8 & 0xffff) | c << 16;
-            to[2] = (c >> 16 & 0xff) | d << 8;
-        }
-    }
-
     const Screen& screen_;
     Worker workers_[2];
     uint8_t* image_ = nullptr;
+    bool turned_ = false;
     std::atomic<int> next_{0};
     TaskHandle_t helper_ = nullptr, caller_ = nullptr;
 };
@@ -257,6 +254,25 @@ void openStorage() {
     ESP_ERROR_CHECK(e);
 }
 
+const char* const kChoices = "scelte";
+const char* const kTurned = "girato";
+
+bool savedTurn() {
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(kChoices, NVS_READONLY, &h) != ESP_OK) return false;
+    nvs_get_u8(h, kTurned, &v);
+    nvs_close(h);
+    return v != 0;
+}
+
+void saveTurn(bool turned) {
+    nvs_handle_t h;
+    if (nvs_open(kChoices, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_u8(h, kTurned, turned) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGE(TAG, "il verso dell'immagine non si è potuto salvare");
+    nvs_close(h);
+}
+
 /** Quante volte di fila si è provato ad accendere la radio senza riuscirci. Resta anche riavviando, non staccando la corrente. */
 RTC_NOINIT_ATTR uint32_t radioFailures, radioFailuresCheck;
 constexpr uint32_t kCheck = 0x5a17c6e1;
@@ -330,11 +346,14 @@ extern "C" void app_main() {
                       static_cast<int8_t>(board::celsius()),
                       static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_8BIT) / 1024),
                       mailbox.dropped,
-                      static_cast<uint32_t>(esp_timer_get_time() / 1'000'000)};
+                      static_cast<uint32_t>(esp_timer_get_time() / 1'000'000),
+                      screen->turned()};
     };
     c.updater = updater.get();
     screen = std::make_unique<Screen>(std::move(c), sheets);
     screen->onForgetPhone = radio::forget;
+    screen->turned(savedTurn());
+    screen->onTurn = saveTurn;
     screen->onRepairRadio = [] { repairWanted = true; };
     painter = std::make_unique<Painter>(*screen);
     heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);

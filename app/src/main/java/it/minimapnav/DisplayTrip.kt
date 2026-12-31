@@ -57,6 +57,12 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
     private val glide = Glide()
     private var glideOn: Route? = null
     private var onLine = false
+    /** I metri fatti sul percorso [shownOn], come li mostra il display. */
+    private var shownM = 0.0
+    private var shownOn: Route? = null
+    /** Fino a poco fa mancava il segnale: l'auto intanto è andata avanti, e non deve sembrare che ci arrivi volando. */
+    private var wasStill = false
+    private val jumpM get() = if (wasStill) BACK_JUMP_M else JUMP_M
     private var asideLat = 0.0
     private var asideLon = 0.0
 
@@ -114,14 +120,31 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         }
         val go = if (n.paused) 0.0 else dt * n.times
         val t = n.trip
-        val m = if (t != null) follow(now, t, n, go) else { onLine = false; free(n, go) }
+        // Senza segnale il display lascia l'auto dov'è e com'è. Deve farlo anche la mappa che gli si prepara: se qui si rallentasse e ci si avvicinasse, sarebbe
+        // ritagliata per un ingrandimento che il display non mostra, e attorno resterebbe il vuoto.
+        val still = started && !valid(n)
+        val m = when {
+            still -> {
+                onLine = false
+                toZoom = zoom
+                if (t != null) prepare(now, t, n.lights)
+                if (t == null || t.route === shownOn) shownM else t.done
+            }
+            t != null -> follow(now, t, n, go)
+            else -> { onLine = false; free(n, go) }
+        }
+        wasStill = still
+        shownM = m
+        shownOn = t?.route
         val turn = if (n.arrived) Maneuver(Turn.ARRIVE, 0.0, LL(lat, lon)) else t?.takeIf { !it.offRoute }?.now
         val then = if (n.arrived || turn == null) null else t?.then?.takeIf { Guidance.gap(turn, it) <= THEN_MAX_M }
-        if (started) {
+        if (started && !still || zoom == 0.0) {
             var radius = Geo.viewRadiusFor(speed.toFloat())
             if (turn != null && turn.turn != Turn.STRAIGHT) radius = Geo.radiusForTurn(radius, turn.distanceM, Geo.dialAheadShare(then != null, turn.turn == Turn.ARRIVE), then?.distanceM)
             toZoom = max(Geo.FINEST_ZOOM, Geo.zoomFor(radius, RADIUS_DP, lat))
             zoom = if (zoom == 0.0) toZoom else zoom + (toZoom - zoom) * (1 - exp(-go * 1.5))
+        }
+        if (started) {
             val l = live?.takeIf { it.trip.route === t?.route }
             val metres = when {
                 t == null -> 0.0
@@ -167,7 +190,11 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
             asideLat = lat - p.lat
             asideLon = lon - p.lon
             // Da lontano non si scivola sui palazzi.
-            if (!started || Geo.distance(lat, lon, p.lat, p.lon) > JUMP_M) { asideLat = 0.0; asideLon = 0.0 }
+            if (!started || Geo.distance(lat, lon, p.lat, p.lon) > jumpM) {
+                asideLat = 0.0
+                asideLon = 0.0
+                if (wasStill) arrive(l.trip.mapBearing(done), t.speed)
+            }
         }
         val k = Glide.fade(go)
         asideLat *= k
@@ -193,18 +220,26 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         val h = f.heading?.takeIf { f.speed > 2 } ?: heading
         if (fresh) targetFix = f
         val (la, lo) = if (f.speed > 0) Geo.move(f.at.lat, f.at.lon, h, f.speed * ago.coerceIn(0.0, MOST_AHEAD_S)) else f.at.lat to f.at.lon
-        if (!started || Geo.distance(lat, lon, la, lo) > JUMP_M) {
+        if (!started || Geo.distance(lat, lon, la, lo) > jumpM) {
             started = true
             lat = la
             lon = lo
             heading = h
             speed = f.speed
+            if (wasStill) arrive(h, f.speed)
             return
         }
         val k = 1 - exp(-go * 4)
         lat += (la - lat) * k
         lon += (lo - lon) * k
         turnTo(h, if (ago > GPS_LOST_S) 0.0 else f.speed, go)
+    }
+
+    /** In un posto nuovo si arriva già girati, veloci e ingranditi come si deve: la mappa di lì va preparata per quello, non per com'era prima. */
+    private fun arrive(h: Double, v: Double) {
+        heading = h
+        speed = v
+        zoom = 0.0
     }
 
     private fun turnTo(h: Double, v: Double, go: Double) {
@@ -261,7 +296,7 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         drawnLook = n.look
         drawnLive = l
         drawnTiles = tiles.keys
-        val done = l?.let { if (onLine) it.trip.lineM(glide.m) else it.trip.lineM(n.trip!!.done) } ?: 0.0
+        val done = l?.trip?.lineM(shownM) ?: 0.0
         val longest = link.display?.longestPiece ?: DisplayCutter.LONGEST
         val lights = world.lights(here, LIGHTS_M)
         val number = number(n.trip?.route)
@@ -434,6 +469,7 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         /** Il raggio della vista tonda, in dp. */
         const val RADIUS_DP = 192.0
         const val JUMP_M = 200.0
+        const val BACK_JUMP_M = 30.0
         const val THEN_MAX_M = 150.0
         const val NEAR_M = 1700.0
         const val END_M = 100.0

@@ -180,6 +180,15 @@ void Session::message(uint8_t channel, const Bytes& m, uint16_t crc, uint32_t no
             checkAnnounced(now);
             break;
         }
+        case Type::Turn: {
+            const uint8_t turned = r.u8();
+            good = !r.bad() && turned <= 1;
+            if (!good) break;
+            if (config_.turn) config_.turn(turned == 1);
+            // L'app lo deve sapere subito, non tra due secondi.
+            statusAt_ = now - kStatusMs;
+            break;
+        }
         case Type::Group: {
             auto g = std::make_shared<Group>();
             good = read(r, *g);

@@ -15,6 +15,8 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         /** Il display ha risposto al saluto: da qui si sa che cosa sa fare. */
         fun greeted(display: FromDisplay.Hello) {}
         fun updated(u: FromDisplay.Update) {}
+        /** Il display dice come sta, ogni due secondi. */
+        fun told(s: FromDisplay.Status) {}
     }
 
     /** Il firmware da mandare. */
@@ -168,6 +170,10 @@ class DisplayLink(private val app: String, private val listener: Listener) {
         if (now == null || shown || now.route != s.route) startScene()
     }
 
+    fun turn(turned: Boolean) {
+        if (connected && status?.turned != null) quick.add(DisplayMessages.turn(turned))
+    }
+
     fun update(f: Firmware) {
         firmware = f
         firmwareAt = 0
@@ -300,6 +306,7 @@ class DisplayLink(private val app: String, private val listener: Listener) {
             is FromDisplay.Lost -> lost(m)
             is FromDisplay.Status -> {
                 status = m
+                listener.told(m)
                 if (m.scene == number) shown()
             }
             is FromDisplay.Update -> update(m)

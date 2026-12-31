@@ -100,7 +100,9 @@ sealed class FromDisplay {
     data class Touch(val number: Int, val action: Int, val token: Long) : FromDisplay()
     data class Shown(val scene: Int) : FromDisplay()
     data class Lost(val channel: Int, val reason: Int) : FromDisplay()
-    data class Status(val scene: Int, val framesPerSecond: Int, val celsius: Int, val freeKb: Long, val errors: Int, val seconds: Long) : FromDisplay()
+    data class Status(val scene: Int, val framesPerSecond: Int, val celsius: Int, val freeKb: Long, val errors: Int, val seconds: Long,
+                      /** L'immagine è girata di mezzo giro; null se quel firmware non la sa girare. */
+                      val turned: Boolean? = null) : FromDisplay()
     data class Update(val part: Int, val state: Int, val written: Long, val error: Int) : FromDisplay()
 
     companion object {
@@ -132,7 +134,7 @@ sealed class FromDisplay {
                 0x84 -> Touch(r.u16(), r.u8(), r.u32())
                 0x85 -> Shown(r.u16())
                 0x86 -> Lost(r.u8(), r.u8())
-                0x87 -> Status(r.u16(), r.u8(), r.u8().toByte().toInt(), r.u32(), r.u16(), r.u32())
+                0x87 -> Status(r.u16(), r.u8(), r.u8().toByte().toInt(), r.u32(), r.u16(), r.u32(), if (r.left > 0) r.u8() == 1 else null)
                 0xA0 -> Update(r.u8(), r.u8(), r.u32(), r.u8())
                 else -> return null
             }
@@ -281,6 +283,9 @@ object DisplayMessages {
         }
         return b.done()
     }
+
+    /** Gira l'immagine e il tocco di mezzo giro, o li rimette dritti. Il display se lo ricorda. */
+    fun turn(turned: Boolean) = start(0x13).u8(if (turned) 1 else 0).done()
 
     fun touchResult(number: Int, outcome: Int) = start(0x12).u16(number).u8(outcome).done()
     fun updateBegin(part: Int, size: Int, sha256: ByteArray, version: String) = start(0x20).u8(part).u32(size).bytes(sha256).text(version).done()

@@ -14,7 +14,7 @@ namespace minimap {
 constexpr uint8_t kMajor = 1, kMinor = 0;
 
 enum class Type : uint8_t {
-    Hello = 0x01, Style = 0x02, Symbol = 0x03, Scene = 0x04, Piece = 0x05, Pose = 0x10, Group = 0x11, Result = 0x12,
+    Hello = 0x01, Style = 0x02, Symbol = 0x03, Scene = 0x04, Piece = 0x05, Pose = 0x10, Group = 0x11, Result = 0x12, Turn = 0x13,
     UpdateBegin = 0x20, UpdateBlock = 0x21, UpdateEnd = 0x22, UpdateCancel = 0x23,
     DeviceHello = 0x81, Missing = 0x82, Received = 0x83, Touch = 0x84, Shown = 0x85, Lost = 0x86, Status = 0x87, Update = 0xA0,
 };
@@ -192,6 +192,8 @@ struct Status {
     uint32_t freeKb;
     uint16_t errors;
     uint32_t seconds;
+    /** L'immagine è girata di mezzo giro. */
+    bool turned = false;
 };
 enum class LostReason : uint8_t { Gap = 1, TooLong, Crc, Content, Groups, Scene, Memory, Unknown };
 

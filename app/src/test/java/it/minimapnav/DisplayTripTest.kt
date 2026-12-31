@@ -79,7 +79,9 @@ class DisplayTripTest {
 
         private val tiles = mapOf(TileId(0, 0) to city())
         val link: DisplayLink = DisplayLink("prova", object : DisplayLink.Listener { override fun touched(action: Int, token: Long) = display.touched(action, token) })
-        val display: DisplayTrip = DisplayTrip(link, object : DisplayTrip.World {
+        var display: DisplayTrip = newDisplay()
+            private set
+        private fun newDisplay() = DisplayTrip(link, object : DisplayTrip.World {
             override fun want(tiles: Collection<TileId>) {}
             override fun get(tiles: Collection<TileId>) = this@Drive.tiles
             override fun raw(tile: TileId) = ByteArray(0)
@@ -116,6 +118,16 @@ class DisplayTripTest {
             device.ask("D $now")
             up = false
             connection.closed(now)
+        }
+
+        /** L'app è stata chiusa e riaperta: non sa più dove mostrava l'auto. */
+        fun restart() { display = newDisplay() }
+
+        /** Va avanti [ms] e guarda ogni fotogramma: la mappa deve arrivare dappertutto fino al bordo. Prima di avere una mappa non c'è niente da guardare. */
+        fun covered(ms: Int, what: String) = repeat(ms / 40) {
+            run(40)
+            val s = device.state()
+            if (s["mappa"] == "1") assertEquals("$what, a $now ms: $s", 0.0, s.getValue("scoperto").toDouble(), 0.0)
         }
 
         private var finger: Pair<Int, Int>? = null
@@ -187,7 +199,7 @@ class DisplayTripTest {
         }
 
         /** 720 righe di 720 punti, tre byte l'uno. */
-        private fun picture(): ByteArray {
+        fun picture(): ByteArray {
             val f = File.createTempFile("display", ".ppm")
             device.ask("I ${f.path}")
             val b = f.readBytes()
@@ -206,9 +218,8 @@ class DisplayTripTest {
         repeat(150) {
             d.run(1000)
             val s = d.device.state()
-            // Solo dove la mappa finisce prima dello schermo.
             if (s["avviso"] != "" || s["guida"] != "1" || s["linea"] != "1") bad++
-            assertTrue("la mappa non arriva al bordo: $s", s.getValue("scoperto").toDouble() < 0.25)
+            assertEquals("la mappa non arriva al bordo: $s", 0.0, s.getValue("scoperto").toDouble(), 0.0)
         }
         assertEquals("secondi senza guida o senza linea", 0, bad)
         d.run(20_000)
@@ -305,6 +316,77 @@ class DisplayTripTest {
         d.gps = true
         println("GPS tornato: giusto in ${d.untilGood("GPS tornato", 5000)} ms")
         assertEquals("0", d.device.state()["grigia"])
+    }
+
+    /**
+     * Senza segnale l'auto resta ferma e grigia, e attorno la mappa c'è tutta. Il segnale si perde in momenti diversi: in velocità, mentre si rallenta, mentre
+     * l'ingrandimento cambia per la svolta. Senza segnale si prova anche tutto quello che fa ricominciare: collegamento caduto, display riacceso, app riaperta.
+     */
+    @Test fun senzaGpsLaMappaArrivaFinoAlBordo() {
+        assumeTrue(DisplayScreen.program != null)
+        for ((speed, driven) in listOf(25.0 to 200.0, 13.0 to 300.0, 25.0 to 700.0, 13.0 to 850.0, 13.0 to 940.0)) {
+            val what = "a $speed m/s, perso a $driven metri"
+            val d = Drive(straight)
+            d.speed = speed
+            d.untilGood("inizio", 8000)
+            while (d.trip!!.done < driven) d.run(100)
+            d.gps = false
+            d.covered(9000, what)
+            assertEquals(what, "1", d.device.state()["grigia"])
+            d.speed = 2.0
+            d.covered(6000, "$what, rallentando")
+            d.fall()
+            d.covered(8000, "$what, ricollegato")
+            d.fall()
+            d.device.ask("A")
+            d.covered(12_000, "$what, display riacceso")
+            assertEquals("$what: riacceso, la mappa c'è", "1", d.device.state()["mappa"])
+            d.restart()
+            d.covered(9000, "$what, app riaperta")
+            d.speed = speed
+            d.gps = true
+            // Intanto l'auto è andata avanti di chilometri, e la mappa di lì deve ancora arrivare via Bluetooth: ci si salta solo quando c'è.
+            d.covered(6000, "$what, tornato")
+            assertEquals("$what, tornato", "0", d.device.state()["grigia"])
+            d.untilGood("$what, tornato", 5000)
+            d.device.close()
+        }
+    }
+
+    /** Lo schermo montato a rovescio: gira l'immagine, gira il tocco, e resta così anche spegnendo. */
+    @Test fun loSchermoGirato() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(listOf(p(0.0, 0.0), p(0.0, 480.0), p(1200.0, 480.0)))
+        d.untilGood("inizio", 8000)
+        d.run(3000)
+        val before = d.picture()
+        assertEquals("il display dice che è dritto", false, d.link.status?.turned)
+        d.link.turn(true)
+        d.run(400)
+        assertEquals("l'app lo sa subito", true, d.link.status?.turned)
+        // Nello stesso istante, girata e dritta.
+        val turned = d.picture()
+        d.device.ask("G 0")
+        val straight = d.picture()
+        assertTrue("cambia qualcosa", !turned.contentEquals(straight))
+        for (i in 0 until 720 * 720) for (c in 0..2) assertEquals("punto $i", straight[i * 3 + c], turned[(720 * 720 - 1 - i) * 3 + c])
+        assertEquals(before.size, turned.size)
+        d.device.ask("G 1")
+
+        while (d.nav.wanted != Ask.OFF_ROUTE) d.run(100)
+        d.run(1500)
+        d.untilGood("percorso nuovo", 6000)
+        d.run(1500)
+        // Gli stessi tasti di sempre, dall'altra parte.
+        d.tap(719 - 175, 719 - 434)
+        d.tap(719 - 545, 719 - 434)
+        assertEquals("il tocco è girato con l'immagine", 1, d.closed)
+
+        d.fall()
+        d.device.ask("A")
+        d.untilGood("riacceso", 10_000)
+        d.run(2500)
+        assertEquals("riacceso è ancora girato", true, d.link.status?.turned)
     }
 
     @Test fun ilCollegamentoCheCadeInViaggio() {

@@ -37,6 +37,13 @@ public:
     void fault(const std::string& what) { fault_ = what; }
     /** Quello che il display sa di sé: si vede finché nessun telefono è abbinato. */
     void checks(const Checks& c) { checks_ = c; }
+    /**
+     * L'immagine è girata di mezzo giro, per chi monta lo schermo con le prese dall'altra parte. Qui si gira il tocco; l'immagine la gira chi la porta al pannello, con
+     * [packRow]. [onTurn] è chiamata quando cambia, dallo schermo o dall'app: va tenuta da parte per la prossima accensione.
+     */
+    void turned(bool t) { turned_ = t; }
+    bool turned() const { return turned_; }
+    std::function<void(bool)> onTurn;
     /** Chiamata quando si tiene premuto "Collega un altro telefono". */
     std::function<void()> onForgetPhone;
     /** Chiamata quando si tiene premuto il tasto che riscrive la radio. */
@@ -102,6 +109,9 @@ private:
     };
 
     void situation(uint32_t now);
+    /** Quanto il cerchio visto da [m] sporge dalla mappa di [s], in parti del raggio; e quanti pixel ci sono tra due punti. */
+    float bare(const MapScene& s, const Moment& m) const;
+    float pixelsBetween(World a, World b, float zoom) const;
     void map(const Moment& m, uint32_t now);
     void overlays(uint32_t now);
     void vectors(const Moment& m);
@@ -129,11 +139,14 @@ private:
     uint32_t invalidSince_ = 0;
     bool hasMoment_ = false;
     Moment moment_{};
+    /** Dov'è l'auto secondo il telefono: di solito è [moment_], ma dopo un salto lontano si aspetta la mappa di lì. */
+    Moment aim_{};
+    uint32_t heldAt_ = 0;
     std::string code_, fault_;
     Checks checks_;
     Checkup checkup_;
     /** Un dito ha già toccato lo schermo, e dov'è adesso. */
-    bool touched_ = false, spotted_ = false;
+    bool touched_ = false, spotted_ = false, turned_ = false;
     Pt fingerAt_{};
 
     // --- Mappa: la scena che si vede, e quella che si prepara
@@ -190,6 +203,9 @@ private:
     Zone zone_{};
     /** Il tasto da tenere premuto di questo fotogramma, e da quando lo si preme. */
     const char* holdText() const;
+    /** Dove comincia in alto. */
+    float holdY() const { return view_.notice == View::Check ? 592 : 520; }
+    void turnTo(bool t);
     uint32_t holdSince_ = 0;
 };
 

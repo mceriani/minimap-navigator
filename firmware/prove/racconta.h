@@ -153,6 +153,8 @@ inline std::string tell(const Bytes& m) {
             if (!read(r, x)) return broken;
             return f("ESITO %d %d", x.number, x.outcome);
         }
+        case Type::Turn:
+            return f("VERSO %d", r.u8());
         case Type::UpdateBegin: {
             UpdateBegin x;
             if (!read(r, x)) return broken;

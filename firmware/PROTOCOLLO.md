@@ -129,6 +129,7 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x10 | POSIZIONE | 0 | sotto |
 | 0x11 | GRUPPO | 1 | sezione 8 |
 | 0x12 | ESITO | 0 | numero del tocco u16, esito u8: 0 fatto, 1 rifiutato, 2 gettone scaduto |
+| 0x13 | VERSO | 0 | 0 dritta, 1 girata di mezzo giro (u8). Si manda solo se lo `STATO` del display dice già il suo verso |
 | 0x20 | FIRMWARE INIZIO | 3 | parte u8 (0 P4, 1 C6), lunghezza u32, SHA-256 (32 byte), versione (testo) |
 | 0x21 | FIRMWARE BLOCCO | 3 | posizione u32, poi fino a 4.096 byte |
 | 0x22 | FIRMWARE FINE | 3 | niente |
@@ -144,7 +145,7 @@ punto sta in due `u32`, e non serve un'origine da spostare durante il viaggio. L
 | 0x84 | TOCCO | 0 | numero u16, azione u8, gettone u32 |
 | 0x85 | MOSTRATA | 0 | scena u16 |
 | 0x86 | PERSO | 0 | canale u8, motivo u8 |
-| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32 |
+| 0x87 | STATO | 0 | ogni 2 s: scena mostrata u16, fotogrammi al secondo u8, temperatura i8 (°C), memoria libera u32 (KB), errori dall'accensione u16, secondi dall'accensione u32, verso u8 (0 dritta, 1 girata; se manca il display non si può girare). Parte subito anche dopo un `VERSO` |
 | 0xA0 | FIRMWARE | 0 | parte u8, stato u8, byte già scritti u32, errore u8 (sezione 11) |
 
 I testi sono UTF-8 con la lunghezza davanti (u8).
@@ -319,7 +320,7 @@ Il display controlla da solo, senza aspettare l'app. "Guida" sono i gruppi che d
 | Auto oltre il punto "vale fino a" | Il gruppo sparisce: una svolta superata non resta mai |
 | Percorso del gruppo o della scena diverso da quello della posizione | Non si mostrano né l'indicazione né la linea |
 | Durata scaduta | Il gruppo sparisce |
-| **Posizione non valida** (GPS perso) | L'auto resta sull'ultimo punto ma grigia, e la mappa è ferma. Dopo 2,5 s la guida sparisce, anche se le posizioni continuano ad arrivare. L'avviso "GPS perso" lo manda l'app in un gruppo che non dipende dalla posizione |
+| **Posizione non valida** (GPS perso) | L'app manda sempre l'ultimo punto e l'ultimo zoom buoni, e prepara la mappa per quelli; il display li mostra come sono, con l'auto grigia. Dopo 2,5 s la guida sparisce, anche se le posizioni continuano ad arrivare. L'avviso "GPS perso" lo manda l'app in un gruppo che non dipende dalla posizione |
 | **Posizione stimata** (galleria) | Come una valida: l'app ha già i suoi limiti di tempo e di strada, e quando non si fida più la dichiara non valida |
 | **In pausa** | L'auto sta ferma e la guida resta, anche con due posizioni al secondo: è ferma anche la situazione |
 | **Simulazione** | Come una valida. Che è finta lo scrive l'app |

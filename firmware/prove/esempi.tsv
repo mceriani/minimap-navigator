@@ -13,6 +13,7 @@ posizione-ferma	10080000000066666686a5f0165c00c014700000000000000000000000002d00
 gruppo	1102017800cd320000030007150091015000b00418014e00090b0f940600ffffffff2c01a005060101017800f806eef0f3ff0e00090b0fe01632c2aa2075736369746120c2b72056696120526f6d610f0221000402c000ac000020ffffffff15031c00015cbf4aff03b003780a3007780aecff01001204a005a0056405e01e80f02c0001ffffff330e05b401c0051002a00201ffffffff0906000000003c003c00	GRUPPO 2 guida durata 12.0 fino a 1300.5 percorso 3 | riquadro 100.25,20 300x70 raggio 19.5 #090b0f/148 bordo 1.5 #ffffff/255 | testo 360,65.5 lato 1 carattere 1 alto 30 largo 446 #eef0f3/255 bordo 3.5 #090b0f/224 '2ª uscita · Via Roma' | simbolo 33 129,48 grande 43 angolo 45.00 #ffffff/255 | linea 7 tonda #5cbf4a/255 236,670 460,670 -5,0.25 | arco 360,360 raggio 345 da 123.5 per -62 spesso 11 tondo #ffffff/51 | tasto 109,368 132x168 azione 1 gettone 4294967295 | libera 0,0 15x15
 gruppo-vuoto	110900000000000000000000	GRUPPO 9 durata 0.0 fino a 0.0 percorso 0
 esito	12070002	ESITO 7 2
+verso	1301	VERSO 1
 firmware-inizio	200187d61200000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f05312e332e30	FIRMWARE INIZIO parte 1 lungo 1234567 sha 00..1f versione '1.3.0'
 firmware-blocco	210800000008090a0b0c0d0e0f10111213	FIRMWARE BLOCCO 8 lungo 12
 firmware-fine	22	FIRMWARE FINE
@@ -23,5 +24,5 @@ display-ricevuti	8300286bee	Received(position=4000000000)
 display-tocco	8407000104030201	Touch(number=7, action=1, token=16909060)
 display-mostrata	850102	Shown(scene=513)
 display-perso	860203	Lost(channel=2, reason=3)
-display-stato	8701021cfb39300000030080510100	Status(scene=513, framesPerSecond=28, celsius=-5, freeKb=12345, errors=3, seconds=86400)
+display-stato	8701021cfb3930000003008051010001	Status(scene=513, framesPerSecond=28, celsius=-5, freeKb=12345, errors=3, seconds=86400, turned=true)
 display-firmware	a001030000010006	Update(part=1, state=3, written=65536, error=6)

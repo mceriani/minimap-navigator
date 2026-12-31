@@ -66,6 +66,8 @@ struct SessionConfig {
     /** Manda un pacchetto; false se la coda è piena. */
     std::function<bool(const Bytes&)> send;
     std::function<Status()> status;
+    /** L'app vuole l'immagine girata, o dritta. */
+    std::function<void(bool)> turn;
     Updater* updater = nullptr;
 };
 

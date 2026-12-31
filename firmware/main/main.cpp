@@ -3,6 +3,7 @@
  *   nucleo 1  "schermo"  legge il Bluetooth e il dito, prepara il fotogramma e ne disegna le strisce
  *   nucleo 0  "strisce"  disegna l'altra metà delle strisce
  *   nucleo 0  "mappa"    prepara il foglio della mappa nel tempo che avanza
+ *   la PPA               porta le strisce finite all'immagine del pannello, vedi writer.h
  * Se per tre volte non arriva in fondo all'avvio parte in modo minimo, senza niente di tutto questo: vedi [minimalMode].
  */
 #include <algorithm>
@@ -16,22 +17,27 @@
 #include "boot.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
+#include "esp_cpu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "minimap/attempts.h"
 #include "minimap/memory.h"
 #include "minimap/pixels.h"
 #include "minimap/screen.h"
+#include "minimap/speed.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "radio.h"
 #include "updater.h"
+#include "writer.h"
 
 using namespace minimap;
 
@@ -39,8 +45,10 @@ namespace {
 const char* const TAG = "minimap";
 /** Righe di una striscia: 16 invece di 24 costa lo stesso tempo e lascia 70 KB di memoria del chip alla radio. */
 constexpr int kRows = 16;
-/** 30 fotogrammi al secondo quando qualcosa si muove, 10 quando è tutto fermo. */
-constexpr uint32_t kFrameMs = 33, kStillMs = 100;
+/** 30 fotogrammi al secondo quando qualcosa si muove, 10 quando cambia solo una scritta. Se è tutto uguale non si ridisegna, tranne una volta al secondo per prudenza. */
+constexpr uint32_t kFrameMs = 33, kStillMs = 100, kSameMs = 1000;
+/** Di quanto lavora si riposa almeno: una parte su cinque. Serve a chi prepara la mappa, se no ne arriverebbe una nuova in ritardo. */
+constexpr uint32_t kRest = 5;
 /** Quanti byte arrivati dal telefono possono aspettare un fotogramma. Il telefono ne manda al massimo una finestra, 8 KB, senza risposta. */
 constexpr size_t kMostWaiting = 64 * 1024;
 constexpr uint32_t kRestartAfterMs = 500;
@@ -91,52 +99,138 @@ private:
     std::string code_;
 };
 
+uint32_t cycles() { return esp_cpu_get_cycle_count(); }
+
 /** Disegna un fotogramma con tutti e due i nuclei: ognuno prende la prossima striscia libera. */
 class Painter {
 public:
-    explicit Painter(const Screen& screen) : screen_(screen) {
-        // I due che disegnano toccano questa memoria di continuo: sta nella memoria del chip. 69 KB l'uno, il conto è in LEGGIMI.md.
+    Painter() {
+        // I due che disegnano toccano questa memoria di continuo: sta nella memoria del chip. Il conto è in LEGGIMI.md.
         for (std::unique_ptr<Worker>& w : workers_) w = std::make_unique<Worker>();
+        for (int i = 0; i < 2; i++) pixels_[i] = static_cast<uint32_t*>(takeMemory(Memory::Fast, kStrip));
+        // Con una striscia in più nessuno dei due aspetta la PPA. Senza, si aspetta un po' di più.
+        if (writer::on()) pixels_[2] = static_cast<uint32_t*>(heap_caps_aligned_alloc(64, kStrip, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+        free_ = xQueueCreate(kStrips, sizeof(uint8_t));
+        if (free_ == nullptr) boot::fail("manca la memoria per le strisce");
+        spare = free_;
+        writer::done = [](void* what) {
+            // Una risposta arrivata dopo che ci si è rinunciato non conta: quella striscia è già di qualcun altro.
+            if (!writer::on()) return false;
+            const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(what));
+            BaseType_t woken = pdFALSE;
+            xQueueSendFromISR(spare, &i, &woken);
+            return woken == pdTRUE;
+        };
+        refill();
         if (xTaskCreatePinnedToCore([](void* me) { static_cast<Painter*>(me)->help(); }, "strisce", kStack, this, 5, &helper_, 0) != pdPASS) boot::fail("il compito strisce non parte");
     }
-    void paint(uint8_t* image) {
-        image_ = image;
-        turned_ = screen_.upsideDown();
-        next_ = 0;
-        caller_ = xTaskGetCurrentTaskHandle();
-        xTaskNotifyGive(helper_);
-        strips(*workers_[0]);
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    /** Dà true se l'immagine l'hanno scritta i processori. */
+    bool paint(const Screen& screen, uint8_t* image) {
+        if (writer::on()) {
+            once(screen, image, true);
+            if (writer::on()) return false;
+            refill();
+        }
+        // Anche quando la PPA ha smesso a metà: si rifà tutto da capo.
+        once(screen, image, false);
+        return true;
     }
     TaskHandle_t helper() const { return helper_; }
 
+    /** Quanto ci hanno messo tutti e due insieme, dall'ultima volta, e quanto hanno aspettato la PPA. */
+    Phases phases() {
+        Phases sum;
+        for (const std::unique_ptr<Worker>& w : workers_) {
+            sum.map += w->phases.map;
+            sum.lines += w->phases.lines;
+            sum.signs += w->phases.signs;
+            sum.write += w->phases.write;
+            w->phases.clear();
+        }
+        return sum;
+    }
+
 private:
+    static constexpr size_t kStrip = board::kSide * kRows * sizeof(uint32_t);
+    static constexpr int kStrips = 3;
+    /** Per una striscia le basta un decimo di millisecondo. */
+    static constexpr uint32_t kPpaMs = 500;
     struct Worker {
         Raster raster{board::kSide, kRows, Memory::Fast};
-        Block<uint32_t> pixels{Memory::Fast, static_cast<size_t>(board::kSide * kRows)};
+        Phases phases{cycles};
     };
+    /** Tutte le strisce tornano libere. */
+    void refill() {
+        xQueueReset(free_);
+        for (uint8_t i = 0; i < kStrips; i++) if (pixels_[i] != nullptr) xQueueSend(free_, &i, 0);
+    }
+    void once(const Screen& screen, uint8_t* image, bool ppa) {
+        screen_ = &screen;
+        image_ = image;
+        ppa_ = ppa;
+        turned_ = screen.upsideDown();
+        next_ = 0;
+        caller_ = xTaskGetCurrentTaskHandle();
+        xTaskNotifyGive(helper_);
+        strips(0);
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (!ppa) return;
+        // Il fotogramma è finito quando la PPA ha restituito tutte le strisce.
+        uint8_t all[kStrips];
+        const int most = pixels_[2] != nullptr ? 3 : 2;
+        for (int i = 0; i < most; i++) if (!take(all[i])) return;
+        for (int i = 0; i < most; i++) xQueueSend(free_, &all[i], 0);
+    }
+    bool take(uint8_t& i) {
+        // I processori la restituiscono sempre.
+        if (xQueueReceive(free_, &i, ppa_ ? pdMS_TO_TICKS(kPpaMs) : portMAX_DELAY) == pdTRUE) return true;
+        writer::broken("non risponde più");
+        return false;
+    }
     void help() {
         while (true) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            strips(*workers_[1]);
+            strips(1);
             xTaskNotifyGive(caller_);
         }
     }
-    void strips(Worker& w) {
-        for (int y = next_.fetch_add(kRows); y < board::kSide; y = next_.fetch_add(kRows)) {
-            const int rows = std::min(kRows, board::kSide - y);
-            w.raster.strip(y, rows);
-            screen_.draw(w.raster, w.pixels.begin());
-            for (int k = 0; k < rows; k++) {
-                const int row = turned_ ? board::kSide - 1 - (y + k) : y + k;
-                packRow(w.pixels.begin() + k * board::kSide, reinterpret_cast<uint32_t*>(image_ + row * board::kSide * board::kPixelBytes), board::kSide, turned_);
+    void strips(int who) {
+        Worker& w = *workers_[who];
+        uint32_t since = cycles();
+        uint8_t mine = 0;
+        while (take(mine)) {
+            const int y = next_.fetch_add(kRows);
+            if (y >= board::kSide) {
+                xQueueSend(free_, &mine, 0);
+                break;
             }
+            uint32_t* const pixels = pixels_[mine];
+            w.phases.add(&Phases::write, since);
+            w.raster.strip(y, kRows);
+            screen_->draw(w.raster, pixels, &w.phases);
+            since = cycles();
+            if (ppa_) {
+                if (writer::send(who, pixels, image_, y, kRows, turned_, reinterpret_cast<void*>(static_cast<uintptr_t>(mine)))) continue;
+                writer::broken("ha rifiutato una striscia");
+                return;
+            }
+            for (int k = 0; k < kRows; k++) {
+                const int row = turned_ ? board::kSide - 1 - (y + k) : y + k;
+                packRow(pixels + k * board::kSide, reinterpret_cast<uint32_t*>(image_ + row * board::kSide * board::kPixelBytes), board::kSide, turned_);
+            }
+            xQueueSend(free_, &mine, 0);
         }
+        w.phases.add(&Phases::write, since);
     }
-    const Screen& screen_;
+
+    static_assert(board::kSide % kRows == 0);
+    static inline QueueHandle_t spare = nullptr;
+    const Screen* screen_ = nullptr;
     std::unique_ptr<Worker> workers_[2];
+    uint32_t* pixels_[kStrips] = {};
+    QueueHandle_t free_ = nullptr;
     uint8_t* image_ = nullptr;
-    bool turned_ = false;
+    bool turned_ = false, ppa_ = false;
     std::atomic<int> next_{0};
     TaskHandle_t helper_ = nullptr, caller_ = nullptr;
 };
@@ -154,6 +248,8 @@ std::atomic<bool> repairWanted{false};
 /** Da quando si sa com'è andata la radio. Vale solo dopo che [bluetoothOn] non è più Wait. */
 std::atomic<uint32_t> readyAt{0};
 RTC_NOINIT_ATTR Attempts radioTries;
+/** Se il programma si ferma due volte di fila con la PPA accesa si prova senza: vedi writer.h. */
+RTC_NOINIT_ATTR Attempts writerTries;
 std::atomic<uint8_t> framesPerSecond{0};
 std::atomic<uint32_t> slowestMap{0};
 
@@ -166,8 +262,12 @@ void tellChecks() {
 
 /** Dopo un minuto senza guai quello che è successo prima non conta più. Le prove della radio invece solo se è accesa: se si va avanti senza, si va avanti senza. */
 bool settled(uint32_t now) {
-    static bool forgiven = false;
+    static bool forgiven = false, written = false;
     if (bluetoothOn == Checks::Wait || now - readyAt < Boots::kStableMs) return false;
+    if (writer::on() && !written) {
+        written = true;
+        writerTries.passed();
+    }
     if (bluetoothOn == Checks::Good && !forgiven) {
         forgiven = true;
         radioTries.passed();
@@ -202,15 +302,124 @@ void readMail(Session& s, uint32_t now) {
     }
 }
 
+extern const uint8_t tripFrom[] asm("_binary_viaggio_bin_start"), tripTo[] asm("_binary_viaggio_bin_end");
+
+/** La prova di velocità, dal tasto fino a quando si chiudono i risultati. */
+class SpeedTrial {
+public:
+    void ask() { asked_ = true; }
+    /** Un tocco: la ferma, o chiude i risultati. */
+    void touched() { stop_ = true; }
+    /** Da chiamare a ogni giro, dopo [Screen::plan] dello schermo vero. Lo schermo da disegnare, o nullptr se è quello vero. */
+    Screen* tick(uint32_t now) {
+        if (asked_ && test_ == nullptr) begin();
+        asked_ = false;
+        // Un telefono che arriva, un codice da leggere o un guasto contano di più.
+        const Screen::View::Notice n = screen->view().notice;
+        if (test_ != nullptr && (stop_ || (n != Screen::View::Check && n != Screen::View::Sheet))) end();
+        stop_ = false;
+        if (test_ == nullptr) return nullptr;
+        const bool was = test_->done();
+        const bool draw = test_->tick(now);
+        if (draw) writer::use(test_->run().dma);
+        else writer::use(true);
+        if (!draw) screen->sheet(test_->lines());
+        if (test_->done() && !was) {
+            results_ = test_->report();
+            tell();
+        }
+        return draw ? &test_->screen() : nullptr;
+    }
+    void painted(int64_t us) {
+        const uint32_t now = millis();
+        test_->painted(static_cast<uint32_t>(us), now);
+        // Leggere la temperatura e contare la memoria porta via tempo: ogni tanto basta.
+        if (now - lookedAt_ < 1000) return;
+        lookedAt_ = now;
+        test_->state(static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), board::celsius());
+    }
+    bool running() const { return test_ != nullptr && test_->running(); }
+    /** I risultati si ripetono: chi li deve leggere può collegare il cavo dopo. */
+    void tell() const {
+        for (const std::string& l : results_) ESP_LOGI(TAG, "%s", l.c_str());
+    }
+    /** Da chi prepara la mappa. */
+    bool build() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return test_ != nullptr && test_->build();
+    }
+
+private:
+    void begin() {
+        for (uint32_t*& s : sheets_) s = static_cast<uint32_t*>(heap_caps_aligned_alloc(128, Sheet::pixels(Screen::kSheet) * sizeof(uint32_t), MALLOC_CAP_SPIRAM));
+        if (sheets_[0] == nullptr || sheets_[1] == nullptr) {
+            ESP_LOGE(TAG, "manca la memoria per la prova di velocità");
+            release();
+            return;
+        }
+        ESP_LOGI(TAG, "comincia la prova di velocità");
+        // L'ultima ripete la prima nell'altro modo, per sapere quale dei due conviene davvero.
+        const bool ppa = writer::on();
+        std::vector<Speed::Run> runs = {{0, ppa}, {1, ppa}, {2, ppa}, {3, ppa}};
+        if (ppa) runs.push_back({0, false});
+        const std::lock_guard<std::mutex> lock(mutex_);
+        test_ = std::make_unique<Speed>(tripFrom, static_cast<size_t>(tripTo - tripFrom), sheets_, runs);
+    }
+    void end() {
+        {
+            const std::lock_guard<std::mutex> lock(mutex_);
+            test_ = nullptr;
+        }
+        release();
+        writer::use(true);
+        screen->sheet({});
+        ESP_LOGI(TAG, "finita la prova di velocità");
+    }
+    void release() {
+        for (uint32_t*& s : sheets_) {
+            heap_caps_free(s);
+            s = nullptr;
+        }
+    }
+    std::mutex mutex_;
+    std::unique_ptr<Speed> test_;
+    uint32_t* sheets_[2] = {};
+    std::vector<std::string> results_;
+    bool asked_ = false, stop_ = false;
+    uint32_t lookedAt_ = 0;
+};
+SpeedTrial speedTrial;
+
+/** Dove se ne va il tempo: somme in microsecondi, dall'ultima volta che si è scritto. */
+struct Spent {
+    int64_t ready = 0, waiting = 0, painting = 0, showing = 0;
+    int frames = 0;
+    uint32_t refreshes = 0;
+
+    void tell(uint32_t ms) {
+        const Phases p = painter->phases();
+        const uint32_t now = board::refreshes(), n = static_cast<uint32_t>(std::max(frames, 1));
+        const auto each = [n](int64_t us) { return static_cast<unsigned>(us / n); };
+        const auto both = [n](uint32_t cycles) { return static_cast<unsigned>(cycles / n / static_cast<uint32_t>(esp_rom_get_cpu_ticks_per_us())); };
+        // I primi quattro sono tempo che passa; quelli tra parentesi lavoro dei due nuclei insieme, dentro il disegno.
+        ESP_LOGI(TAG, "TEMPI us per fotogramma: prepara=%u aspetta-pannello=%u disegna=%u mostra=%u (mappa=%u linee=%u scritte=%u scrive=%u) scrive-con=%s pannello-al-secondo=%u", each(ready), each(waiting),
+                 each(painting), each(showing), both(p.map), both(p.lines), both(p.signs), both(p.write), writer::on() ? "ppa" : "processori", static_cast<unsigned>((now - refreshes) * 1000ull / std::max<uint32_t>(ms, 1)));
+        *this = Spent();
+        refreshes = now;
+    }
+};
+
 void screenTask(void*) {
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_task_wdt_add(nullptr));
     // Quanti byte della sua pila un compito non ha mai toccato.
     const auto left = [](TaskHandle_t t) { return static_cast<unsigned>(uxTaskGetStackHighWaterMark(t)); };
-    uint32_t drawnAt = millis() - kStillMs, countedAt = drawnAt, doneAt = 0, longest = 0;
-    int frames = 0;
+    uint32_t drawnAt = millis() - kSameMs, countedAt = drawnAt, doneAt = 0, longest = 0;
+    int tells = 0;
+    Spent spent;
     while (true) {
         esp_task_wdt_reset();
         const uint32_t now = millis();
+        const int64_t from = esp_timer_get_time();
         readMail(screen->session(), now);
         if (screen->session().greeted()) trial::passed();
         trial::tick(now);
@@ -233,26 +442,44 @@ void screenTask(void*) {
         screen->finger(down, x, y, now);
         screen->session().tick(now);
         screen->plan(now);
+        Screen* const racing = speedTrial.tick(now);
+        Screen& seen = racing != nullptr ? *racing : *screen;
         board::light(screen->brightness());
 
-        if (screen->lively() || down || now - drawnAt >= kStillMs) {
+        const uint32_t since = now - drawnAt;
+        const bool again = seen.changed() ? seen.lively() || down || since >= kStillMs : since >= kSameMs;
+        if (again) {
             drawnAt = now;
+            const int64_t ready = esp_timer_get_time();
             if (board::shows()) {
-                painter->paint(board::image());
-                board::show();
+                uint8_t* const image = board::image();
+                const int64_t waited = esp_timer_get_time();
+                const bool written = painter->paint(seen, image);
+                const int64_t painted = esp_timer_get_time();
+                board::show(written);
+                spent.waiting += waited - ready;
+                spent.painting += painted - waited;
+                spent.showing += esp_timer_get_time() - painted;
             }
-            frames++;
+            spent.ready += ready - from;
+            seen.shown();
+            // L'altro schermo non sa che sul pannello non c'è più la sua immagine.
+            if (racing != nullptr) screen->hidden();
+            spent.frames++;
             longest = std::max(longest, millis() - now);
+            if (racing != nullptr) speedTrial.painted(esp_timer_get_time() - from);
         }
         if (now - countedAt >= 10'000) {
-            framesPerSecond = static_cast<uint8_t>(frames * 1000 / (now - countedAt));
-            ESP_LOGI(TAG, "%d fotogrammi al secondo, il più lento %u ms, mappa più lenta %u ms, %d gradi, liberi %u + %u KB, persi %u, pile %u %u %u", framesPerSecond.load(), static_cast<unsigned>(longest),
-                     static_cast<unsigned>(slowestMap.exchange(0)), board::celsius(), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), mailbox.dropped.load(), left(nullptr), left(painter->helper()), left(mapper));
+            framesPerSecond = static_cast<uint8_t>((spent.frames * 1000 + (now - countedAt) / 2) / (now - countedAt));
+            ESP_LOGI(TAG, "%d fotogrammi al secondo%s, il più lento %u ms, mappa più lenta %u ms, %d gradi, liberi %u + %u KB, persi %u, pile %u %u %u", framesPerSecond.load(),
+                     spent.frames <= 12 ? " (è tutto fermo)" : "", static_cast<unsigned>(longest), static_cast<unsigned>(slowestMap.exchange(0)), board::celsius(),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), mailbox.dropped.load(),
+                     left(nullptr), left(painter->helper()), left(mapper));
+            spent.tell(now - countedAt);
             // Con lo schermo nero questa riga è l'unica cosa che si può leggere: si ripete per chi collega il cavo dopo.
             if (!board::shows() && bluetoothOn != Checks::Wait) tellChecks();
+            if (++tells % 6 == 0) speedTrial.tell();
             countedAt = now;
-            frames = 0;
             longest = 0;
         }
         if (updater->done()) {
@@ -260,9 +487,8 @@ void screenTask(void*) {
             if (doneAt == 0) doneAt = now;
             else if (now - doneAt >= kRestartAfterMs) boot::restart();
         }
-        // Si lascia sempre un quarto del tempo libero: serve a chi prepara la mappa, se no ne arriverebbe una nuova in ritardo.
         const uint32_t took = millis() - now;
-        vTaskDelay(pdMS_TO_TICKS(std::max({took < kFrameMs ? kFrameMs - took : 0, took / 3, uint32_t{1}})));
+        vTaskDelay(pdMS_TO_TICKS(std::max({took < kFrameMs ? kFrameMs - took : 0, took / kRest, uint32_t{1}})));
     }
 }
 
@@ -271,7 +497,7 @@ void mapTask(void*) {
     while (true) {
         esp_task_wdt_reset();
         const uint32_t from = millis();
-        if (screen->build()) slowestMap = std::max(slowestMap.load(), millis() - from);
+        if (screen->build() || speedTrial.build()) slowestMap = std::max(slowestMap.load(), millis() - from);
         else vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
@@ -323,6 +549,7 @@ void saveTurn(uint8_t quarters) {
 
 /** Le ultime sono una in più: dopo tre riavvii si prova ancora, e se non va si resta accesi a dirlo. */
 constexpr uint32_t kRadioTries = trial::kTries + 1;
+constexpr uint32_t kWriterTries = 2;
 
 /** Quello che succede nella radio finisce nella posta. */
 radio::Events postman() {
@@ -457,6 +684,8 @@ extern "C" void app_main() {
         trial::start();
     }
     radioTries.wake(boot::fresh(), boot::program());
+    // Contano solo le partenze finite male: chi riavvia per riprovare la radio non c'entra.
+    writerTries.wake(boot::fresh() || boot::cause()[0] == 0, boot::program());
     ESP_LOGI(TAG, "versione %s, chip %u", esp_app_get_description()->version, board::revision());
     if (boot::minimal()) minimalMode();
 
@@ -476,8 +705,12 @@ extern "C" void app_main() {
     screen->turn(savedTurn());
     screen->onTurn = saveTurn;
     screen->onRepairRadio = [] { repairWanted = true; };
+    screen->onSpeed = [] { speedTrial.ask(); };
+    screen->onSheetTouched = [] { speedTrial.touched(); };
     boot::at(Boots::Strips);
-    painter = std::make_unique<Painter>(*screen);
+    if (writerTries.begin(kWriterTries)) writer::start();
+    else ESP_LOGW(TAG, "la PPA non si accende: con lei il programma si è fermato %u volte di fila", static_cast<unsigned>(kWriterTries));
+    painter = std::make_unique<Painter>();
     boot::at(Boots::Tasks);
     if (xTaskCreatePinnedToCore(mapTask, "mappa", kStack, nullptr, 2, &mapper, 0) != pdPASS) boot::fail("il compito mappa non parte");
     if (xTaskCreatePinnedToCore(screenTask, "schermo", kStack, nullptr, 5, nullptr, 1) != pdPASS) boot::fail("il compito schermo non parte");

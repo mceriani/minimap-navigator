@@ -224,12 +224,14 @@ uint8_t* image() {
     return images[current];
 }
 
-void show() {
-    // È già una delle immagini del pannello: non si copia niente, dal prossimo giro si legge questa.
-    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_draw_bitmap(panel, 0, 0, kSide, kSide, images[current]));
+void show(bool written) {
+    // È già una delle immagini del pannello: non si copia niente, dal prossimo giro si legge questa. Le righe dette sono solo quelle da scaricare dalla cache.
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_lcd_panel_draw_bitmap(panel, 0, 0, kSide, written ? kSide : 1, images[current]));
     shownAt[current] = turns.load(std::memory_order_relaxed);
     current = (current + 1) % kImages;
 }
+
+uint32_t refreshes() { return turns.load(std::memory_order_relaxed); }
 
 void light(int percent) {
     static int now = -1;

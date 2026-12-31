@@ -1,7 +1,9 @@
 #include "minimap/overlay.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstring>
 
 #include "minimap/font.h"
 
@@ -10,6 +12,9 @@ namespace minimap {
 namespace {
 
 constexpr int kRows = 32;
+/** Sotto questa lunghezza spezzare un tratto per copiarlo costa più che mescolarlo. */
+constexpr int kLeastSolid = 16;
+std::atomic<uint32_t> made{0};
 
 /** [v] moltiplicato per [part] / 256, sui quattro canali. */
 inline uint32_t times(uint32_t v, uint32_t part) { return (((v & 0xff00ff) * part) >> 8 & 0xff00ff) | ((v >> 8 & 0xff00ff) * part & 0xff00ff00); }
@@ -67,21 +72,37 @@ Overlay::Overlay(const Drawing& d, int width, int height) {
     const Bounds b = bounds(d);
     const int from = std::max(0, b.y0), to = std::min(height, b.y1);
     top_ = from;
-    if (from >= to) return;
-    render(d, {0, 0}, width, height, from, to, [&](int, const uint32_t* row) {
+    // Si prepara solo la larghezza che serve: un numero che cambia ogni secondo non deve costare quanto tutto lo schermo.
+    const int left = std::max(0, b.x0), wide = std::min(width, b.x1) - left;
+    if (from >= to || wide <= 0) return;
+    render(d, {static_cast<float>(-left), 0}, wide, height, from, to, [&](int, const uint32_t* row) {
         rows_.push_back(static_cast<uint32_t>(runs_.size()));
-        for (int x = std::max(0, b.x0), end = std::min(width, b.x1); x < end;) {
+        const auto add = [&](int start, int end, bool solid) {
+            if (start == end) return;
+            runs_.push_back({static_cast<uint16_t>(left + start), static_cast<uint16_t>((end - start) | (solid ? kSolid : 0)), static_cast<uint32_t>(pixels_.size())});
+            pixels_.insert(pixels_.end(), row + start, row + end);
+        };
+        for (int x = 0; x < wide;) {
             if (row[x] == 0) {
                 x++;
                 continue;
             }
-            const int start = x;
-            while (x < end && row[x] != 0) x++;
-            runs_.push_back({static_cast<uint16_t>(start), static_cast<uint16_t>(x - start), static_cast<uint32_t>(pixels_.size())});
-            pixels_.insert(pixels_.end(), row + start, row + x);
+            int start = x;
+            while (x < wide && row[x] != 0) {
+                int end = x;
+                while (end < wide && row[end] >> 24 == 255) end++;
+                if (end - x >= kLeastSolid) {
+                    add(start, x, false);
+                    add(x, end, true);
+                    start = end;
+                }
+                x = std::max(x + 1, end);
+            }
+            add(start, x, false);
         }
     });
     rows_.push_back(static_cast<uint32_t>(runs_.size()));
+    if (!runs_.empty()) id_ = ++made;
 }
 
 void Overlay::draw(const Strip& s, int alpha) const {
@@ -94,8 +115,10 @@ void Overlay::draw(const Strip& s, int alpha) const {
             const Run& run = runs_[i];
             uint32_t* out = row + run.x;
             const uint32_t* p = &pixels_[run.at];
-            if (part == 256) for (int k = run.n; k > 0; k--, out++) *out = over(*out, *p++);
-            else for (int k = run.n; k > 0; k--, out++) *out = over(*out, times(*p++, part));
+            const int n = run.n & ~kSolid;
+            if (part == 256 && n != run.n) std::memcpy(out, p, static_cast<size_t>(n) * sizeof(*out));
+            else if (part == 256) for (int k = run.n; k > 0; k--, out++) *out = over(*out, *p++);
+            else for (int k = n; k > 0; k--, out++) *out = over(*out, times(*p++, part));
         }
     }
 }
@@ -107,6 +130,7 @@ Sprite::Sprite(const Drawing& d) {
     top_ = b.y0 - 1;
     width_ = std::min(b.x1 - b.x0, 1024) + 2;
     height_ = std::min(b.y1 - b.y0, 512) + 2;
+    id_ = ++made;
     pixels_.reserve(static_cast<size_t>(width_) * height_);
     render(d, {static_cast<float>(-left_), static_cast<float>(-top_)}, width_, height_, 0, height_, [&](int, const uint32_t* row) { pixels_.insert(pixels_.end(), row, row + width_); });
 }

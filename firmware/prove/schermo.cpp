@@ -10,7 +10,8 @@
  *   S                   che cosa si vede e che cosa ha ricevuto
  *   A                   spento e riacceso
  *   B radio bluetooth tocco riparazione percento
- *                       quello che il display sa di sé: 0 aspetta, 1 bene, 2 male; tocco 0 o 1; riparazione come in [Checks::Repair]. "R" se si conferma la riscrittura
+ *                       quello che il display sa di sé: 0 aspetta, 1 bene, 2 male; tocco 0 o 1; riparazione come in [Checks::Repair]. "R" se si conferma la riscrittura,
+ *                       "P" se si chiede la prova di velocità
  *   G da 0 a 3          il verso salvato all'accensione, in quarti di giro in senso orario; poi serve un fotogramma. Anche come risposta, quando cambia da solo
  *   V CAPACITÀ          dalla prossima accensione dice di saper fare questo, come un firmware di prima
  *   K CODICE            mostra il codice di abbinamento
@@ -93,7 +94,7 @@ struct Device {
     }
 };
 
-const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento", "guasto", "prova", "riscrivi-radio"};
+const char* const kNotices[] = {"", "attesa", "codice", "versione", "perso", "in-arrivo", "nessuna-risposta", "aggiornamento", "guasto", "prova", "riscrivi-radio", "foglio"};
 
 }  // namespace
 
@@ -175,6 +176,8 @@ int main() {
             c.repair = static_cast<Checks::Repair>(repair);
             d.screen->checks(c);
             d.screen->onRepairRadio = [] { std::cout << "R\n"; };
+            // Come sulla scheda: la prova dello schermo ha due tasti.
+            d.screen->onSpeed = [] { std::cout << "P\n"; };
         } else if (what == "V") {
             in >> d.can;
         } else if (what == "A") {

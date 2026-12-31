@@ -1,4 +1,5 @@
-# Prove al computer, senza scheda. "make prove" fa tutto; "make schermo" compila lo schermo simulato; "make avviso" ridisegna main/avviso.bin.
+# Prove al computer, senza scheda. "make prove" fa tutto; "make schermo" compila lo schermo simulato; "make avviso" ridisegna main/avviso.bin,
+# "make viaggio" rifà main/viaggio.bin dopo che è cambiato svolta.tsv.gz.
 # Il programma vero, dentro l'emulatore di Espressif, lo prova emulata/accensione.py.
 CXX ?= g++
 CORE := ../components/minimap
@@ -9,11 +10,12 @@ SAFE := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 ESEMPI := esempi.tsv
 SEMI ?= 1 2 3 4 5 6
 
-.PHONY: prove schermo avviso
-prove: $(OUT)/tentativi $(OUT)/dito $(OUT)/giro $(OUT)/avviso $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
+.PHONY: prove schermo avviso viaggio
+prove: $(OUT)/tentativi $(OUT)/dito $(OUT)/giro $(OUT)/velocita $(OUT)/svolta.tsv $(OUT)/avviso $(OUT)/messaggi $(OUT)/aggiornamenti $(OUT)/disegno $(OUT)/viaggio.tsv
 	$(OUT)/tentativi
 	$(OUT)/dito
 	$(OUT)/giro $(OUT)/viaggio.tsv
+	$(OUT)/velocita $(OUT)/svolta.tsv ../main/viaggio.bin prova
 	$(OUT)/aggiornamenti
 	$(OUT)/avviso prova $(OUT)/avviso.pgm
 	$(OUT)/messaggi esempi $(ESEMPI)
@@ -23,6 +25,8 @@ prove: $(OUT)/tentativi $(OUT)/dito $(OUT)/giro $(OUT)/avviso $(OUT)/messaggi $(
 schermo: $(OUT)/schermo
 avviso: $(OUT)/avviso
 	$(OUT)/avviso ../main/avviso.bin
+viaggio: $(OUT)/velocita $(OUT)/svolta.tsv
+	$(OUT)/velocita $(OUT)/svolta.tsv ../main/viaggio.bin
 
 $(OUT)/safe/%.o: $(CORE)/src/%.cpp
 	@mkdir -p $(@D)
@@ -39,7 +43,9 @@ $(OUT)/dito: dito.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
 	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@ -lpthread
 $(OUT)/giro: giro.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
 	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@ -lpthread
-$(OUT)/viaggio.tsv: viaggio.tsv.gz
+$(OUT)/velocita: velocita.cpp $(SRC:$(CORE)/src/%.cpp=$(OUT)/safe/%.o)
+	$(CXX) $(FLAGS) $(SAFE) $(filter %.cpp %.o,$^) -o $@ -lpthread
+$(OUT)/%.tsv: %.tsv.gz
 	@mkdir -p $(@D)
 	gzip -dc $< > $@
 $(OUT)/aggiornamenti: aggiornamenti.cpp ../main/updater.cpp ../main/updater.h finti/scheda.h

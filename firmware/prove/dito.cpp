@@ -84,6 +84,38 @@ int main() {
         }
         check(good && d.turned == 4, "  ogni volta un quarto di giro, e il tasto risponde dove si vede in tutte e quattro le posizioni");
     }
+    {
+        Display d;
+        int tried = 0;
+        d.screen.onSpeed = [&] { tried++; };
+        d.run(1500);
+        d.x = 460;
+        d.press(kTurn);
+        d.run(2800);
+        const bool early = tried != 0;
+        d.x = 260;
+        d.run(3500);
+        check(!early && tried == 0 && d.turned == 0, "due tasti: scivolando da uno all'altro non parte niente");
+        d.down = false;
+        d.run(300);
+        d.press(kTurn);
+        d.run(3300);
+        check(tried == 0 && d.turned == 1, "  a sinistra gira l'immagine");
+        d.down = false;
+        d.run(300);
+        d.x = 460;
+        d.press(kTurn);
+        d.run(3300);
+        check(tried == 1 && d.turned == 1, "  a destra parte la prova di velocità");
+        d.down = false;
+        d.screen.sheet({"Titolo", "riga"});
+        int closed = 0;
+        d.screen.onSheetTouched = [&] { closed++; };
+        d.run(2000);
+        d.press(300);
+        d.run(5000);
+        check(d.screen.view().notice == Screen::View::Sheet && closed == 1 && tried == 1 && d.turned == 1, "  sui risultati un tocco, una volta sola");
+    }
     for (const float at : {kBoth, kTurn}) {
         Display d;
         d.press(at);

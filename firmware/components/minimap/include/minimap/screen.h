@@ -7,6 +7,7 @@
 
 #include "minimap/checkup.h"
 #include "minimap/overlay.h"
+#include "minimap/phases.h"
 #include "minimap/playback.h"
 #include "minimap/scene.h"
 #include "minimap/session.h"
@@ -51,13 +52,24 @@ public:
     std::function<void()> onForgetPhone;
     /** Chiamata quando si tiene premuto il tasto che riscrive la radio. */
     std::function<void()> onRepairRadio;
+    /** Se c'è, nella prova dello schermo compare anche il tasto della prova di velocità. */
+    std::function<void()> onSpeed;
+    /** Righe da mostrare al posto di tutto il resto, la prima più grande: la prova di velocità. Un tocco chiama [onSheetTouched]. */
+    void sheet(std::vector<std::string> lines) { sheetLines_ = std::move(lines); }
+    std::function<void()> onSheetTouched;
     /** C'è già un telefono abbinato: si può cambiare. */
     bool paired = false;
 
     /** Prepara il prossimo fotogramma. */
     void plan(uint32_t now);
     /** Disegna una striscia del fotogramma preparato. [raster] è largo [kSide]. */
-    void draw(Raster& raster, uint32_t* pixels) const;
+    void draw(Raster& raster, uint32_t* pixels, Phases* phases = nullptr) const;
+    /** Il fotogramma preparato è diverso dall'ultimo passato a [shown]: se no quello che si vede va già bene. */
+    bool changed() const { return look_ != shownLook_; }
+    /** Il fotogramma preparato è arrivato sul pannello. */
+    void shown() { shownLook_ = look_; }
+    /** Sul pannello è andato qualcos'altro: il prossimo fotogramma va disegnato comunque. */
+    void hidden() { shownLook_.clear(); }
     /** true se quello che si vede cambia da solo, quindi conviene disegnare di continuo. */
     bool lively() const { return lively_; }
     /** Da 0 a 100. */
@@ -69,7 +81,7 @@ public:
     /** Che cosa si sta mostrando, per le prove. */
     struct View {
         /** Che cosa dice lo schermo sulla sua situazione. */
-        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating, Fault, Check, Repair } notice = Waiting;
+        enum Notice : uint8_t { None, Waiting, Code, WrongVersion, Lost, Coming, NoAnswer, Updating, Fault, Check, Repair, Sheet } notice = Waiting;
         bool map = false, dim = false, guidance = false, route = false, greyCar = false;
         uint16_t scene = 0;
         /** I gruppi che si vedono. */
@@ -192,11 +204,17 @@ private:
         int alpha;
     };
     std::vector<Shown> shown_;
+    /** Tutto quello da cui dipende il fotogramma preparato, e lo stesso dell'ultimo mostrato. */
+    std::vector<uint32_t> look_, shownLook_;
+    /** Quante mappe si sono viste: due fogli diversi possono avere lo stesso numero di scena. */
+    uint32_t scenes_ = 0;
+    void remember();
+    std::vector<std::string> sheetLines_;
     std::map<uint8_t, Ready> ready_;
     std::map<uint32_t, Seen> seen_;
     std::map<uint64_t, Label> labels_;
     std::vector<Zone> free_;
-    Overlay car_, greyCar_, notice_, pressed_, hold_;
+    Overlay car_, greyCar_, notice_, pressed_, hold_[2];
     Sprite spot_;
     std::shared_ptr<const Symbol> carSymbol_;
     int16_t carAt_[2] = {};
@@ -214,16 +232,23 @@ private:
     /** Per ogni azione: da quando c'è quel gettone, e se il dito si è alzato da allora. */
     std::map<uint8_t, Arm> arms_;
     Zone zone_{};
-    /** Il tasto da tenere premuto di questo fotogramma, e da quando lo si preme. */
-    const char* holdText() const;
-    /** Dove comincia in alto. */
-    float holdY() const { return view_.notice == View::Check ? 592 : 520; }
+    /** I tasti da tenere premuti di questo fotogramma: che cosa c'è scritto, [below] sotto se sta su due righe, e dove. */
+    struct Hold {
+        const char* text;
+        const char* below;
+        float x, y, w, h;
+        std::function<void()> act;
+    };
+    std::vector<Hold> holds() const;
+    /** Quale dei tasti è sotto (x, y), o -1. */
+    int holdAt(float x, float y) const;
+    /** Quale si sta premendo, e da quando. */
+    int holding_ = -1;
     uint32_t holdSince_ = 0;
     /** Il tasto da tenere premuto che si vede, da quando, e l'ultima volta che il dito è stato giù. */
     const char* holdShown_ = nullptr;
     uint32_t holdShownAt_ = 0, downAt_ = 0;
     bool holdLifted_ = false;
-    bool onHold(float x, float y) const;
     void watchHold(uint32_t now);
 };
 

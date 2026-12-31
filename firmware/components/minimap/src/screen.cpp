@@ -1,6 +1,7 @@
 #include "minimap/screen.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -148,7 +149,8 @@ void Screen::situation(uint32_t now) {
 
     // Al primo giro, senza telefono, anche un guasto si legge nella prova: lì si vede che cosa va e che cosa no.
     const bool first = !paired && !everLive_ && !session_.connected() && !checks_.version.empty();
-    if (checks_.repair != Checks::None) view_.notice = View::Repair;
+    if (!sheetLines_.empty() && code_.empty() && !everLive_) view_.notice = View::Sheet;
+    else if (checks_.repair != Checks::None) view_.notice = View::Repair;
     else if (!fault_.empty()) view_.notice = first ? View::Check : View::Fault;
     else if (!code_.empty()) view_.notice = View::Code;
     else if (session_.updateSize() != 0) view_.notice = View::Updating;
@@ -174,6 +176,7 @@ void Screen::plan(uint32_t now) {
         if (done_ != nullptr) {
             // Tutta in una volta: da questo fotogramma si vede la mappa nuova. Il foglio di prima si può riusare.
             scene_ = std::move(done_);
+            scenes_++;
             done_ = nullptr;
             building_ = false;
         }
@@ -209,6 +212,34 @@ void Screen::plan(uint32_t now) {
         place(moment_, passed);
     }
     notice(now);
+    remember();
+}
+
+/** Le linee dipendono solo dalla mappa, da dove si guarda, dal percorso fatto e dai posti da lasciare liberi: non serve confrontare i loro punti. */
+void Screen::remember() {
+    look_.clear();
+    const auto number = [this](float v) { look_.push_back(std::bit_cast<uint32_t>(v)); };
+    look_.push_back(turn_);
+    look_.push_back(drawMap_ ? scenes_ : 0);
+    if (drawMap_) {
+        for (const int32_t v : {u_, v_, du_, dv_}) look_.push_back(static_cast<uint32_t>(v));
+        look_.push_back(outside_);
+        look_.push_back(static_cast<uint32_t>(dim_) << 1 | (view_.route ? 1u : 0u));
+        for (const float v : {moment_.doneDm, moment_.colouredDm}) number(v);
+        for (const Zone& z : free_) for (const float v : {z.x, z.y, z.w, z.h}) number(v);
+    }
+    for (const Placed& p : placed_) {
+        look_.push_back(p.sprite->id());
+        look_.push_back(static_cast<uint32_t>(p.alpha));
+        number(p.at.x);
+        number(p.at.y);
+    }
+    for (const Shown& s : shown_) {
+        if (s.overlay->empty()) continue;
+        look_.push_back(s.overlay->id());
+        look_.push_back(static_cast<uint32_t>(s.alpha));
+    }
+    if (spotted_) for (const float v : {fingerAt_.x, fingerAt_.y}) number(v);
 }
 
 /** Chiede una mappa nuova quando ne è arrivata una, o quando l'auto è andata troppo in là su quella che c'è. */
@@ -621,6 +652,7 @@ void Screen::notice(uint32_t now) {
     switch (view_.notice) {
         case View::None:
         case View::Check:
+        case View::Sheet:
         case View::Repair: break;
         case View::Waiting: text = session_.greeted() ? "In arrivo dal telefono" : "In attesa del telefono"; break;
         case View::Code: text = code_; break;
@@ -653,14 +685,22 @@ void Screen::notice(uint32_t now) {
         // Non serve più, e pesa due megabyte.
         checkup_ = Checkup();
     }
-    const char* const hold = holdText();
-    const std::string key = std::to_string(view_.notice) + text + (hold != nullptr ? hold : "") +
-                            (view_.notice == View::Repair ? std::to_string(checks_.repair) + ":" + std::to_string(checks_.repairPercent) : "");
+    const std::vector<Hold> buttons = holds();
+    std::string key = std::to_string(view_.notice) + text + (view_.notice == View::Repair ? std::to_string(checks_.repair) + ":" + std::to_string(checks_.repairPercent) : "");
+    for (const Hold& h : buttons) key += h.text;
+    if (view_.notice == View::Sheet) for (const std::string& l : sheetLines_) key += "\n" + l;
     if (key != noticeText_) {
         noticeText_ = key;
         Drawing d;
         if (view_.notice == View::Repair) {
             addRepair(d, checks_);
+        } else if (view_.notice == View::Sheet) {
+            // In mezzo al cerchio, con le righe più lunghe dove è più largo.
+            float y = kMiddle - static_cast<float>(sheetLines_.size()) * 23 + 20;
+            for (size_t i = 0; i < sheetLines_.size(); i++, y += 46) {
+                const float reach = std::max(std::fabs(y - kMiddle), std::fabs(y - 24 - kMiddle)), room = 2 * std::sqrt(std::max(0.0f, 340 * 340 - reach * reach));
+                addLabel(d, sheetLines_[i], i == 0 ? Face::Bold : Face::Medium, i == 0 ? 40 : 28, {kMiddle, y}, 1, room, i == 0 ? kWhite : kSoft, 0, kInk);
+            }
         } else if (view_.notice == View::Code) {
             addLabel(d, "Codice da scrivere sul telefono", Face::Medium, 30, {kMiddle, 300}, 1, 600, kSoft, 0, kInk);
             addLabel(d, text, Face::Bold, 110, {kMiddle, 420}, 1, 640, kWhite, 0, kInk);
@@ -672,37 +712,49 @@ void Screen::notice(uint32_t now) {
             pill(d, text, view_.notice == View::NoAnswer ? 330 : 300, 32);
         }
         notice_ = ready(d);
-        d.clear();
-        if (hold != nullptr) {
-            const bool small = view_.notice == View::Check;
-            addRoundRect(d.rings(), small ? 160 : 190, holdY(), small ? 400 : 340, small ? 58 : 76, small ? 29 : 38);
-            d.paint(0x262930, 255);
-            addLabel(d, hold, Face::Medium, 26, {kMiddle, holdY() + (small ? 38 : 47)}, 1, small ? 370 : 300, kSoft, 0, kInk);
+        for (size_t i = 0; i < std::size(hold_); i++) {
+            d.clear();
+            if (i < buttons.size()) {
+                const Hold& h = buttons[i];
+                addRoundRect(d.rings(), h.x, h.y, h.w, h.h, h.h / 2);
+                d.paint(0x262930, 255);
+                const float middle = h.x + h.w / 2;
+                if (h.below == nullptr) {
+                    addLabel(d, h.text, Face::Medium, 26, {middle, h.y + h.h / 2 + 9}, 1, h.w - 30, kSoft, 0, kInk);
+                } else {
+                    addLabel(d, h.text, Face::Medium, 20, {middle, h.y + 24}, 1, h.w - 44, kSoft, 0, kInk);
+                    addLabel(d, h.below, Face::Bold, 22, {middle, h.y + 48}, 1, h.w - 30, kWhite, 0, kInk);
+                }
+            }
+            hold_[i] = ready(d);
         }
-        hold_ = ready(d);
     }
     if (!notice_.empty()) shown_.push_back({&notice_, 255});
-    if (hold != nullptr) {
-        // Tenendo premuto si riempie piano: si capisce che bisogna aspettare.
-        shown_.push_back({&hold_, holdSince_ != 0 ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, kHoldMs) * 150 / kHoldMs) : 255});
-    }
+    // Tenendo premuto si schiarisce piano: si capisce che bisogna aspettare.
+    for (size_t i = 0; i < buttons.size(); i++)
+        shown_.push_back({&hold_[i], holdSince_ != 0 && holding_ == static_cast<int>(i) ? 255 - static_cast<int>(std::min<uint32_t>(now - holdSince_, kHoldMs) * 150 / kHoldMs) : 255});
 }
 
-const char* Screen::holdText() const {
-    if (view_.notice == View::Waiting && paired && !session_.connected()) return "Collega un altro telefono";
-    if (view_.notice == View::Check) return "Tieni premuto: gira l'immagine";
-    if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return "Tieni premuto: riscrivi";
-    return nullptr;
+std::vector<Screen::Hold> Screen::holds() const {
+    if (view_.notice == View::Waiting && paired && !session_.connected()) return {{"Collega un altro telefono", nullptr, 190, 520, 340, 76, onForgetPhone}};
+    if (view_.notice == View::Repair && checks_.repair == Checks::Offered) return {{"Tieni premuto: riscrivi", nullptr, 190, 520, 340, 76, onRepairRadio}};
+    if (view_.notice != View::Check) return {};
+    // Le prese passano dall'alto a sinistra, in basso, a destra.
+    const auto turned = [this] { const_cast<Screen*>(this)->turnTo((turn_ + 1) & 3); };
+    if (!onSpeed) return {{"Tieni premuto: gira l'immagine", nullptr, 160, 592, 400, 58, turned}};
+    return {{"Tieni premuto:", "gira l'immagine", 154, 590, 202, 60, turned}, {"Tieni premuto:", "prova velocità", 364, 590, 202, 60, onSpeed}};
 }
 
-bool Screen::onHold(float x, float y) const {
-    const bool small = view_.notice == View::Check;
-    return hit(x, y, small ? 160 : 190, holdY(), small ? 400 : 340, small ? 58 : 76);
+int Screen::holdAt(float x, float y) const {
+    const std::vector<Hold> all = holds();
+    for (size_t i = 0; i < all.size(); i++) if (hit(x, y, all[i].x, all[i].y, all[i].w, all[i].h)) return static_cast<int>(i);
+    return -1;
 }
 
 /** Un tasto appena comparso non eredita il dito dell'altro: uno di questi riscrive la radio, e da lì non si torna indietro. */
 void Screen::watchHold(uint32_t now) {
-    const char* const hold = holdText();
+    const std::vector<Hold> all = holds();
+    const char* const hold = all.empty() ? nullptr : all.front().text;
     if (hold == holdShown_) return;
     holdShown_ = hold;
     holdShownAt_ = now;
@@ -736,8 +788,12 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
     // Conta solo un dito che si è alzato davvero dopo che il tasto è comparso, e che ci resta sopra. Il chip del tocco ogni tanto perde un dito fermo per un attimo.
     watchHold(now);
     if (down) {
-        if (pressed && holdLifted_ && now - holdShownAt_ >= kNewTokenMs && holdShown_ != nullptr && onHold(x, y)) holdSince_ = now == 0 ? 1 : now;
-        if (holdSince_ != 0 && !onHold(x, y)) holdSince_ = 0;
+        const int on = holdAt(x, y);
+        if (pressed && holdLifted_ && now - holdShownAt_ >= kNewTokenMs && on >= 0) {
+            holdSince_ = now == 0 ? 1 : now;
+            holding_ = on;
+        }
+        if (holdSince_ != 0 && on != holding_) holdSince_ = 0;
         downAt_ = now;
         holdLifted_ = false;
     } else {
@@ -746,14 +802,10 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
     }
     if (holdSince_ != 0 && now - holdSince_ >= kHoldMs) {
         holdSince_ = 0;
-        if (view_.notice == View::Check) {
-            // Le prese passano dall'alto a sinistra, in basso, a destra.
-            turnTo((turn_ + 1) & 3);
-        } else {
-            const auto& act = view_.notice == View::Repair ? onRepairRadio : onForgetPhone;
-            if (act) act();
-        }
+        const std::vector<Hold> all = holds();
+        if (holding_ < static_cast<int>(all.size()) && all[static_cast<size_t>(holding_)].act) all[static_cast<size_t>(holding_)].act();
     }
+    if (pressed && view_.notice == View::Sheet && onSheetTouched) onSheetTouched();
 
     if (pressed) {
         for (const uint8_t number : view_.groups) for (const Zone& z : ready_[number].zones) {
@@ -781,24 +833,33 @@ void Screen::finger(bool down, float x, float y, uint32_t now) {
 
 // ---------------------------------------------------------------- disegno
 
-void Screen::draw(Raster& raster, uint32_t* pixels) const {
+void Screen::draw(Raster& raster, uint32_t* pixels, Phases* phases) const {
     const int top = raster.top(), rows = raster.rows();
-    raster.clear(kNight, pixels);
-    if (drawMap_) {
+    uint32_t since = phases != nullptr && phases->clock != nullptr ? phases->clock() : 0;
+    const auto spent = [&](uint32_t Phases::*where) { if (phases != nullptr) phases->add(where, since); };
+    if (!drawMap_) {
+        raster.clear(kNight, pixels);
+    } else {
         for (int k = 0; k < rows; k++) {
             // Fuori dal cerchio lo schermo non c'è.
             const float dy = static_cast<float>(top + k) + 0.5f - kMiddle;
             const int half = static_cast<int>(std::ceil(std::sqrt(std::max(0.0f, kMiddle * kMiddle - dy * dy)))), x = kSide / 2 - half;
             const int32_t y = top + k;
-            scene_->sheet->sample(pixels + static_cast<ptrdiff_t>(k) * kSide + x, 2 * half, u_ - dv_ * y + du_ * x, v_ + du_ * y + dv_ * x, du_, dv_, outside_);
+            uint32_t* const row = pixels + static_cast<ptrdiff_t>(k) * kSide;
+            std::fill(row, row + x, kNight);
+            std::fill(row + x + 2 * half, row + kSide, kNight);
+            scene_->sheet->sample(row + x, 2 * half, u_ - dv_ * y + du_ * x, v_ + du_ * y + dv_ * x, du_, dv_, outside_);
         }
+        spent(&Phases::map);
         frame_.draw(raster, pixels);
         if (dim_ > 0) raster.cover(0, dim_, pixels);
     }
+    spent(&Phases::lines);
     const Strip s = {pixels, kSide, top, rows};
     for (const Placed& p : placed_) p.sprite->draw(s, p.at, p.alpha);
     for (const Shown& o : shown_) o.overlay->draw(s, o.alpha);
     if (spotted_) spot_.draw(s, drawnAt(fingerAt_), 255);
+    spent(&Phases::signs);
 }
 
 }  // namespace minimap

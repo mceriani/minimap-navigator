@@ -243,6 +243,18 @@ class DisplayTripTest {
         assertEquals("", d.device.state()["avviso"])
     }
 
+    /** Registrato con REGISTRA è firmware/prove/svolta.tsv.gz, il viaggio della prova di velocità del display: ci vogliono la svolta e, per tutto il tempo, linea e riquadri. */
+    @Test fun unaSvoltaConLaLineaSempreInVista() {
+        assumeTrue(DisplayScreen.program != null)
+        val d = Drive(listOf(p(0.0, 640.0), p(0.0, 960.0), p(1200.0, 960.0)))
+        d.untilGood("inizio", 8000)
+        repeat(350) {
+            d.run(100)
+            val s = d.device.state()
+            assertTrue("a ${d.now} ms: $s", s["avviso"] == "" && s["guida"] == "1" && s["linea"] == "1" && s.getValue("scoperto").toDouble() == 0.0)
+        }
+    }
+
     @Test fun iPalazziNonLampeggiano() {
         assumeTrue(DisplayScreen.program != null)
         for (rate in listOf(20_000.0, 12_000.0)) {

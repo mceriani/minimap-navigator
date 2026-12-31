@@ -73,7 +73,7 @@ public:
         }
     }
 
-    int spoiled = 0, maps = 0;
+    int spoiled = 0, maps = 0, still = 0, wrong = 0;
 
 private:
     size_t pick(size_t n) { return random_() % n; }
@@ -122,15 +122,25 @@ private:
     }
 
     void frame() {
-        now_ += 33;
+        // Ogni tanto lo stesso istante due volte, come da fermi.
+        if (random_() % 5 != 0) now_ += 33;
         // Chi gira lo schermo mentre succede di tutto.
         if (random_() % 40 == 0) screen_.turn(static_cast<uint8_t>(random_() % 4));
         screen_.session().tick(now_);
         screen_.plan(now_);
+        uint64_t seen = 14695981039346656037u;
         for (int y = 0; y < kSide; y += kRows) {
             raster_.strip(y, kRows);
             screen_.draw(raster_, pixels_.data());
+            for (int i = 0; i < kSide * kRows; i++) seen = (seen ^ (pixels_[static_cast<size_t>(i)] & 0xffffff)) * 1099511628211u;
         }
+        if (!screen_.changed()) {
+            still++;
+            // Chi salta un fotogramma uguale deve poter contare che lo sia davvero.
+            if (seen != seen_) wrong++;
+        }
+        screen_.shown();
+        seen_ = seen;
         screen_.build();
         maps += screen_.view().map;
     }
@@ -143,6 +153,7 @@ private:
         return c;
     }
 
+    uint64_t seen_ = 0;
     std::vector<Message> messages_;
     std::mt19937 random_;
     std::vector<uint32_t> pixels_, first_ = std::vector<uint32_t>(Sheet::pixels(Screen::kSheet)), second_ = first_;
@@ -161,8 +172,8 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) {
         Trial trial(messages, static_cast<uint32_t>(std::stoul(argv[i])));
         for (int k = std::stoi(argv[2]); k > 0; k--) trial.turn();
-        std::cout << "disegno, seme " << argv[i] << ": " << trial.spoiled << " messaggi rovinati, " << trial.maps << " fotogrammi con la mappa" << std::endl;
+        std::cout << "disegno, seme " << argv[i] << ": " << trial.spoiled << " messaggi rovinati, " << trial.maps << " fotogrammi con la mappa, " << trial.still << " uguali a quello prima" << (trial.wrong != 0 ? ", MA NON LO ERANO " + std::to_string(trial.wrong) : "") << std::endl;
         // Se la mappa non si vede la prova non prova niente.
-        if (trial.spoiled < 20 || trial.maps < 50) return 1;
+        if (trial.spoiled < 20 || trial.maps < 50 || trial.still < 50 || trial.wrong != 0) return 1;
     }
 }

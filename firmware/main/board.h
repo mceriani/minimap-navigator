@@ -25,8 +25,10 @@ const char* trouble();
 
 /** L'immagine da riempire: [kSide] righe di [kSide] pixel, ognuno blu, verde e rosso. */
 uint8_t* image();
-/** La mostra tutta insieme e passa alla prossima. */
-void show();
+/** La mostra tutta insieme e passa alla prossima. [written]: l'hanno scritta i processori, e una parte può essere ancora nella cache. */
+void show(bool written = true);
+/** Quante volte il pannello ha letto un'immagine intera, dall'accensione. */
+uint32_t refreshes();
 
 /** La luce, da 0 a 100. */
 void light(int percent);

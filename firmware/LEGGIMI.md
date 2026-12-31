@@ -94,7 +94,7 @@ Il pannello legge di continuo la sua immagine dalla memoria esterna, circa 200 M
 
 - se non è cambiato niente non si ridisegna, tranne una volta al secondo (`Screen::changed`);
 - le strisce finite le porta al pannello la **PPA** (`main/writer.h`), la parte del chip fatta per spostare immagini, mentre i processori disegnano già le altre. All'accensione si controlla che scriva gli stessi byte dei processori e in
-  meno di 20 ms; se no, se dà un errore o se smette di rispondere, tornano i processori, per sempre. Se il programma si ferma due volte di fila con la PPA, la volta dopo si parte senza (vedi sotto quando se lo ricorda);
+  meno di 20 ms; se no, se dà un errore o se smette di rispondere, tornano i processori. Se il programma si ferma due volte di fila con la PPA, la volta dopo si parte senza (vedi sotto quando se lo ricorda);
 - le parti opache delle scritte si copiano, e il fondo si cancella solo dove la mappa non lo copre;
 - chi disegna si riposa un quinto del tempo che ha lavorato, non un terzo.
 

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.Message
 import android.os.Process
 import android.util.Log
 import java.util.Calendar
@@ -22,7 +23,14 @@ import java.util.concurrent.Executors
 class Display private constructor(private val app: Context) : NavigationListener {
     private val main = Handler(Looper.getMainLooper())
     private val thread = HandlerThread("display", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
-    private val handler = Handler(thread.looper)
+    /**
+     * Tutto quello che succede sul thread del display passa da qui: i lavori mandati dal resto dell'app, le risposte del Bluetooth, le notizie di Android. Così un
+     * errore, dovunque sia, lo prende [guard] e non chiude l'app.
+     */
+    private val handler = object : Handler(thread.looper) {
+        override fun dispatchMessage(msg: Message) = guard.run { super.dispatchMessage(msg) }
+    }
+    private val guard: DisplayGuard = DisplayGuard({ what, e -> Log.e(TAG, what, e) }, { Journey.now() }, { ms, f -> handler.postDelayed(f, ms) }, { device.hold(guard.gaveUp) }, { device.release() })
     private val drawing = Executors.newSingleThreadExecutor { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND); r.run() }, "display-disegni") }
 
     /** Le strade attorno all'auto. Le chiede solo quando il display è collegato. */
@@ -125,11 +133,17 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Tiene aperto il collegamento, se un display è stato abbinato. Se era già partito riprova subito: chi sta per guidare non deve aspettare la prossima prova. */
     private fun start() {
         if (running) {
-            handler.post { device.hurry() }
+            handler.post {
+                if (guard.gaveUp) guard.again()
+                device.hurry()
+            }
             return
         }
         running = true
-        handler.post { device.start() }
+        handler.post {
+            guard.again()
+            device.start()
+        }
         main.post(beat)
     }
 
@@ -143,7 +157,10 @@ class Display private constructor(private val app: Context) : NavigationListener
     /** Cerca un display nuovo. Il permesso ([DisplayDevice.PERMISSIONS]) va chiesto prima. */
     fun pair() {
         start()
-        handler.post { device.pair() }
+        handler.post {
+            guard.again()
+            device.pair()
+        }
     }
 
     /** Per chi monta lo schermo con le prese dall'altra parte. Il display se lo ricorda. */
@@ -169,7 +186,7 @@ class Display private constructor(private val app: Context) : NavigationListener
         override fun run() {
             if (!running) return
             if (status == DisplayDevice.Status.READY) {
-                if (latest.put(now())) handler.post(step)
+                try { if (latest.put(now())) handler.post(step) } catch (e: RuntimeException) { handler.post { guard.failed(e) } }
             }
             main.postDelayed(this, BEAT_MS)
         }

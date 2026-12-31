@@ -71,9 +71,11 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
     fun stop() {
         if (!on) return
         on = false
-        drop()
-        step = Step.REST
-        show(State.OFF)
+        // Anche se chiudere va male, da qui si deve poter ripartire.
+        try { drop() } finally {
+            step = Step.REST
+            show(State.OFF)
+        }
     }
 
     /** Il Bluetooth del telefono è stato riacceso, o il display si è appena fatto vedere: si riprova subito. */
@@ -222,10 +224,10 @@ class DisplayConnection(private val radio: Radio, private val link: DisplayLink,
     }
 
     private fun drop() {
-        if (step == Step.READY) link.disconnected()
-        if (step != Step.REST) radio.close()
         writing = false
         held = null
+        if (step == Step.READY) link.disconnected()
+        if (step != Step.REST) radio.close()
     }
 
     private fun rest(wait: Long, now: Long) {

@@ -41,6 +41,8 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
         /** Abbinato, ma adesso non serve. */
         OFF,
         SEARCHING, OPENING, PAIRING, READY, NOT_PAIRED, FORGOTTEN,
+        /** Troppi errori nell'app: non ci si ricollega più da soli. */
+        BROKEN,
     }
 
     private val adapter: BluetoothAdapter? = app.getSystemService(BluetoothManager::class.java)?.adapter
@@ -52,6 +54,9 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
     private var wanted = false
     private var scanning = false
     private var notFound = false
+    /** Fermo per un errore nell'app: vedi [DisplayGuard]. */
+    private var held = false
+    private var broken = false
     private var told: Status? = null
 
     /** Il display da usare. Il suo indirizzo non cambia mai. */
@@ -66,6 +71,7 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
             notFound -> Status.NOT_FOUND
             connection.state == DisplayConnection.State.NOT_PAIRED -> Status.NOT_PAIRED
             address == null -> Status.NONE
+            broken -> Status.BROKEN
             adapter?.isEnabled != true -> Status.BLUETOOTH_OFF
             else -> when (connection.state) {
                 DisplayConnection.State.OFF -> Status.OFF
@@ -115,7 +121,7 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
 
     /** Se il display non è collegato riprova adesso. */
     fun hurry() {
-        if (!wanted) return
+        if (!wanted || held) return
         connection.hurry(now())
         resume()
     }
@@ -124,6 +130,25 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
         wanted = false
         stopScan()
         connection.stop()
+        tell()
+    }
+
+    /** C'è stato un errore nell'app: si scollega e non si ricollega fino a [release]. [broken]: non si riproverà da soli. */
+    fun hold(broken: Boolean) {
+        held = true
+        this.broken = broken
+        try {
+            stopScan()
+            connection.stop()
+        } finally {
+            tell()
+        }
+    }
+
+    fun release() {
+        held = false
+        broken = false
+        resume()
         tell()
     }
 
@@ -146,7 +171,7 @@ class DisplayDevice(private val app: Context, private val handler: Handler, link
     }
 
     private fun resume() {
-        if (!wanted || !allowed(app) || adapter?.isEnabled != true) return
+        if (!wanted || held || !allowed(app) || adapter?.isEnabled != true) return
         if (scanning) return startScan()
         if (address != null && connection.state == DisplayConnection.State.OFF) connection.start(false, now())
         pumping()

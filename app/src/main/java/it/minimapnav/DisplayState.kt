@@ -26,6 +26,7 @@ data class DisplayState(
         Status.PAIRING -> "Aspetta il codice"
         Status.OFF, Status.SEARCHING, Status.OPENING -> "Non collegato"
         Status.FORGOTTEN -> "Va collegato di nuovo"
+        Status.BROKEN -> "Fermo per un errore"
     }
 
     /** Che cosa succede e che cosa fare, una frase per riga. */
@@ -48,6 +49,8 @@ data class DisplayState(
             "1. Sul telefono apri Impostazioni, Dispositivi connessi. Tocca la rotellina accanto a Minimap e scegli Elimina.",
             "2. Sul display tieni premuto \"Collega un altro telefono\".",
             "3. Torna qui e premi \"Collega il display\".")
+        Status.BROKEN -> listOf("L'app ha avuto troppi errori con il display e l'ha scollegato. La navigazione sul telefono continua.",
+            "Per riprovare esci dall'app e rientra.")
     }
 
     val canConnect get() = status in listOf(Status.NONE, Status.NO_PERMISSION, Status.NOT_FOUND, Status.NOT_PAIRED, Status.FORGOTTEN)

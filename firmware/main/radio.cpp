@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "boot.h"
+#include "eh_host_mcu_transport_init_event.h"
 #include "esp_app_format.h"
 #include "esp_hosted.h"
 #include "esp_hosted_bt_host_stack.h"
@@ -61,6 +62,8 @@ uint32_t installedNumber = 0;
 SemaphoreHandle_t visible = nullptr;
 /** Con un C6 di fabbrica l'accensione può essere lenta; oltre questo tempo non parte più. */
 constexpr int kStartMs = 12'000;
+/** Quanto si aspetta un C6 che non dice la versione, prima di chiedergli di accendere il Bluetooth. Quello di fabbrica risponde subito. */
+constexpr int kAskMs = 5'000;
 
 void advertise();
 
@@ -247,13 +250,17 @@ Found start(Events e) {
         return Found::Nothing;
     }
     boot::memory("radio, il C6 risponde");
+    // Il C6 dice la sua versione già presentandosi. Quello di fabbrica no, e non risponde nemmeno alle domande: ognuna farebbe aspettare 5 secondi per niente, e sulla
+    // scheda vera il Bluetooth si accendeva dopo 29.
+    const bool answers = eh_host_mcu_transport_get_fw_version() != 0;
     esp_hosted_coprocessor_fwver_t v = {};
-    if (esp_hosted_get_coprocessor_fwversion(&v) == 0) installedNumber = v.major1 << 16 | v.minor1 << 8 | v.patch1;
+    if (answers && esp_hosted_get_coprocessor_fwversion(&v) == 0) installedNumber = v.major1 << 16 | v.minor1 << 8 | v.patch1;
     if (installedNumber != 0) installed = std::to_string(v.major1) + "." + std::to_string(v.minor1) + "." + std::to_string(v.patch1);
     esp_hosted_bt_host_stack_cfg_t config = ESP_HOSTED_BT_HOST_STACK_CONFIG_DEFAULT();
     ESP_LOGI(TAG, "programma del C6: %s", installed.empty() ? "versione sconosciuta" : installed.c_str());
-    // Prima della 2.6 il C6 accende il Bluetooth da solo e non conosce questa richiesta: rifiutarla non vuol dire che non va.
-    if (installedNumber != 0) config.bring_up_controller = installedNumber >= 0x020600;
+    // Prima della 2.6 il C6 accende il Bluetooth da solo e non conosce questa richiesta. Se non si sa la versione si parte subito come se fosse acceso; glielo si chiede
+    // più tardi, solo se non risponde.
+    config.bring_up_controller = installedNumber >= 0x020600;
     // ESP-Hosted conta 100 ms a prova, ma un C6 che non risponde ne porta via 5000: con i suoi 5 secondi di serie si aspetterebbero più di quattro minuti.
     config.controller_ready_timeout_ms = 300;
     esp_err_t rc = esp_hosted_bt_host_stack_setup(&config);
@@ -290,6 +297,12 @@ Found start(Events e) {
     });
     boot::memory("radio, Bluetooth avviato");
     // Solo quando la radio ha risposto davvero ai comandi del Bluetooth il telefono può vederci.
+    if (installedNumber == 0) {
+        if (xSemaphoreTake(visible, pdMS_TO_TICKS(kAskMs)) == pdTRUE) return Found::Everything;
+        // NimBLE intanto continua a provare da solo: se adesso il C6 lo accende, parte.
+        const esp_err_t asked = esp_hosted_bt_controller_init(), enabled = asked == ESP_OK ? esp_hosted_bt_controller_enable() : asked;
+        ESP_LOGW(TAG, "il Bluetooth non si è acceso da solo: l'ho chiesto al C6, risposta 0x%x", enabled);
+    }
     if (xSemaphoreTake(visible, pdMS_TO_TICKS(kStartMs)) == pdTRUE) return Found::Everything;
     ESP_LOGE(TAG, "il C6 risponde ma il suo Bluetooth no");
     return Found::NoBluetooth;

@@ -43,11 +43,16 @@ La revisione del chip la scrive il programma di installazione appena si collega 
 La prima installazione passa dal cavo USB-C, dalla pagina di [installazione](installazione/LEGGIMI.md), oppure `idf.py -C firmware -B build/v3 flash monitor`. Dopo, gli aggiornamenti arrivano dal telefono. Un firmware nuovo resta in prova finché il telefono non
 riesce a parlarci: se si riavvia da solo tre volte, se tre collegamenti non riescono o se in mezz'ora nessuno riesce a parlarci, torna quello di prima.
 
+## Schermo montato con le prese in alto
+
+L'immagine e il tocco si girano di mezzo giro tenendo premuto il tasto in basso nella prova dello schermo, oppure dall'app: Menu, Display, "Gira l'immagine". Il display se lo ricorda anche
+spento.
+
 ## Che cosa non è ancora provato
 
 Il firmware compila per tutti e due i tipi di chip, ma **non ha ancora girato su una scheda vera**. Restano da provare lì:
 
-- pannello, colori, tocco, regolazione della luce;
+- pannello, colori, tocco, regolazione della luce (l'app per ora non la cambia mai: sta sempre al massimo, anche di notte);
 - fotogrammi al secondo e quanto è occupata la memoria esterna (tre immagini da 1,5 MB lette di continuo dal pannello);
 - Bluetooth: abbinamento, velocità vera, convivenza con l'audio verso l'autoradio;
 - che il C6 di fabbrica risponda, e i suoi aggiornamenti: finché non sono provati il display non dichiara di saperli fare;

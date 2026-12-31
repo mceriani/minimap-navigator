@@ -57,6 +57,8 @@ class DisplayTripTest {
         var queues = Queues.OFF
         var leftS: Double? = null
         var faster: FasterRoute? = null
+        /** Un errore mentre si prepara un disegno. */
+        var lightsFail = false
         var taken = 0
         var refused = 0
         /** Quando si tocca "Cambia" il bivio è già passato. */
@@ -96,7 +98,7 @@ class DisplayTripTest {
             override fun want(tiles: Collection<TileId>) {}
             override fun get(tiles: Collection<TileId>) = this@Drive.tiles
             override fun raw(tile: TileId) = ByteArray(0)
-            override fun lights(near: LL, meters: Double) = emptyList<LL>()
+            override fun lights(near: LL, meters: Double): List<LL> { check(!lightsFail) { "errore messo apposta" }; return emptyList() }
             override fun closeRoad() { closed++; after(1) { if (nav.closeRoad(now) == null) display.nothingClosed() } }
             override fun takeFaster(f: FasterRoute) { taken++; if (gone) display.fasterGone() }
             override fun refuseFaster(f: FasterRoute) { refused++ }
@@ -335,6 +337,19 @@ class DisplayTripTest {
      * Senza segnale l'auto resta ferma e grigia, e attorno la mappa c'è tutta. Il segnale si perde in momenti diversi: in velocità, mentre si rallenta, mentre
      * l'ingrandimento cambia per la svolta. Senza segnale si prova anche tutto quello che fa ricominciare: collegamento caduto, display riacceso, app riaperta.
      */
+    /** Un errore mentre si prepara un disegno: passato quello la mappa si rifà. */
+    @Test fun dopoUnErroreNelDisegnoLaMappaContinua() {
+        val d = Drive(listOf(p(0.0, 0.0), p(0.0, 960.0), p(1200.0, 960.0)))
+        d.run(12_000)
+        assertEquals("1", d.device.state()["mappa"])
+        d.lightsFail = true
+        var errors = 0
+        repeat(2_000) { if (errors == 0) try { d.run(10) } catch (e: IllegalStateException) { errors++ } }
+        assertEquals("l'errore c'è stato", 1, errors)
+        d.lightsFail = false
+        d.covered(30_000, "dopo l'errore")
+    }
+
     @Test fun senzaGpsLaMappaArrivaFinoAlBordo() {
         assumeTrue(DisplayScreen.program != null)
         for ((speed, driven) in listOf(25.0 to 200.0, 13.0 to 300.0, 25.0 to 700.0, 13.0 to 850.0, 13.0 to 940.0)) {

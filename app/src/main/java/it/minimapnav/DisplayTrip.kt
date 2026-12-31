@@ -302,16 +302,17 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
         val changed = before == null || n.look != drawnLook || l !== drawnLive || tiles.keys != drawnTiles || abs(before.drawnAt - view.drawnAt) > ZOOM_STEP || moved > FAR
         // Un ritocco ogni tanto anche andando piano: la strada percorsa si colora e le frecce si spostano.
         if (tiles.isEmpty() || !changed && (now - drawnAt < REDO_MS || moved < NEAR)) return
-        drawing = true
+        val done = l?.trip?.lineM(shownM) ?: 0.0
+        val longest = link.display?.longestPiece ?: DisplayCutter.LONGEST
+        val lights = world.lights(here, LIGHTS_M)
+        val number = number(n.trip?.route)
         drawn = view
         drawnAt = now
         drawnLook = n.look
         drawnLive = l
         drawnTiles = tiles.keys
-        val done = l?.trip?.lineM(shownM) ?: 0.0
-        val longest = link.display?.longestPiece ?: DisplayCutter.LONGEST
-        val lights = world.lights(here, LIGHTS_M)
-        val number = number(n.trip?.route)
+        // Per ultimo: con un errore qui sopra resterebbe acceso, e la mappa non si rifarebbe mai più.
+        drawing = true
         work {
             val made = guarded {
                 if (lookOf != n.look) {
@@ -349,12 +350,12 @@ class DisplayTrip(private val link: DisplayLink, private val world: World, priva
     /** Un errore qui non deve chiudere l'app né fermare le indicazioni. */
     private fun <T> guarded(make: () -> T): T? = try {
         make()
-    } catch (e: Exception) {
-        trouble.put(e)
-        null
     } catch (e: OutOfMemoryError) {
         trouble.put(e)
         RoadGaps.forget()
+        null
+    } catch (e: Throwable) {
+        trouble.put(e)
         null
     }
 
